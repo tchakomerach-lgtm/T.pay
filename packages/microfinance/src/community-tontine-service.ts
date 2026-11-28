@@ -10,7 +10,7 @@ export interface CommunityTontineRepository {
   insertContribution(contribution: TontineContribution): Promise<void>;
   findBeneficiarySlot(id: UUID): Promise<TontineBeneficiarySlot | undefined>;
   /** Persist a payout as paid only after Financial Core returns a settled Ledger transaction. Must be idempotent on slotId and ledgerTransactionId. */
-  markBeneficiaryPaid(input: { slotId: UUID; paidAt: string; ledgerTransactionId: string; settlementReference: string; idempotencyKey: string }): Promise<void>;
+  markBeneficiaryPaid(input: { organizationId: UUID; slotId: UUID; paidAt: string; ledgerTransactionId: string; settlementReference: string; idempotencyKey: string }): Promise<void>;
 }
 
 export interface TontineNotificationPort {
@@ -122,6 +122,7 @@ export async function settleBeneficiaryPayout(
   }
   // The Financial Core idempotency key makes retries safe if persistence or notification fails after Ledger settlement.
   await deps.repository.markBeneficiaryPaid({
+    organizationId: group.organizationId,
     slotId: slot.id,
     paidAt: result.settledAt,
     ledgerTransactionId: result.ledgerTransactionId,
