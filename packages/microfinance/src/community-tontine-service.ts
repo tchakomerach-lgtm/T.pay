@@ -110,8 +110,8 @@ export async function settleBeneficiaryPayout(
     amountMinor: slot.amountTargetMinor,
     currency: group.currency,
     idempotencyKey: input.idempotencyKey,
-    preparedBy: input.preparedBy,
-    approvedBy: input.approvedBy
+    ...(input.preparedBy ? { preparedBy: input.preparedBy } : {}),
+    ...(input.approvedBy ? { approvedBy: input.approvedBy } : {})
   });
   if (result.status === "pending") {
     await deps.notifications.notify({ groupId: group.id, type: "tontine.beneficiary.settlement_pending", referenceId: slot.id });
