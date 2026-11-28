@@ -51,6 +51,14 @@ export interface TontineBeneficiarySlotRepository {
     settlementReference: string;
     idempotencyKey: string;
   }): Promise<void>;
+  markBeneficiaryPaid(input: {
+    organizationId: UUID;
+    slotId: UUID;
+    paidAt: string;
+    ledgerTransactionId: string;
+    settlementReference: string;
+    idempotencyKey: string;
+  }): Promise<void>;
 }
 
 const asBigInt = (value: unknown): bigint => BigInt(String(value));
@@ -307,6 +315,22 @@ export class PostgresTontineBeneficiarySlotRepository implements TontineBenefici
     const row = result.rows[0];
     if (!row) throw new Error("TONTINE_BENEFICIARY_SLOT_CLAIM_CONFLICT");
     return slotFromRow(row);
+  }
+
+  async markBeneficiaryPaid(input: {
+    organizationId: UUID;
+    slotId: UUID;
+    paidAt: string;
+    ledgerTransactionId: string;
+    settlementReference: string;
+    idempotencyKey: string;
+  }): Promise<void> {
+    await this.markPaid(input.organizationId, input.slotId, {
+      paidAt: input.paidAt,
+      ledgerTransactionId: input.ledgerTransactionId,
+      settlementReference: input.settlementReference,
+      idempotencyKey: input.idempotencyKey
+    });
   }
 
   async markPaid(
