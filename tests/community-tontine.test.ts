@@ -6,7 +6,7 @@ import { reconcileTontinePayment } from "../packages/microfinance/src/tontine-re
 import { createContributionIntent, initiateContributionPayment, settleBeneficiaryPayout } from "../packages/microfinance/src/community-tontine-service.js";
 
 const group = {
-  id:"g" as never, name:"Tontine Solidarité", countryCode:"TG", currency:"XOF",
+  id:"g" as never, organizationId:"org-1" as never, name:"Tontine Solidarité", countryCode:"TG", currency:"XOF",
   frequency:"daily" as const, contributionMode:"fixed" as const, fixedAmountMinor:500n,
   minimumAmountMinor:500n, cycleNumber:1, governance:"member_vote" as const,
   status:"active" as const, createdBy:"u" as never, createdAt:"2026-10-03T00:00:00Z"
@@ -159,6 +159,7 @@ test("beneficiary is marked paid only after Financial Core supplies durable sett
   });
   assert.deepEqual(result,{status:"settled",ledgerTransactionId:"ledger-tx-1",settlementReference:"settlement-1"});
   assert.equal(persisted.length,1);
+  assert.equal(persisted[0]?.organizationId,"org-1");
   assert.equal(persisted[0]?.ledgerTransactionId,"ledger-tx-1");
   assert.equal(persisted[0]?.idempotencyKey,"payout-settled-12345");
   assert.deepEqual(notifications,["tontine.beneficiary.paid"]);
