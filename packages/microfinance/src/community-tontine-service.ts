@@ -98,6 +98,8 @@ export async function settleBeneficiaryPayout(
   }
 ): Promise<{ status: "pending" } | { status: "settled"; ledgerTransactionId: string; settlementReference: string }> {
   if (slot.groupId !== group.id) throw new Error("TONTINE_PAYOUT_GROUP_MISMATCH");
+  // Organization scope is mandatory before Financial Core settlement and persistence.
+  if (!group.organizationId) throw new Error("TONTINE_ORGANIZATION_SCOPE_REQUIRED");
   if (!/^[A-Za-z0-9._:-]{12,128}$/.test(input.idempotencyKey)) throw new Error("TONTINE_PAYOUT_IDEMPOTENCY_KEY_INVALID");
   assertPayoutAllowed(group, slot, rules, input.kycVerified, input.humanApproved);
   if (rules.requireHumanApprovalForPayout && (!input.preparedBy || !input.approvedBy || input.preparedBy === input.approvedBy)) {
