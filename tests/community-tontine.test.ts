@@ -124,6 +124,16 @@ const payoutRules = {
   requireHumanApprovalForPayout:true, allowMemberVoteChanges:true
 };
 
+test("beneficiary payout rejects missing organization scope before calling Financial Core", async () => {
+  let called = false;
+  const unscopedGroup = { ...group, organizationId: undefined };
+  await assert.rejects(settleBeneficiaryPayout(unscopedGroup,payoutSlot,payoutRules,{ kycVerified:true, humanApproved:true, idempotencyKey:"payout-unscoped-12345", preparedBy:"maker-1" as never, approvedBy:"checker-1" as never },{
+    financialCore:{settleBeneficiaryPayout:async()=>{called=true;return {status:"pending" as const};}},
+    repository:{markBeneficiaryPaid:async()=>{}}, notifications:{notify:async()=>{}}
+  }), /TONTINE_ORGANIZATION_SCOPE_REQUIRED/);
+  assert.equal(called,false);
+});
+
 test("beneficiary payout remains unpaid while Financial Core settlement is pending", async () => {
   let paidWrites = 0;
   const notifications: string[] = [];
