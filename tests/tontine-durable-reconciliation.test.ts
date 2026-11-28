@@ -137,4 +137,17 @@ test("beneficiary payout persistence requires Financial Core evidence and is ide
   assert.deepEqual(queries[0]!.values, [
     uuid, uuid, "2026-11-28T12:00:00.000Z", "ledger-tx-1", "settlement-1", "payout-idempotency-123"
   ]);
+
+  await repo.markBeneficiaryPaid({
+    organizationId: uuid,
+    slotId: uuid,
+    paidAt: "2026-11-28T12:01:00.000Z",
+    ledgerTransactionId: "ledger-tx-2",
+    settlementReference: "settlement-2",
+    idempotencyKey: "payout-idempotency-678"
+  });
+  assert.match(queries[1]!.text, /WHERE organization_id=\$1 AND id=\$2/);
+  assert.deepEqual(queries[1]!.values, [
+    uuid, uuid, "2026-11-28T12:01:00.000Z", "ledger-tx-2", "settlement-2", "payout-idempotency-678"
+  ]);
 });
