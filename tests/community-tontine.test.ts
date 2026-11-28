@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { validateCommunityTontine } from "../packages/microfinance/src/community-tontine.js";
 import { scheduleContribution, assertPayoutAllowed } from "../packages/microfinance/src/tontine-rules.js";
 import { reconcileTontinePayment } from "../packages/microfinance/src/tontine-reconciliation.js";
-import { createContributionIntent, initiateContributionPayment } from "../packages/microfinance/src/community-tontine-service.js";
+import { createContributionIntent, initiateContributionPayment, settleBeneficiaryPayout } from "../packages/microfinance/src/community-tontine-service.js";
 
 const group = {
   id:"g" as never, name:"Tontine Solidarité", countryCode:"TG", currency:"XOF",
@@ -111,4 +111,68 @@ test("provider-reported completion remains pending until verified Financial Core
   assert.equal(result.providerReportedStatus,"completed");
   assert.deepEqual(notifications,["tontine.contribution.provider_reported_completed"]);
   assert.equal(notifications.includes("tontine.contribution.confirmed"),false);
+});
+
+const payoutSlot = {
+  id:"slot-1" as never, groupId:group.id, cycleNumber:1, sequence:1,
+  beneficiaryMemberId:"beneficiary-1" as never, amountTargetMinor:25000n,
+  status:"eligible" as const, scheduledFor:"2026-11-28"
+};
+const payoutRules = {
+  version:"1", minimumAttendanceRatioBps:0n, missedContributionGracePeriods:0,
+  allowEarlyBeneficiaryPayment:false, requireKycBeforePayout:true,
+  requireHumanApprovalForPayout:true, allowMemberVoteChanges:true
+};
+
+test("beneficiary payout remains unpaid while Financial Core settlement is pending", async () => {
+  let paidWrites = 0;
+  const notifications: string[] = [];
+  const result = await settleBeneficiaryPayout(group,payoutSlot,payoutRules,{
+    kycVerified:true,humanApproved:true,idempotencyKey:"payout-pending-12345",
+    preparedBy:"maker-1" as never,approvedBy:"checker-1" as never
+  },{
+    financialCore:{settleBeneficiaryPayout:async()=>({status:"pending" as const})},
+    repository:{markBeneficiaryPaid:async()=>{paidWrites++}},
+    notifications:{notify:async(input)=>{notifications.push(input.type)}}
+  });
+  assert.deepEqual(result,{status:"pending"});
+  assert.equal(paidWrites,0);
+  assert.deepEqual(notifications,["tontine.beneficiary.settlement_pending"]);
+});
+
+test("beneficiary is marked paid only after Financial Core supplies durable settlement evidence", async () => {
+  const persisted: Array<Record<string,unknown>> = [];
+  const notifications: string[] = [];
+  const result = await settleBeneficiaryPayout(group,payoutSlot,payoutRules,{
+    kycVerified:true,humanApproved:true,idempotencyKey:"payout-settled-12345",
+    preparedBy:"maker-1" as never,approvedBy:"checker-1" as never
+  },{
+    financialCore:{settleBeneficiaryPayout:async(input)=>{
+      assert.equal(input.amountMinor,25000n);
+      assert.equal(input.currency,"XOF");
+      assert.equal(input.preparedBy,"maker-1");
+      assert.equal(input.approvedBy,"checker-1");
+      return {status:"settled" as const,ledgerTransactionId:"ledger-tx-1",settlementReference:"settlement-1",settledAt:"2026-11-28T12:00:00.000Z"};
+    }},
+    repository:{markBeneficiaryPaid:async(input)=>{persisted.push(input)}},
+    notifications:{notify:async(input)=>{notifications.push(input.type)}}
+  });
+  assert.deepEqual(result,{status:"settled",ledgerTransactionId:"ledger-tx-1",settlementReference:"settlement-1"});
+  assert.equal(persisted.length,1);
+  assert.equal(persisted[0]?.ledgerTransactionId,"ledger-tx-1");
+  assert.equal(persisted[0]?.idempotencyKey,"payout-settled-12345");
+  assert.deepEqual(notifications,["tontine.beneficiary.paid"]);
+});
+
+test("beneficiary payout rejects missing maker-checker separation", async () => {
+  let called = false;
+  await assert.rejects(settleBeneficiaryPayout(group,payoutSlot,payoutRules,{
+    kycVerified:true,humanApproved:true,idempotencyKey:"payout-maker-checker-123",
+    preparedBy:"same-actor" as never,approvedBy:"same-actor" as never
+  },{
+    financialCore:{settleBeneficiaryPayout:async()=>{called=true;return {status:"pending" as const}}},
+    repository:{markBeneficiaryPaid:async()=>{}},
+    notifications:{notify:async()=>{}}
+  }),/TONTINE_PAYOUT_MAKER_CHECKER_REQUIRED/);
+  assert.equal(called,false);
 });
