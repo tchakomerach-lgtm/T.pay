@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS community_tontine_mf_partner_onboarding (
   ),
   CHECK (status <> 'APPROVED' OR
     (community_approved_by IS NOT NULL AND community_approved_at IS NOT NULL
-      AND community_approved_by <> submitted_by)),
+      AND community_approved_by <> submitted_by
+      AND community_approved_by <> partner_signatory_actor_id)),
   CHECK (status NOT IN ('REJECTED','SUSPENDED','REVOKED') OR length(btrim(coalesce(decision_reason,'')))>0)
 );
 CREATE INDEX IF NOT EXISTS ix_community_tontine_mf_partner_onboarding_status
@@ -125,6 +126,27 @@ BEGIN
     OR NEW.submitted_by IS DISTINCT FROM OLD.submitted_by
     OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
     RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ONBOARDING_IDENTITY_IMMUTABLE';
+  END IF;
+  IF NEW.status='APPROVED' AND OLD.status IS DISTINCT FROM 'APPROVED' THEN
+    IF NEW.community_approved_by IS NULL OR NEW.community_approved_by=NEW.submitted_by
+      OR NEW.community_approved_by=NEW.partner_signatory_actor_id THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_COMMUNITY_APPROVER_INDEPENDENT_REQUIRED';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM community_tontine_mf_partner_documents d
+      WHERE d.organization_id=NEW.organization_id AND d.tontine_group_id=NEW.tontine_group_id
+        AND d.onboarding_id=NEW.id AND d.document_type='LICENSE' AND d.review_status='VERIFIED')
+      OR NOT EXISTS (SELECT 1 FROM community_tontine_mf_partner_documents d
+      WHERE d.organization_id=NEW.organization_id AND d.tontine_group_id=NEW.tontine_group_id
+        AND d.onboarding_id=NEW.id AND d.document_type='REGISTRATION_CERTIFICATE' AND d.review_status='VERIFIED')
+      OR NOT EXISTS (SELECT 1 FROM community_tontine_mf_partner_documents d
+      WHERE d.organization_id=NEW.organization_id AND d.tontine_group_id=NEW.tontine_group_id
+        AND d.onboarding_id=NEW.id AND d.document_type='SIGNATORY_MANDATE' AND d.review_status='VERIFIED')
+      OR NOT EXISTS (SELECT 1 FROM community_tontine_mf_partner_documents d
+      WHERE d.organization_id=NEW.organization_id AND d.tontine_group_id=NEW.tontine_group_id
+        AND d.onboarding_id=NEW.id AND d.document_type='CONTRACT_SIGNED'
+        AND d.sha256=NEW.contract_sha256 AND d.review_status='VERIFIED') THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_REQUIRED_EVIDENCE_NOT_VERIFIED';
+    END IF;
   END IF;
   IF NEW.status IS DISTINCT FROM OLD.status AND NOT (
     (OLD.status='DRAFT' AND NEW.status='SUBMITTED')
@@ -226,3 +248,34 @@ DROP TRIGGER IF EXISTS community_tontine_mf_partner_document_audit_write ON comm
 CREATE TRIGGER community_tontine_mf_partner_document_audit_write
 AFTER INSERT OR UPDATE ON community_tontine_mf_partner_documents
 FOR EACH ROW EXECUTE FUNCTION public.community_tontine_mf_partner_document_audit_write();
+
+CREATE OR REPLACE FUNCTION public.community_tontine_mf_partner_document_guard()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_PARTNER_DOCUMENT_DELETE_FORBIDDEN'; END IF;
+  IF NEW.id IS DISTINCT FROM OLD.id
+    OR NEW.organization_id IS DISTINCT FROM OLD.organization_id
+    OR NEW.tontine_group_id IS DISTINCT FROM OLD.tontine_group_id
+    OR NEW.onboarding_id IS DISTINCT FROM OLD.onboarding_id
+    OR NEW.document_type IS DISTINCT FROM OLD.document_type
+    OR NEW.private_object_ref IS DISTINCT FROM OLD.private_object_ref
+    OR NEW.sha256 IS DISTINCT FROM OLD.sha256
+    OR NEW.media_type IS DISTINCT FROM OLD.media_type
+    OR NEW.uploaded_by IS DISTINCT FROM OLD.uploaded_by
+    OR NEW.uploaded_at IS DISTINCT FROM OLD.uploaded_at THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_PARTNER_DOCUMENT_EVIDENCE_IMMUTABLE';
+  END IF;
+  IF NEW.review_status IS DISTINCT FROM OLD.review_status AND NOT
+    (OLD.review_status='PENDING' AND NEW.review_status IN ('VERIFIED','REJECTED')) THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_PARTNER_DOCUMENT_REVIEW_TRANSITION_DENIED';
+  END IF;
+  IF NEW.review_status IN ('VERIFIED','REJECTED') AND
+    (NEW.reviewed_by IS NULL OR NEW.reviewed_at IS NULL) THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_PARTNER_DOCUMENT_REVIEWER_REQUIRED';
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS community_tontine_mf_partner_document_guard ON community_tontine_mf_partner_documents;
+CREATE TRIGGER community_tontine_mf_partner_document_guard
+BEFORE UPDATE OR DELETE ON community_tontine_mf_partner_documents
+FOR EACH ROW EXECUTE FUNCTION public.community_tontine_mf_partner_document_guard();
