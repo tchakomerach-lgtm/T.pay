@@ -298,7 +298,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        if(!grant.rows[0])throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_ACTIVE");
        const grantedRole=String(grant.rows[0].role??"");
        if(r[0]==="community-mf-reconciliation"&&!["reconciliation_officer","branch_manager"].includes(grantedRole))throw new Error("COMMUNITY_TONTINE_MF_CAPABILITY_DENIED");
-       if(r[0].startsWith("community-mf-onboarding")&&grantedRole!=="branch_manager")throw new Error("COMMUNITY_TONTINE_MF_CAPABILITY_DENIED");
+       if(r[0].startsWith("community-mf-onboarding")&&grantedRole!=="branch_manager")throw new Error("API_AUTH_INSUFFICIENT");
        if(r[0]==="community-mf-onboarding-list"){
          const result=await client.query(
            `SELECT id,legal_name,registration_number,country_code,status,submitted_at,created_at,last_modified_at,version
