@@ -15,6 +15,9 @@ BEGIN
     IF NEW.last_actor_id IS DISTINCT FROM NEW.submitted_by THEN
       RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ONBOARDING_CREATOR_MISMATCH';
     END IF;
+    IF NEW.last_actor_id IS DISTINCT FROM NULLIF(current_setting('tpay.microfinance_actor_id',true),'')::uuid THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ACTOR_CONTEXT_MISMATCH';
+    END IF;
     IF NEW.organization_id IS DISTINCT FROM public.tpay_current_organization_id() THEN
       RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ORGANIZATION_SCOPE_DENIED';
     END IF;
@@ -34,6 +37,9 @@ BEGIN
 
   IF NEW.last_actor_id IS NULL THEN
     RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ONBOARDING_ACTOR_REQUIRED';
+  END IF;
+  IF NEW.last_actor_id IS DISTINCT FROM NULLIF(current_setting('tpay.microfinance_actor_id',true),'')::uuid THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ACTOR_CONTEXT_MISMATCH';
   END IF;
   IF NEW.organization_id IS DISTINCT FROM OLD.organization_id
     OR NEW.tontine_group_id IS DISTINCT FROM OLD.tontine_group_id
@@ -175,6 +181,9 @@ BEGIN
   END IF;
 
   IF TG_OP='INSERT' THEN
+    IF NEW.uploaded_by IS DISTINCT FROM NULLIF(current_setting('tpay.microfinance_actor_id',true),'')::uuid THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ACTOR_CONTEXT_MISMATCH';
+    END IF;
     IF v_status<>'DRAFT' THEN
       RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_DOCUMENT_UPLOAD_DRAFT_ONLY';
     END IF;
@@ -208,6 +217,9 @@ BEGIN
   IF NEW.review_status IS DISTINCT FROM OLD.review_status THEN
     IF v_status<>'UNDER_REVIEW' THEN
       RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_DOCUMENT_REVIEW_REQUIRES_UNDER_REVIEW';
+    END IF;
+    IF NEW.reviewed_by IS DISTINCT FROM NULLIF(current_setting('tpay.microfinance_actor_id',true),'')::uuid THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ACTOR_CONTEXT_MISMATCH';
     END IF;
     IF NEW.reviewed_by IS NULL OR NEW.reviewed_by=v_submitted_by OR NEW.reviewed_by=v_signatory THEN
       RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_REVIEWER_INDEPENDENCE_REQUIRED';
