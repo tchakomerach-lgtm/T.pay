@@ -8,7 +8,8 @@ import { applyMigrations } from "../packages/finance/src/postgres-migrations.js"
 import type { UUID } from "../packages/domain/src/types.js";
 import {
   CommunityTontineMfPartnerOnboardingService,
-  PostgresCommunityTontineMfPartnerOnboardingRepository
+  PostgresCommunityTontineMfPartnerOnboardingRepository,
+  type PrivateObjectVerifier
 } from "../packages/microfinance/src/community-tontine-mf-partner-onboarding.js";
 import type { TontineSqlExecutor } from "../packages/microfinance/src/tontine-repositories.js";
 
@@ -70,8 +71,11 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
       [randomUUID(),organizationId,groupId,communityAdminId,grantorId]
     );
 
+    const privateObjects:PrivateObjectVerifier={
+      verify:async input=>({privateObjectRef:input.privateObjectRef,sha256:input.expectedSha256,mediaType:input.expectedMediaType})
+    };
     const service=new CommunityTontineMfPartnerOnboardingService(
-      new PostgresCommunityTontineMfPartnerOnboardingRepository(executor)
+      new PostgresCommunityTontineMfPartnerOnboardingRepository(executor),()=>new Date(),privateObjects
     );
     const makeDraft=()=>service.createDraft({
       organizationId,groupId,microfinanceId:partnerId,legalName:"Institution financière de test",
