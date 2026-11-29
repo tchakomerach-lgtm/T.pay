@@ -161,6 +161,7 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
     if (!result.rows[0]) throw new Error("COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED");
   }
   private async assertCommunityDecisionRole(tx: TontineSqlExecutor, input: { organizationId: UUID; groupId: UUID }, actorId: UUID): Promise<void> {
+    await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)", [actorId]);
     const result = await tx.query(
       `SELECT id FROM community_tontine_role_grants
        WHERE organization_id=$1 AND group_id=$2 AND actor_id=$3
