@@ -83,6 +83,8 @@ function route(path:string){
    if(parts[2]==="groups"&&parts[3]&&parts[4]==="partners"&&parts[5]){
      if(parts.length===7&&parts[6]==="invitations")return ["community-mf-invite",parts[3],parts[5]] as const;
      if(parts.length===9&&parts[6]==="invitations"&&parts[8]==="revoke")return ["community-mf-invitation",parts[3],parts[5],parts[7]] as const;
+     if(parts.length===7&&parts[6]==="onboarding")return ["community-mf-onboarding-list",parts[3],parts[5]] as const;
+     if(parts.length===8&&parts[6]==="onboarding"&&parts[7])return ["community-mf-onboarding-detail",parts[3],parts[5],parts[7]] as const;
      if(parts.length===9&&parts[6]==="access"&&parts[8]==="revoke")return ["community-mf-access-revoke",parts[3],parts[5],parts[7]] as const;
    }
    if(parts[2]==="invitations"&&parts[3]&&parts[4]==="accept"&&parts.length===5)return ["community-mf-accept",parts[3]] as const;
@@ -276,7 +278,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      if(method!=="GET")throw new Error("COMMUNITY_TONTINE_MF_METHOD_NOT_ALLOWED");
      const groupId=String(r[1]??"");
      const url=new URL("https://tpay.invalid"+rawUrl);
-     const microfinanceId=String(url.searchParams.get("microfinanceId")??"");
+     const microfinanceId=String(r[2]??url.searchParams.get("microfinanceId")??"");
      if(!/^[0-9a-f-]{36}$/i.test(groupId)||!/^[0-9a-f-]{36}$/i.test(microfinanceId))throw new Error("COMMUNITY_TONTINE_MF_SCOPE_REQUIRED");
      const client=await deps.syncClient();
      try{
@@ -295,7 +297,37 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        if(!grant.rows[0])throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_ACTIVE");
        const grantedRole=String(grant.rows[0].role??"");
        if(r[0]==="community-mf-reconciliation"&&!["reconciliation_officer","branch_manager"].includes(grantedRole))throw new Error("COMMUNITY_TONTINE_MF_CAPABILITY_DENIED");
-       if(r[0]==="community-mf-portfolio"){
+       if(r[0].startsWith("community-mf-onboarding")&&grantedRole!=="branch_manager")throw new Error("COMMUNITY_TONTINE_MF_CAPABILITY_DENIED");
+       if(r[0]==="community-mf-onboarding-list"){
+         const result=await client.query(
+           `SELECT id,legal_name,registration_number,country_code,status,submitted_at,created_at,last_modified_at,version
+            FROM community_tontine_mf_partner_onboarding
+            WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3
+            ORDER BY created_at DESC,id DESC LIMIT 100`,
+           [organizationId,groupId,microfinanceId]
+         );
+         data={items:result.rows};
+       }else if(r[0]==="community-mf-onboarding-detail"){
+         const onboardingId=String(r[3]??"");
+         if(!/^[0-9a-f-]{36}$/i.test(onboardingId))throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_ID_INVALID");
+         const result=await client.query(
+           `SELECT id,legal_name,registration_number,country_code,status,submitted_at,created_at,last_modified_at,
+             community_approved_at,decision_reason,version
+            FROM community_tontine_mf_partner_onboarding
+            WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3 AND id=$4`,
+           [organizationId,groupId,microfinanceId,onboardingId]
+         );
+         const onboarding=result.rows[0];
+         if(!onboarding)throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_FOUND");
+         const documents=await client.query(
+           `SELECT id,document_type,review_status,uploaded_at,reviewed_at,review_reason
+            FROM community_tontine_mf_partner_documents
+            WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3
+            ORDER BY uploaded_at,id`,
+           [organizationId,groupId,onboardingId]
+         );
+         data={onboarding,documents:documents.rows};
+       }else if(r[0]==="community-mf-portfolio"){
          const result=await client.query(
            `WITH scoped_group AS (
              SELECT id,organization_id,currency FROM tontine_groups WHERE organization_id=$1 AND id=$2
