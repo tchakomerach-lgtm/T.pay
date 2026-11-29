@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS community_tontine_mf_partner_onboarding (
   community_approved_at timestamptz,
   decision_reason text,
   submitted_by uuid NOT NULL,
+  last_actor_id uuid NOT NULL,
   submitted_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   last_modified_at timestamptz NOT NULL DEFAULT now(),
@@ -111,8 +112,10 @@ BEGIN
   IF TG_OP='DELETE' THEN RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ONBOARDING_DELETE_FORBIDDEN'; END IF;
   IF TG_OP='INSERT' THEN
     IF NEW.status <> 'DRAFT' THEN RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ONBOARDING_MUST_START_DRAFT'; END IF;
+    IF NEW.last_actor_id IS DISTINCT FROM NEW.submitted_by THEN RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ONBOARDING_CREATOR_MISMATCH'; END IF;
     RETURN NEW;
   END IF;
+  IF NEW.last_actor_id IS NULL THEN RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ONBOARDING_ACTOR_REQUIRED'; END IF;
   IF NEW.organization_id IS DISTINCT FROM OLD.organization_id
     OR NEW.tontine_group_id IS DISTINCT FROM OLD.tontine_group_id
     OR NEW.microfinance_id IS DISTINCT FROM OLD.microfinance_id
@@ -159,3 +162,67 @@ COMMENT ON TABLE community_tontine_mf_partner_onboarding IS
   'Partner application and signed contract for an independent community tontine. Approval does not provision staff grants or activate payment rails.';
 COMMENT ON TABLE community_tontine_mf_partner_documents IS
   'Private object references and SHA-256 evidence metadata only; raw identity documents must never be stored in PostgreSQL.';
+
+-- Persist lifecycle events from the same transaction as each state mutation.
+CREATE OR REPLACE FUNCTION public.community_tontine_mf_partner_onboarding_audit_write()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE v_action text; v_reason text; v_metadata jsonb;
+BEGIN
+  IF TG_OP='INSERT' THEN
+    v_action := 'CREATED';
+    v_reason := NULL;
+    v_metadata := jsonb_build_object('status',NEW.status,'version',NEW.version);
+    INSERT INTO community_tontine_mf_partner_onboarding_audit
+      (organization_id,tontine_group_id,onboarding_id,actor_id,action,reason,metadata)
+    VALUES (NEW.organization_id,NEW.tontine_group_id,NEW.id,NEW.last_actor_id,v_action,v_reason,v_metadata);
+    RETURN NEW;
+  END IF;
+  IF NEW.status IS DISTINCT FROM OLD.status THEN
+    v_action := CASE NEW.status
+      WHEN 'SUBMITTED' THEN 'SUBMITTED'
+      WHEN 'UNDER_REVIEW' THEN 'REVIEW_STARTED'
+      WHEN 'APPROVED' THEN 'APPROVED'
+      WHEN 'REJECTED' THEN 'REJECTED'
+      WHEN 'SUSPENDED' THEN 'SUSPENDED'
+      WHEN 'REVOKED' THEN 'REVOKED'
+      ELSE NULL END;
+    IF v_action IS NOT NULL THEN
+      INSERT INTO community_tontine_mf_partner_onboarding_audit
+        (organization_id,tontine_group_id,onboarding_id,actor_id,action,reason,metadata)
+      VALUES (NEW.organization_id,NEW.tontine_group_id,NEW.id,NEW.last_actor_id,v_action,
+        NULLIF(btrim(NEW.decision_reason),''),jsonb_build_object(
+          'from',OLD.status,'to',NEW.status,'version',NEW.version,
+          'contract_version',NEW.contract_version,'contract_sha256',NEW.contract_sha256));
+    END IF;
+  END IF;
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS community_tontine_mf_partner_onboarding_audit_write ON community_tontine_mf_partner_onboarding;
+CREATE TRIGGER community_tontine_mf_partner_onboarding_audit_write
+AFTER INSERT OR UPDATE ON community_tontine_mf_partner_onboarding
+FOR EACH ROW EXECUTE FUNCTION public.community_tontine_mf_partner_onboarding_audit_write();
+
+CREATE OR REPLACE FUNCTION public.community_tontine_mf_partner_document_audit_write()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE v_action text; v_actor uuid; v_reason text; v_metadata jsonb;
+BEGIN
+  IF TG_OP='INSERT' THEN
+    v_action := 'DOCUMENT_ADDED'; v_actor := NEW.uploaded_by;
+    v_reason := NULL;
+    v_metadata := jsonb_build_object('document_id',NEW.id,'document_type',NEW.document_type,'sha256',NEW.sha256);
+  ELSE
+    IF NEW.review_status IS NOT DISTINCT FROM OLD.review_status THEN RETURN NEW; END IF;
+    v_action := 'DOCUMENT_REVIEWED'; v_actor := NEW.reviewed_by; v_reason := NEW.review_reason;
+    v_metadata := jsonb_build_object('document_id',NEW.id,'document_type',NEW.document_type,
+      'sha256',NEW.sha256,'review_status',NEW.review_status);
+  END IF;
+  INSERT INTO community_tontine_mf_partner_onboarding_audit
+    (organization_id,tontine_group_id,onboarding_id,actor_id,action,reason,metadata)
+  VALUES (NEW.organization_id,NEW.tontine_group_id,NEW.onboarding_id,v_actor,v_action,
+    NULLIF(btrim(v_reason),''),v_metadata);
+  RETURN NEW;
+END $$;
+DROP TRIGGER IF EXISTS community_tontine_mf_partner_document_audit_write ON community_tontine_mf_partner_documents;
+CREATE TRIGGER community_tontine_mf_partner_document_audit_write
+AFTER INSERT OR UPDATE ON community_tontine_mf_partner_documents
+FOR EACH ROW EXECUTE FUNCTION public.community_tontine_mf_partner_document_audit_write();
