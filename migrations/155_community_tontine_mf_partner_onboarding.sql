@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS community_tontine_mf_partner_onboarding (
     CHECK (status IN ('DRAFT','SUBMITTED','UNDER_REVIEW','APPROVED','REJECTED','SUSPENDED','REVOKED')),
   contract_version text,
   contract_sha256 char(64),
-  contract_document_ref text,
+  contract_document_ref text CHECK (contract_document_ref IS NULL OR (length(btrim(contract_document_ref)) BETWEEN 1 AND 1024 AND contract_document_ref !~* '^https?://')),
   partner_signatory_actor_id uuid,
   partner_signed_at timestamptz,
   community_approved_by uuid,
@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS community_tontine_mf_partner_documents (
   onboarding_id uuid NOT NULL,
   document_type text NOT NULL CHECK (document_type IN
     ('LICENSE','REGISTRATION_CERTIFICATE','SIGNATORY_MANDATE','CONTRACT_SIGNED','TAX_DOCUMENT','OTHER')),
-  private_object_ref text NOT NULL CHECK (length(btrim(private_object_ref)) BETWEEN 1 AND 1024),
+  private_object_ref text NOT NULL CHECK (length(btrim(private_object_ref)) BETWEEN 1 AND 1024 AND private_object_ref !~* '^https?://'),
   sha256 char(64) NOT NULL CHECK (sha256 ~ '^[a-fA-F0-9]{64}$'),
   media_type text NOT NULL CHECK (length(btrim(media_type)) BETWEEN 3 AND 120),
   uploaded_by uuid NOT NULL,
@@ -268,6 +268,16 @@ BEGIN
   IF NEW.review_status IS DISTINCT FROM OLD.review_status AND NOT
     (OLD.review_status='PENDING' AND NEW.review_status IN ('VERIFIED','REJECTED')) THEN
     RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_PARTNER_DOCUMENT_REVIEW_TRANSITION_DENIED';
+  END IF;
+  IF OLD.review_status <> 'PENDING'
+    AND (NEW.reviewed_by IS DISTINCT FROM OLD.reviewed_by
+      OR NEW.reviewed_at IS DISTINCT FROM OLD.reviewed_at
+      OR NEW.review_reason IS DISTINCT FROM OLD.review_reason) THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_PARTNER_DOCUMENT_REVIEW_EVIDENCE_IMMUTABLE';
+  END IF;
+  IF NEW.review_status='PENDING'
+    AND (NEW.reviewed_by IS NOT NULL OR NEW.reviewed_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_PARTNER_DOCUMENT_REVIEWER_NOT_ALLOWED';
   END IF;
   IF NEW.review_status IN ('VERIFIED','REJECTED') AND
     (NEW.reviewed_by IS NULL OR NEW.reviewed_at IS NULL) THEN
