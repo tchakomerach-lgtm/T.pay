@@ -125,7 +125,7 @@ export class CommunityTontineMfPartnerOnboardingService {
     }
   }
 
-  async createDraft(input: Omit<PartnerOnboardingDraft, "submittedBy"> & { id?: UUID }, actorId: UUID): Promise<PartnerOnboardingRecord> {
+  async createDraft(input: Omit<PartnerOnboardingDraft, "id" | "submittedBy"> & { id?: UUID }, actorId: UUID): Promise<PartnerOnboardingRecord> {
     if (![actorId,input.organizationId,input.groupId,input.microfinanceId,input.partnerSignatoryActorId].every(value => UUID_PATTERN.test(value))) throw new Error("COMMUNITY_TONTINE_MF_UUID_INVALID");
     if (input.partnerSignatoryActorId === actorId) throw new Error("COMMUNITY_TONTINE_MF_PARTNER_SIGNATORY_INDEPENDENCE_REQUIRED");
     if (!/^[A-Z]{2}$/.test(input.countryCode)) throw new Error("COMMUNITY_TONTINE_MF_COUNTRY_CODE_INVALID");
