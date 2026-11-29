@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { CommunityTontineMfStaffProvisioningService } from "../packages/microfinance/src/community-tontine-mf-provisioning.js";
 
-const org=randomUUID(),group=randomUUID(),partner=randomUUID(),managerId=randomUUID(),agentId=randomUUID();
-const manager:any={id:randomUUID(),organizationId:org,tontineGroupId:group,microfinanceId:partner,actorId:managerId,role:"branch_manager",status:"active",grantedBy:managerId,createdAt:new Date().toISOString()};
+const uid=()=>randomUUID() as any;
+const org=uid(),group=uid(),partner=uid(),managerId=uid(),agentId=uid();
+const manager:any={id:uid(),organizationId:org,tontineGroupId:group,microfinanceId:partner,actorId:managerId,role:"branch_manager",status:"active",grantedBy:managerId,createdAt:new Date().toISOString()};
 function fixture(){
  const persisted:any[]=[];
  const access:any={getActive:async(_o:string,_g:string,_p:string,role:string,actor:string)=>role==="branch_manager"&&actor===managerId?manager:null};
@@ -35,21 +36,21 @@ test("provisioning rejects a non-manager, self-invitation, privileged manager de
 });
 test("acceptance requires a valid token shape and explicit consent version",async()=>{
  const {service}=fixture();
- await assert.rejects(()=>service.accept({organizationId:org,microfinanceId:partner,invitationId:randomUUID(),actorId:agentId,token:"bad",consentVersion:"v1"}),/TOKEN_INVALID/);
- await assert.rejects(()=>service.accept({organizationId:org,microfinanceId:partner,invitationId:randomUUID(),actorId:agentId,token:"A".repeat(43),consentVersion:""}),/CONSENT_VERSION_REQUIRED/);
+ await assert.rejects(()=>service.accept({organizationId:org,microfinanceId:partner,invitationId:uid(),actorId:agentId,token:"bad",consentVersion:"v1"}),/TOKEN_INVALID/);
+ await assert.rejects(()=>service.accept({organizationId:org,microfinanceId:partner,invitationId:uid(),actorId:agentId,token:"A".repeat(43),consentVersion:""}),/CONSENT_VERSION_REQUIRED/);
 });
 test("invitation cancellation requires the persisted branch manager grant",async()=>{
  const {service,persisted}=fixture();
- await assert.rejects(()=>service.revoke({...manager,role:"portfolio_manager"},{organizationId:org,microfinanceId:partner,invitationId:randomUUID()},managerId),/BRANCH_MANAGER_REQUIRED/);
- await service.revoke(manager,{organizationId:org,microfinanceId:partner,invitationId:randomUUID()},managerId);
+ await assert.rejects(()=>service.revoke({...manager,role:"portfolio_manager"},{organizationId:org,microfinanceId:partner,invitationId:uid()},managerId),/BRANCH_MANAGER_REQUIRED/);
+ await service.revoke(manager,{organizationId:org,microfinanceId:partner,invitationId:uid()},managerId);
  assert.equal(persisted[0].by,managerId);
 });
 
 test("branch manager revokes an active agent grant only inside the same partner and group",async()=>{
  const {service,persisted}=fixture();
- const accessId=randomUUID();
+ const accessId=uid();
  await service.revokeAgentAccess(manager,{organizationId:org,groupId:group,microfinanceId:partner,accessId},managerId);
  assert.equal(persisted[0].accessRevoked,accessId);
  await assert.rejects(()=>service.revokeAgentAccess({...manager,role:"portfolio_manager"},{organizationId:org,groupId:group,microfinanceId:partner,accessId},managerId),/BRANCH_MANAGER_REQUIRED/);
- await assert.rejects(()=>service.revokeAgentAccess(manager,{organizationId:org,groupId:randomUUID(),microfinanceId:partner,accessId},managerId),/BRANCH_MANAGER_REQUIRED/);
+ await assert.rejects(()=>service.revokeAgentAccess(manager,{organizationId:org,groupId:uid(),microfinanceId:partner,accessId},managerId),/BRANCH_MANAGER_REQUIRED/);
 });
