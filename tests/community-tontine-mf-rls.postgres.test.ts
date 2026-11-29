@@ -8,7 +8,7 @@ import { applyMigrations } from "../packages/finance/src/postgres-migrations.js"
 
 const databaseUrl = process.env.TPAY_DATABASE_URL;
 
-test("Community Tontine MF reconciliation RLS isolates partners under a non-owner non-BYPASSRLS role", {
+test("Community Tontine MF access and reconciliation RLS isolate staff actors and partners under a non-owner non-BYPASSRLS role", {
   skip: !databaseUrl && "TPAY_DATABASE_URL is not configured"
 }, async () => {
   const owner = new pg.Client({ connectionString: databaseUrl });
