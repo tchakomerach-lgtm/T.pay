@@ -126,7 +126,7 @@ const payoutRules = {
 
 test("beneficiary payout rejects missing organization scope before calling Financial Core", async () => {
   let called = false;
-  const unscopedGroup = { ...group, organizationId: undefined };
+  const { organizationId: _organizationId, ...unscopedGroup } = group;
   await assert.rejects(settleBeneficiaryPayout(unscopedGroup,payoutSlot,payoutRules,{ kycVerified:true, humanApproved:true, idempotencyKey:"payout-unscoped-12345", preparedBy:"maker-1" as never, approvedBy:"checker-1" as never },{
     financialCore:{settleBeneficiaryPayout:async()=>{called=true;return {status:"pending" as const};}},
     repository:{markBeneficiaryPaid:async()=>{}}, notifications:{notify:async()=>{}}
