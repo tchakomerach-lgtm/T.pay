@@ -148,7 +148,7 @@ test("Community MF staff invitation API requires a persisted branch_manager gran
  },release(){}};
  const server=createSchoolApiServer({
   db:{async query(sql:string){return sql.startsWith("INSERT INTO api_request_deduplication")?{rows:[{id:"77777777-7777-4777-8777-777777777777"}],rowCount:1}:{rows:[],rowCount:1};}} as any,
-  authenticate:async()=>({principal:{userId:manager,organizationId:org,permissions:["community.tontine.read"] as any,sessionId:"s1"},tenantId:"tenant-1",session:{sessionId:"s1",userId:manager,organizationId:org,createdAt:0,expiresAt:Date.now()+60000,assurance:"standard"}}),
+  authenticate:async()=>({principal:{userId:manager,organizationId:org,permissions:["community.members.manage"] as any,sessionId:"s1"},tenantId:"tenant-1",session:{sessionId:"s1",userId:manager,organizationId:org,createdAt:0,expiresAt:Date.now()+60000,assurance:"standard"}}),
   syncClient:()=>client
  });
  await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
@@ -172,7 +172,7 @@ test("Community MF staff invitation API rejects callers without a persisted bran
  const client:any={async query(sql:string){if(sql.includes("SELECT * FROM community_tontine_mf_access"))return {rows:[],rowCount:0};return {rows:[],rowCount:0};},release(){}};
  const server=createSchoolApiServer({
   db:{async query(sql:string){return sql.startsWith("INSERT INTO api_request_deduplication")?{rows:[{id:"77777777-7777-4777-8777-777777777777"}],rowCount:1}:{rows:[],rowCount:1};}} as any,
-  authenticate:async()=>({principal:{userId:manager,organizationId:org,permissions:["community.tontine.read"] as any,sessionId:"s1"},tenantId:"tenant-1",session:{sessionId:"s1",userId:manager,organizationId:org,createdAt:0,expiresAt:Date.now()+60000,assurance:"standard"}}),
+  authenticate:async()=>({principal:{userId:manager,organizationId:org,permissions:["community.members.manage"] as any,sessionId:"s1"},tenantId:"tenant-1",session:{sessionId:"s1",userId:manager,organizationId:org,createdAt:0,expiresAt:Date.now()+60000,assurance:"standard"}}),
   syncClient:()=>client
  });
  await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
@@ -184,5 +184,27 @@ test("Community MF staff invitation API rejects callers without a persisted bran
   const body=await response.json() as any;
   assert.equal(response.status,400);
   assert.equal(body.code,"COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED");
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
+
+
+test("Community MF invitation mutation is denied at HTTP boundary without member-management permission",async()=>{
+ const org="22222222-2222-4222-8222-222222222222",group="33333333-3333-4333-8333-333333333333",partner="44444444-4444-4444-8444-444444444444";
+ let clientOpened=false;
+ const server=createSchoolApiServer({
+  db:{async query(){return {rows:[],rowCount:0};}} as any,
+  authenticate:async()=>({principal:{userId:"11111111-1111-4111-8111-111111111111",organizationId:org,permissions:["community.tontine.read"] as any,sessionId:"s1"},tenantId:"tenant-1",session:{sessionId:"s1",userId:"11111111-1111-4111-8111-111111111111",organizationId:org,createdAt:0,expiresAt:Date.now()+60000,assurance:"standard"}}),
+  syncClient:()=>{clientOpened=true;return {query:async()=>({rows:[],rowCount:0}),release(){}} as any;}
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/${group}/partners/${partner}/invitations`,{
+   method:"POST",headers:{"content-type":"application/json","x-idempotency-key":"mf-invite-denied-01"},
+   body:JSON.stringify({actorId:"55555555-5555-4555-8555-555555555555",role:"kyc_officer",expiresAt:new Date(Date.now()+3600000).toISOString()})
+  });
+  const body=await response.json() as any;
+  assert.equal(response.status,403);
+  assert.equal(body.code,"API_AUTH_INSUFFICIENT");
+  assert.equal(clientOpened,false,"HTTP permission denial occurs before opening a database workflow");
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
