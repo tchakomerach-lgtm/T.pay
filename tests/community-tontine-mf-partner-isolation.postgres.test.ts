@@ -60,6 +60,12 @@ test("Community Tontine MF partner reads stay scoped and access revocation seria
     assert.deepEqual(partnerBItems.rows.map(row => row.id), [reconB]);
     assert.equal(partnerAItems.rows.some(row => row.microfinance_id === partnerB), false);
 
+    // Commit fixture rows first so the second connection can see and contend on the grant.
+    await reader.query("COMMIT");
+    readerTx = false;
+    await reader.query("BEGIN");
+    readerTx = true;
+
     // A live read holds FOR SHARE on the actor-bound grant. Revocation must wait.
     await reader.query(
       "SELECT id FROM community_tontine_mf_access WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3 AND actor_id=$4 AND status='active' FOR SHARE",
@@ -92,6 +98,15 @@ test("Community Tontine MF partner reads stay scoped and access revocation seria
       [org, group, partnerA, actorA]
     );
     assert.equal(active.rowCount, 0);
+
+    await reader.query("BEGIN");
+    readerTx = true;
+    await reader.query("DELETE FROM community_tontine_mf_reconciliation WHERE organization_id=$1 AND tontine_group_id=$2", [org,group]);
+    await reader.query("DELETE FROM community_tontine_mf_access WHERE organization_id=$1 AND tontine_group_id=$2", [org,group]);
+    await reader.query("DELETE FROM tontine_groups WHERE organization_id=$1 AND id=$2", [org,group]);
+    await reader.query("DELETE FROM organizations WHERE id=$1", [org]);
+    await reader.query("COMMIT");
+    readerTx = false;
   } finally {
     if (revokerTx) await revoker.query("ROLLBACK").catch(() => undefined);
     if (readerTx) await reader.query("ROLLBACK").catch(() => undefined);
