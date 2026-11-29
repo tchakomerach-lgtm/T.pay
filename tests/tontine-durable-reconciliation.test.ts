@@ -133,6 +133,7 @@ test("beneficiary payout persistence requires Financial Core evidence and is ide
   assert.match(queries[0]!.text, /settlement_reference=\$5/);
   assert.match(queries[0]!.text, /payout_idempotency_key=\$6/);
   assert.match(queries[0]!.text, /status='paid'/);
+  assert.match(queries[0]!.text, /paid_at=CASE WHEN status='eligible' THEN \\$3 ELSE paid_at END/);
   assert.match(queries[0]!.text, /status='eligible'/);
   assert.deepEqual(queries[0]!.values, [
     uuid, uuid, "2026-11-28T12:00:00.000Z", "ledger-tx-1", "settlement-1", "payout-idempotency-123"
