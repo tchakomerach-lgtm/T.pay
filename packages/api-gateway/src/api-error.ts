@@ -19,7 +19,7 @@ const STATUS_BY_CODE:Record<string,number>={
 
 export function normalizeApiError(error:unknown,correlationId:string):ApiErrorEnvelope{
   const raw=error instanceof Error?error.message:"";
-  const code=/^[A-Z][A-Z0-9_]{2,80}$/.test(raw)?raw:"API_INTERNAL_ERROR";
+  const code=raw.startsWith("FORBIDDEN:")?"API_AUTH_INSUFFICIENT":(/^[A-Z][A-Z0-9_]{2,80}$/.test(raw)?raw:"API_INTERNAL_ERROR");
   const status=STATUS_BY_CODE[code]??(code==="TIMEOUT"||code==="ECONNRESET"||code==="503"?503:500);
   return {status,code,correlationId};
 }
