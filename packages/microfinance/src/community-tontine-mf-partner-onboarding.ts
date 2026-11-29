@@ -90,7 +90,8 @@ export class CommunityTontineMfPartnerOnboardingService {
   constructor(private readonly repository: PartnerOnboardingRepository, private readonly now: () => Date = () => new Date()) {}
 
   async createDraft(input: Omit<PartnerOnboardingDraft, "id" | "submittedBy">, actorId: UUID): Promise<PartnerOnboardingRecord> {
-    if (!UUID_PATTERN.test(actorId) || input.partnerSignatoryActorId === actorId) throw new Error("COMMUNITY_TONTINE_MF_PARTNER_SIGNATORY_INDEPENDENCE_REQUIRED");
+    if (![actorId,input.organizationId,input.groupId,input.microfinanceId,input.partnerSignatoryActorId].every(value => UUID_PATTERN.test(value))) throw new Error("COMMUNITY_TONTINE_MF_UUID_INVALID");
+    if (input.partnerSignatoryActorId === actorId) throw new Error("COMMUNITY_TONTINE_MF_PARTNER_SIGNATORY_INDEPENDENCE_REQUIRED");
     if (!/^[A-Z]{2}$/.test(input.countryCode)) throw new Error("COMMUNITY_TONTINE_MF_COUNTRY_CODE_INVALID");
     if (!HEX_SHA256.test(input.contractSha256)) throw new Error("COMMUNITY_TONTINE_MF_CONTRACT_DIGEST_INVALID");
     if (!PRIVATE_REF_PATTERN.test(input.contractDocumentRef)) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_REF_REQUIRED");
