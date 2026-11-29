@@ -3,7 +3,7 @@ import type { CommunityTontineMfAccess, CommunityTontineMfReconciliationItem } f
 import type { TontineSqlExecutor } from "./tontine-repositories.js";
 
 export interface CommunityTontineMfAccessRepository {
-  getActive(organizationId: UUID, tontineGroupId: UUID, microfinanceId: UUID, role: CommunityTontineMfAccess["role"]): Promise<CommunityTontineMfAccess | null>;
+  getActive(organizationId: UUID, tontineGroupId: UUID, microfinanceId: UUID, role: CommunityTontineMfAccess["role"], actorId: UUID): Promise<CommunityTontineMfAccess | null>;
   save(access: CommunityTontineMfAccess): Promise<void>;
   revoke(organizationId: UUID, accessId: UUID): Promise<void>;
 }
@@ -33,10 +33,10 @@ function reconciliationFromRow(row: Record<string, unknown>): CommunityTontineMf
 }
 export class PostgresCommunityTontineMfAccessRepository implements CommunityTontineMfAccessRepository {
   constructor(private readonly db: TontineSqlExecutor) {}
-  async getActive(organizationId: UUID, tontineGroupId: UUID, microfinanceId: UUID, role: CommunityTontineMfAccess["role"]): Promise<CommunityTontineMfAccess | null> {
+  async getActive(organizationId: UUID, tontineGroupId: UUID, microfinanceId: UUID, role: CommunityTontineMfAccess["role"], actorId: UUID): Promise<CommunityTontineMfAccess | null> {
     const result = await this.db.query(
       `SELECT * FROM community_tontine_mf_access WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3
-       AND role=$4 AND status='active' AND (expires_at IS NULL OR expires_at > now())
+       AND role=$4 AND actor_id=$5 AND status='active' AND (expires_at IS NULL OR expires_at > now())
        ORDER BY created_at DESC LIMIT 1`,
       [organizationId, tontineGroupId, microfinanceId, role]
     );
@@ -52,7 +52,7 @@ export class PostgresCommunityTontineMfAccessRepository implements CommunityTont
          AND community_tontine_mf_access.tontine_group_id=EXCLUDED.tontine_group_id
          AND community_tontine_mf_access.microfinance_id=EXCLUDED.microfinance_id
          AND community_tontine_mf_access.role=EXCLUDED.role
-         AND community_tontine_mf_access.granted_by=EXCLUDED.granted_by
+         AND community_tontine_mf_access.granted_by=EXCLUDED.granted_by\n         AND community_tontine_mf_access.actor_id=EXCLUDED.actor_id
        RETURNING id`,
       [access.id, access.organizationId, access.tontineGroupId, access.microfinanceId, access.role, access.status, access.grantedBy, access.createdAt, access.expiresAt ?? null, access.actorId ?? null]
     );
