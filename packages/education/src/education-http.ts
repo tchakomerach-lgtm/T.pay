@@ -237,8 +237,9 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
          `SELECT id,role,actor_id FROM community_tontine_mf_access
           WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3
             AND actor_id=$4 AND status='active' AND (expires_at IS NULL OR expires_at>now())
-          ORDER BY created_at DESC LIMIT 1 FOR SHARE`,
-         [organizationId,groupId,microfinanceId,auth.principal.userId]
+          ORDER BY CASE WHEN $5::boolean AND role IN ('reconciliation_officer','branch_manager') THEN 0 ELSE 1 END,
+                   created_at DESC LIMIT 1 FOR SHARE`,
+         [organizationId,groupId,microfinanceId,auth.principal.userId,r[0]==="community-mf-reconciliation"]
        );
        if(!grant.rows[0])throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_ACTIVE");
        const grantedRole=String(grant.rows[0].role??"");
