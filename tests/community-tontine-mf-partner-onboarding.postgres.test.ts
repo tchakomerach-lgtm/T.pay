@@ -21,21 +21,23 @@ test("Community Tontine MF partner onboarding enforces contract evidence, actor 
   const organizationId=randomUUID(),groupId=randomUUID(),partnerId=randomUUID();
   const managerId=randomUUID(),signatoryId=randomUUID(),communityAdminId=randomUUID(),grantorId=randomUUID();
   const suffix=randomUUID().replace(/-/g,"");
-  let connected=false;
+  let connected=false,outerTransaction=false,savepointCounter=0;
   const executor:TontineSqlExecutor={
     query:async<Row=Record<string,unknown>>(sql:string,values?:readonly unknown[])=>{
       const result=await db.query(sql,values?[...values]:undefined);
       return {rows:result.rows as Row[],rowCount:result.rowCount??undefined};
     },
     transaction:async<T>(work:(tx:TontineSqlExecutor)=>Promise<T>)=>{
-      await db.query("BEGIN");
-      try{const result=await work(executor);await db.query("COMMIT");return result;}
-      catch(error){await db.query("ROLLBACK");throw error;}
+      const savepoint="partner_onboarding_sp_"+(++savepointCounter);
+      await db.query("SAVEPOINT "+savepoint);
+      try{const result=await work(executor);await db.query("RELEASE SAVEPOINT "+savepoint);return result;}
+      catch(error){await db.query("ROLLBACK TO SAVEPOINT "+savepoint);await db.query("RELEASE SAVEPOINT "+savepoint);throw error;}
     }
   };
   try{
     await db.connect();connected=true;
     await applyMigrations(db,pathToFileURL(join(process.cwd(),"migrations")+"/"));
+    await db.query("BEGIN");outerTransaction=true;
     await db.query("INSERT INTO organizations(id,name,status,created_at) VALUES($1,$2,'active',now())",[organizationId,"MF partner onboarding integration"]);
     await db.query("SELECT set_config('tpay.organization_id',$1,false)",[organizationId]);
     await db.query(
@@ -109,19 +111,17 @@ test("Community Tontine MF partner onboarding enforces contract evidence, actor 
     assert.equal(actions.filter(action=>action==="DOCUMENT_REVIEWED").length,4);
     assert.ok(actions.includes("APPROVED"));
 
-    await assert.rejects(
-      ()=>db.query("UPDATE community_tontine_mf_partner_onboarding_audit SET reason='tampered' WHERE organization_id=$1 AND onboarding_id=$2",[organizationId,draft.id]),
-      /COMMUNITY_TONTINE_MF_ONBOARDING_AUDIT_IMMUTABLE/
-    );
+    await db.query("SAVEPOINT audit_tamper");
+    let immutableError:unknown;
+    try{
+      await db.query("UPDATE community_tontine_mf_partner_onboarding_audit SET reason='tampered' WHERE organization_id=$1 AND onboarding_id=$2",[organizationId,draft.id]);
+    }catch(error){immutableError=error;}
+    await db.query("ROLLBACK TO SAVEPOINT audit_tamper");
+    await db.query("RELEASE SAVEPOINT audit_tamper");
+    assert.match(String(immutableError),/COMMUNITY_TONTINE_MF_ONBOARDING_AUDIT_IMMUTABLE/);
   }finally{
     if(connected){
-      await db.query("DELETE FROM community_tontine_mf_partner_onboarding_audit WHERE organization_id=$1",[organizationId]).catch(()=>undefined);
-      await db.query("DELETE FROM community_tontine_mf_partner_documents WHERE organization_id=$1",[organizationId]).catch(()=>undefined);
-      await db.query("DELETE FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1",[organizationId]).catch(()=>undefined);
-      await db.query("DELETE FROM community_tontine_role_grants WHERE organization_id=$1",[organizationId]).catch(()=>undefined);
-      await db.query("DELETE FROM community_tontine_mf_access WHERE organization_id=$1",[organizationId]).catch(()=>undefined);
-      await db.query("DELETE FROM tontine_groups WHERE organization_id=$1",[organizationId]).catch(()=>undefined);
-      await db.query("DELETE FROM organizations WHERE id=$1",[organizationId]).catch(()=>undefined);
+      if(outerTransaction)await db.query("ROLLBACK").catch(()=>undefined);
       await db.end();
     }
   }
