@@ -62,7 +62,7 @@ test("partner onboarding requires a different partner signatory",async()=>{
 
 test("partner onboarding requires a reason for community approval",async()=>{
   const repository=new FakeRepository(),service=new CommunityTontineMfPartnerOnboardingService(repository);
-  const scope={organizationId:randomUUID() as UUID,groupId:randomUUID() as UUID,onboardingId:randomUUID() as UUID};
+  const scope={organizationId:randomUUID() as UUID,groupId:randomUUID() as UUID,microfinanceId:randomUUID() as UUID,onboardingId:randomUUID() as UUID};
   await assert.rejects(()=>service.approve({...scope,reason:" "},randomUUID() as UUID),
     /COMMUNITY_TONTINE_MF_APPROVAL_REASON_REQUIRED/);
   assert.equal(repository.transitionInput,undefined);
