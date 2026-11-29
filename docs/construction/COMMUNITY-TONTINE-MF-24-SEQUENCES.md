@@ -55,11 +55,12 @@ Les 24 séquences sont traitées comme gates de release; une séquence est valid
 
 ## Execution status — 2026-11-29
 
-- The read-only API tranche is present on PR #229: actor-bound portfolio and reconciliation reads, explicit API Gateway allowlisting, and initial Web/Flutter screens.
-- Exact SHA `3d473aafff3c0e82647b105225fbc6b64c963ceb`: T.Pay CI, Android and Flutter workflows completed successfully. This validates that SHA only; it does not establish that the newly added PostgreSQL partner-isolation test below has run.
-- A dedicated PostgreSQL test has now been added for two-partner reconciliation scoping and the race between an authorized `FOR SHARE` read and grant revocation. It is wired into `npm run test:postgres`; execution on CI and against a real `TPAY_DATABASE_URL` is pending.
-- RLS coverage for these specific multi-microfinance tables/endpoints is still not proven by this test. SQL partner predicates and actor-bound grants are not substitutes for PostgreSQL RLS. This remains a release blocker until explicit cross-partner and cross-tenant RLS tests run on the production-equivalent role.
-- Sequence 01 is partial (portfolio read only); 02 is partial (actor-bound grant and role gate); 03 is partial (query scoping, but dedicated RLS proof pending); 16 is partial (read-only exception listing). Sequences 04–15 and 17–24 are not validated by this tranche.
+- The read-only API tranche remains on PR #229: actor-bound portfolio and reconciliation reads, API Gateway allowlisting, and Web/Flutter screens.
+- The partner-level reconciliation RLS hardening is now implemented in migration 145: RLS is enabled and forced, with both permissive and restrictive policies requiring the transaction-local authenticated organization and microfinance partner context.
+- The API sets `tpay.microfinance_id` only after validating the authenticated actor's active partner grant. The PostgreSQL reconciliation repository sets organization and partner context transaction-locally for both reads and writes.
+- Dedicated PostgreSQL tests have been added for (a) two-partner isolation and grant-revocation/read concurrency, and (b) partner RLS under a temporary non-owner, non-BYPASSRLS role. Both are wired into `npm run test:postgres`. Their execution on the latest branch SHA remains pending; code presence is not a test pass.
+- This RLS migration currently fences the microfinance reconciliation table. It does not yet prove partner-level RLS for every portfolio source table, settlement instruction, payout, member KYC record, or provider callback. Those require separate policies and tests before their workflows are enabled.
+- Sequence 01 is partial (portfolio read only); 02 is partial (actor-bound grant and role gate); 03 is partial (tenant and reconciliation partner RLS implemented, broader table coverage pending); 16 is partial (read-only exception listing). Sequences 04–15 and 17–24 are not validated by this tranche.
 - No provider is activated, no operator callback is connected, no Financial Core Ledger write is introduced, and no deployment has occurred.
 - PR #229 remains draft/unmerged. PR #226 remains untouched. Merge stays blocked until all 24 gates have code, tests and evidence on the same final SHA, including PostgreSQL, Android and Flutter.
 
