@@ -109,8 +109,9 @@ test("Community MF portfolio API binds the authenticated actor and tenant scope"
   assert.deepEqual(calls[1].values,["org-1"]);
   assert.deepEqual(calls[2].values,["22222222-2222-4222-8222-222222222222"]);
   assert.deepEqual(calls[3].values,["teacher-1"]);
-  assert.deepEqual(calls[4].values,["org-1","11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222","teacher-1"]);
+  assert.deepEqual(calls[4].values,["org-1","11111111-1111-4111-8111-111111111111","22222222-2222-4222-2222-222222222222","teacher-1",false]);
   assert.match(calls[4].sql,/actor_id=\$4/);
+  assert.match(calls[4].sql,/reconciliation_officer/);
   assert.match(calls[5].sql,/selected_microfinance_id=\$3/);
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
