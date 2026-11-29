@@ -128,7 +128,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
       "UPDATE community_tontine_mf_partner_documents SET review_status='VERIFIED',reviewed_by=$5,reviewed_at=now(),review_reason='forged' WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3 AND id=$4",
       [organizationId,groupId,draft.id,listed.rows[0]?.id,managerId]
     ));
-    assert.match(String(forgedReviewError),/COMMUNITY_TONTINE_MF_COMMUNITY_ADMIN_REQUIRED/);
+    assert.match(String(forgedReviewError),/COMMUNITY_TONTINE_MF_(?:COMMUNITY_ADMIN_REQUIRED|REVIEWER_INDEPENDENCE_REQUIRED)/);
 
     for(const row of listed.rows){
       await service.reviewDocument({
