@@ -18,6 +18,10 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
  String? _error;
  Map<String,dynamic>? _portfolio;
  List<Map<String,dynamic>> _exceptions=[];
+ List<Map<String,dynamic>> _onboarding=[];
+ Map<String,dynamic>? _selectedOnboarding;
+ List<Map<String,dynamic>> _onboardingDocuments=[];
+ bool _detailLoading=false;
  @override void dispose(){_group.dispose();_partner.dispose();super.dispose();}
  Future<Map<String,dynamic>> _get(String path)async{
   final response=await widget.apiClient!.get(path);
@@ -31,26 +35,51 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
   if(decoded is! Map<String,dynamic>)throw StateError('COMMUNITY_TONTINE_MF_RESPONSE_INVALID');
   return decoded;
  }
+ Future<void> _loadOnboardingDetail(String id)async{
+  if(widget.apiClient==null)return;
+  final group=_group.text.trim(),partner=_partner.text.trim();
+  if(!_uuid.hasMatch(group)||!_uuid.hasMatch(partner))return;
+  setState((){_detailLoading=true;_selectedOnboarding=null;_onboardingDocuments=[];_error=null;});
+  try{
+   final path='/v1/community-tontine-mf/groups/${Uri.encodeComponent(group)}/partners/${Uri.encodeComponent(partner)}/onboarding/${Uri.encodeComponent(id)}';
+   final body=await _get(path);
+   final data=body['data'];
+   final onboarding=data is Map?data['onboarding']:null;
+   final documents=data is Map?data['documents']:null;
+   if(onboarding is! Map)throw StateError('COMMUNITY_TONTINE_MF_ONBOARDING_DETAIL_INVALID');
+   if(!mounted)return;
+   setState((){
+    _selectedOnboarding=Map<String,dynamic>.from(onboarding);
+    _onboardingDocuments=documents is List?documents.whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList():[];
+   });
+  }catch(error){if(mounted)setState(()=>_error=error.toString());}
+  finally{if(mounted)setState(()=>_detailLoading=false);}
+ }
  Future<void> _load()async{
   if(widget.apiClient==null){setState(()=>_error='SESSION_AUTHENTIFIEE_REQUISE');return;}
   final group=_group.text.trim(),partner=_partner.text.trim();
   if(!_uuid.hasMatch(group)||!_uuid.hasMatch(partner)){setState(()=>_error='Identifiants UUID du groupe et du partenaire requis.');return;}
-  setState((){_loading=true;_error=null;_portfolio=null;_exceptions=[];});
+  setState((){_loading=true;_error=null;_portfolio=null;_exceptions=[];_onboarding=[];_selectedOnboarding=null;_onboardingDocuments=[];});
   try{
    final query='?microfinanceId=${Uri.encodeQueryComponent(partner)}';
+   final root='/v1/community-tontine-mf/groups/${Uri.encodeComponent(group)}/partners/${Uri.encodeComponent(partner)}';
    final results=await Future.wait([
     _get('/v1/community-tontine-mf/groups/${Uri.encodeComponent(group)}/portfolio$query'),
     _get('/v1/community-tontine-mf/groups/${Uri.encodeComponent(group)}/reconciliation$query'),
+    _get('$root/onboarding'),
    ]);
    final data=results[0]['data'];
    final portfolio=data is Map?data['portfolio']:null;
    if(portfolio is! Map)throw StateError('COMMUNITY_TONTINE_MF_PORTFOLIO_INVALID');
    final reconData=results[1]['data'];
    final rawItems=reconData is Map?reconData['items']:null;
+   final onboardingData=results[2]['data'];
+   final rawOnboarding=onboardingData is Map?onboardingData['items']:null;
    if(!mounted)return;
    setState((){
     _portfolio=Map<String,dynamic>.from(portfolio);
     _exceptions=rawItems is List?rawItems.whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList():[];
+    _onboarding=rawOnboarding is List?rawOnboarding.whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList():[];
    });
   }catch(error){if(mounted)setState(()=>_error=error.toString());}
   finally{if(mounted)setState(()=>_loading=false);}
@@ -94,6 +123,25 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
      _metric('Éligibles','${value('eligiblePayoutMinor')} $currency'),
      _metric('Exceptions',value('unsettledExceptionCount')),
     ]),
+    const SizedBox(height:14),Text('CANDIDATURES ET CONTRATS (${_onboarding.length})',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:13)),
+    if(_onboarding.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(12),child:Text('Aucun dossier contractuel pour ce partenaire.',style:TextStyle(color:_mfMuted)))),
+    for(final item in _onboarding)Card(child:ListTile(
+     leading:const Icon(Icons.assignment_outlined,color:_mfGreen),
+     title:Text((item['legal_name']??'Partenaire').toString()),
+     subtitle:Text('${item['registration_number']} · ${item['country_code']} · ${item['status']}'),
+     trailing:const Icon(Icons.chevron_right),
+     onTap:_detailLoading?null:()=>_loadOnboardingDetail((item['id']??'').toString()),
+    )),
+    if(_detailLoading)const LinearProgressIndicator(),
+    if(_selectedOnboarding!=null)Card(child:Padding(padding:const EdgeInsets.all(13),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+     Text('${_selectedOnboarding!['legal_name']} · ${_selectedOnboarding!['status']}',style:const TextStyle(fontWeight:FontWeight.w900)),
+     const SizedBox(height:8),const Text('Justificatifs',style:TextStyle(fontWeight:FontWeight.w800)),
+     if(_onboardingDocuments.isEmpty)const Text('Aucun justificatif enregistré.',style:TextStyle(color:_mfMuted)),
+     for(final doc in _onboardingDocuments)Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Row(children:[
+      Expanded(child:Text((doc['document_type']??'Document').toString(),style:const TextStyle(fontSize:11))),
+      Text((doc['review_status']??'PENDING').toString(),style:const TextStyle(fontSize:10,fontWeight:FontWeight.w800,color:_mfGreen)),
+     ])),
+    ]))),
     const SizedBox(height:14),Text('RAPPROCHEMENTS OUVERTS (${_exceptions.length})',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:13)),
     if(_exceptions.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(12),child:Text('Aucun écart ouvert pour ce partenaire.',style:TextStyle(color:_mfMuted)))),
     for(final item in _exceptions)Card(child:ListTile(
