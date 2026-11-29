@@ -164,6 +164,11 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
       [organizationId,draft.id]
     ));
     assert.match(String(auditTamperError),/COMMUNITY_TONTINE_MF_ONBOARDING_AUDIT_IMMUTABLE/);
+    const auditInsertError=await captureSqlError("audit_insert",()=>db.query(
+      "INSERT INTO community_tontine_mf_partner_onboarding_audit(organization_id,tontine_group_id,onboarding_id,actor_id,action,reason) VALUES($1,$2,$3,$4,'CREATED','forged event')",
+      [organizationId,groupId,draft.id,communityAdminId]
+    ));
+    assert.match(String(auditInsertError),/COMMUNITY_TONTINE_MF_AUDIT_TRIGGER_INSERT_ONLY/);
 
     // FORCE RLS: the partner manager sees only its own partner; community admins see the group.
     await db.query(`SET LOCAL ROLE "${rlsRole}"`);
