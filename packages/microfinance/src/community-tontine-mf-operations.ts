@@ -19,7 +19,7 @@ export interface CommunityTontineMfPortfolioReader {
 
 export interface CommunityTontineMfOperations {
   prepareSettlement(access: CommunityTontineMfAccess, organizationId: UUID, instruction: CommunityTontineMfSettlementInstruction, preparerId: UUID): Promise<CommunityTontineMfSettlementInstruction>;
-  listReconciliation(access: CommunityTontineMfAccess, organizationId: UUID, microfinanceId: UUID): Promise<CommunityTontineMfReconciliationItem[]>;
+  listReconciliation(access: CommunityTontineMfAccess, organizationId: UUID, microfinanceId: UUID, actorId: UUID): Promise<CommunityTontineMfReconciliationItem[]>;
 }
 
 function authorize(access: CommunityTontineMfAccess, capability: CommunityTontineMfCapability, organizationId: UUID, groupId: UUID, microfinanceId: UUID): void {
