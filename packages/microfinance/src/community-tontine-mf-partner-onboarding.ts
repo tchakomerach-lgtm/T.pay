@@ -52,6 +52,23 @@ export interface PartnerOnboardingRecord {
   approvedAt?: string;
   decisionReason?: string;
 }
+export interface VerifiedPrivateObject {
+  privateObjectRef: string;
+  sha256: string;
+  mediaType: string;
+}
+export interface PrivateObjectVerifier {
+  /** Must read the immutable object from private storage and recompute its digest server-side. */
+  verify(input: {
+    organizationId: UUID;
+    groupId: UUID;
+    microfinanceId: UUID;
+    privateObjectRef: string;
+    expectedSha256: string;
+    expectedMediaType: string;
+  }): Promise<VerifiedPrivateObject>;
+}
+
 export interface PartnerOnboardingRepository {
   createDraft(input: PartnerOnboardingDraft, actorId: UUID): Promise<PartnerOnboardingRecord>;
   addDocument(input: PartnerOnboardingDocument, actorId: UUID): Promise<void>;
@@ -88,7 +105,24 @@ function mapRecord(row: Record<string, unknown>): PartnerOnboardingRecord {
  * HTTP handlers must derive actorId/organizationId from Identity Core, never body data.
  */
 export class CommunityTontineMfPartnerOnboardingService {
-  constructor(private readonly repository: PartnerOnboardingRepository, private readonly now: () => Date = () => new Date()) {}
+  constructor(
+    private readonly repository: PartnerOnboardingRepository,
+    private readonly now: () => Date = () => new Date(),
+    private readonly privateObjects?: PrivateObjectVerifier
+  ) {}
+
+  private async verifyPrivateObject(input: {
+    organizationId: UUID; groupId: UUID; microfinanceId: UUID;
+    privateObjectRef: string; expectedSha256: string; expectedMediaType: string;
+  }): Promise<void> {
+    if (!this.privateObjects) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_STORAGE_NOT_CONFIGURED");
+    const verified = await this.privateObjects.verify(input);
+    if (verified.privateObjectRef !== input.privateObjectRef
+      || verified.sha256.toLowerCase() !== input.expectedSha256.toLowerCase()
+      || verified.mediaType.toLowerCase() !== input.expectedMediaType.toLowerCase()) {
+      throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_VERIFICATION_FAILED");
+    }
+  }
 
   async createDraft(input: Omit<PartnerOnboardingDraft, "id" | "submittedBy">, actorId: UUID): Promise<PartnerOnboardingRecord> {
     if (![actorId,input.organizationId,input.groupId,input.microfinanceId,input.partnerSignatoryActorId].every(value => UUID_PATTERN.test(value))) throw new Error("COMMUNITY_TONTINE_MF_UUID_INVALID");
@@ -98,13 +132,18 @@ export class CommunityTontineMfPartnerOnboardingService {
     if (!PRIVATE_REF_PATTERN.test(input.contractDocumentRef)) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_REF_REQUIRED");
     const signedAt = Date.parse(input.partnerSignedAt);
     if (!Number.isFinite(signedAt) || signedAt > this.now().getTime() + 60_000) throw new Error("COMMUNITY_TONTINE_MF_PARTNER_SIGNED_AT_INVALID");
+    const contractSha256=input.contractSha256.toLowerCase();
+    const contractDocumentRef=input.contractDocumentRef.trim();
+    await this.verifyPrivateObject({
+      organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,
+      privateObjectRef:contractDocumentRef,expectedSha256:contractSha256,expectedMediaType:"application/pdf"
+    });
     return this.repository.createDraft({
       ...input, id: randomUUID() as UUID, submittedBy: actorId,
       legalName: required(input.legalName, "COMMUNITY_TONTINE_MF_LEGAL_NAME_REQUIRED", 240),
       registrationNumber: required(input.registrationNumber, "COMMUNITY_TONTINE_MF_REGISTRATION_NUMBER_REQUIRED", 120),
       contractVersion: required(input.contractVersion, "COMMUNITY_TONTINE_MF_CONTRACT_VERSION_REQUIRED", 80),
-      contractSha256: input.contractSha256.toLowerCase(),
-      contractDocumentRef: input.contractDocumentRef.trim()
+      contractSha256, contractDocumentRef
     }, actorId);
   }
 
@@ -112,9 +151,16 @@ export class CommunityTontineMfPartnerOnboardingService {
     if (!UUID_PATTERN.test(actorId) || !HEX_SHA256.test(input.sha256)) throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_METADATA_INVALID");
     if (!PRIVATE_REF_PATTERN.test(input.privateObjectRef)) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_REF_REQUIRED");
     if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(input.mediaType)) throw new Error("COMMUNITY_TONTINE_MF_MEDIA_TYPE_INVALID");
+    const sha256=input.sha256.toLowerCase();
+    const privateObjectRef=input.privateObjectRef.trim();
+    const mediaType=input.mediaType.toLowerCase();
+    await this.verifyPrivateObject({
+      organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,
+      privateObjectRef,expectedSha256:sha256,expectedMediaType:mediaType
+    });
     await this.repository.addDocument({
-      ...input, id: randomUUID() as UUID, uploadedBy: actorId, sha256: input.sha256.toLowerCase(),
-      privateObjectRef: input.privateObjectRef.trim(), mediaType: input.mediaType.toLowerCase()
+      ...input, id: randomUUID() as UUID, uploadedBy: actorId, sha256,
+      privateObjectRef, mediaType
     }, actorId);
   }
 
