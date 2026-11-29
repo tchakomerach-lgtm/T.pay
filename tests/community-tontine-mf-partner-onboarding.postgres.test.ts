@@ -87,6 +87,66 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
 
     // A first application without evidence must never be approved.
     const incomplete=await makeDraft();
+
+    // Upload-intent lease fencing: only one claim may own a reservation; an expired lease is reclaimable.
+    const intentId=randomUUID(),firstAttempt=randomUUID(),secondAttempt=randomUUID();
+    const idempotencyKey="partner-upload-"+suffix.slice(0,24);
+    await db.query(
+      `INSERT INTO community_tontine_mf_partner_upload_intents
+       (id,organization_id,tontine_group_id,microfinance_id,onboarding_id,actor_id,idempotency_key,
+        request_fingerprint,document_type,media_type,declared_size_bytes,expires_at)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,'OTHER','application/pdf',8,now()+interval '10 minutes')`,
+      [intentId,organizationId,groupId,partnerId,incomplete.id,managerId,idempotencyKey,"f".repeat(64)]
+    );
+    const firstClaim=await db.query(
+      `UPDATE community_tontine_mf_partner_upload_intents
+       SET status='UPLOADING',upload_attempt_id=$2,lease_expires_at=now()+interval '1 second'
+       WHERE id=$1 AND status='RESERVED' AND expires_at>now()
+       RETURNING id`,
+      [intentId,firstAttempt]
+    );
+    assert.equal(firstClaim.rowCount,1,"the first worker atomically claims the reservation");
+    const competingClaim=await db.query(
+      `UPDATE community_tontine_mf_partner_upload_intents
+       SET status='UPLOADING',upload_attempt_id=$2,lease_expires_at=now()+interval '1 second'
+       WHERE id=$1 AND (status='RESERVED' OR (status='UPLOADING' AND lease_expires_at<=now()))
+       RETURNING id`,
+      [intentId,randomUUID()]
+    );
+    assert.equal(competingClaim.rowCount,0,"a second worker cannot steal a live lease");
+    await db.query("SELECT pg_sleep(1.1)");
+    const reclaimed=await db.query(
+      `UPDATE community_tontine_mf_partner_upload_intents
+       SET upload_attempt_id=$2,lease_expires_at=now()+interval '30 seconds'
+       WHERE id=$1 AND status='UPLOADING' AND lease_expires_at<=now()
+       RETURNING id`,
+      [intentId,secondAttempt]
+    );
+    assert.equal(reclaimed.rowCount,1,"a worker can reclaim an expired lease with a new fencing token");
+
+    const objectRef="r2://integration-private/community-tontine-mf/"+organizationId+"/"+groupId+"/"+partnerId+"/"+incomplete.id+"/"+randomUUID();
+    await db.query(
+      `UPDATE community_tontine_mf_partner_upload_intents
+       SET status='UPLOADED',private_object_ref=$2,content_sha256=$3,actual_size_bytes=8,
+           uploaded_at=now(),lease_expires_at=NULL
+       WHERE id=$1 AND status='UPLOADING' AND upload_attempt_id=$4 AND lease_expires_at>now()`,
+      [intentId,objectRef,"e".repeat(64),secondAttempt]
+    );
+    await db.query(
+      `INSERT INTO community_tontine_mf_partner_documents
+       (id,organization_id,tontine_group_id,onboarding_id,document_type,private_object_ref,sha256,media_type,uploaded_by)
+       VALUES($1,$2,$3,$4,'OTHER',$5,$6,'application/pdf',$7)`,
+      [randomUUID(),organizationId,groupId,incomplete.id,objectRef,"e".repeat(64),managerId]
+    );
+    const finalized=await db.query(
+      `UPDATE community_tontine_mf_partner_upload_intents
+       SET status='FINALIZED',finalized_at=now()
+       WHERE id=$1 AND status='UPLOADED' AND upload_attempt_id=$2
+       RETURNING id`,
+      [intentId,secondAttempt]
+    );
+    assert.equal(finalized.rowCount,1,"the uploaded intent can be finalized once with its document metadata");
+
     await service.submit({organizationId,groupId,microfinanceId:partnerId,onboardingId:incomplete.id},managerId);
     await service.startReview({organizationId,groupId,microfinanceId:partnerId,onboardingId:incomplete.id},communityAdminId);
     await assert.rejects(
