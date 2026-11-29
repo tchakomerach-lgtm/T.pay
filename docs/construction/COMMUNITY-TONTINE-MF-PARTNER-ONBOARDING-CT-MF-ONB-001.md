@@ -34,5 +34,11 @@ Documents are stored outside PostgreSQL in private encrypted object storage. Pos
 - Partner linkage is not permission to view member data: separate, explicit member selection/consent and staff grants remain required.
 - No TMoney/Flooz routing, provider activation, Payment Intent, payout, or Ledger write is performed by onboarding.
 
-## Implementation status
-Migration 155 creates the durable application, document metadata and immutable audit tables with organization RLS and lifecycle guards. The authenticated HTTP command handlers, private object-storage upload integration, community-role authorization at the service boundary, mandatory-evidence review transaction and PostgreSQL adversarial tests are still required. Do not mark partner onboarding complete or expose approval as a production action until those pieces are implemented and tested.
+## Implementation status (incremental; not production-complete)
+- Migration 155 creates the durable application, document metadata and immutable audit tables with organization RLS and lifecycle guards.
+- `packages/microfinance/src/community-tontine-mf-partner-onboarding.ts` adds the domain service and PostgreSQL repository for draft creation, document metadata registration, document review, submission, review start, approval, rejection, suspension and revocation. Mutations use database transactions, lock the parent application, set organization scope, recheck the persisted active `branch_manager` grant for partner-side actions, and recheck an active group-scoped `FOUNDER`/`COMMUNITY_ADMIN` grant for community decisions.
+- `tests/community-tontine-mf-partner-onboarding.test.ts` adds unit coverage for draft creation, contract URL/digest rejection, signatory separation and mandatory decision reasons.
+- The service accepts only opaque private-object references; a trusted storage adapter must create and verify the object and digest. No HTTP command route is wired yet, deliberately: accepting a client-supplied object reference before the private storage adapter exists would create a document-substitution risk.
+- Dedicated live PostgreSQL adversarial tests, HTTP authentication/route wiring, private object-storage upload integration, Web/Flutter workflow screens and same-SHA Android/Flutter validation remain release blockers.
+
+Do not mark partner onboarding complete or expose approval as a production action until all remaining controls and tests are implemented.
