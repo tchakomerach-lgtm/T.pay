@@ -5,7 +5,7 @@ import type { TontineSqlExecutor } from "./tontine-repositories.js";
 export interface CommunityTontineMfAccessRepository {
   getActive(organizationId: UUID, tontineGroupId: UUID, microfinanceId: UUID, role: CommunityTontineMfAccess["role"], actorId: UUID): Promise<CommunityTontineMfAccess | null>;
   save(access: CommunityTontineMfAccess): Promise<void>;
-  revoke(organizationId: UUID, accessId: UUID): Promise<void>;
+  revoke(organizationId: UUID, accessId: UUID, microfinanceId: UUID, actorId: UUID): Promise<void>;
 }
 export interface CommunityTontineMfReconciliationRepository {
   listOpen(organizationId: UUID, tontineGroupId: UUID, microfinanceId: UUID): Promise<CommunityTontineMfReconciliationItem[]>;
@@ -34,39 +34,55 @@ function reconciliationFromRow(row: Record<string, unknown>): CommunityTontineMf
 export class PostgresCommunityTontineMfAccessRepository implements CommunityTontineMfAccessRepository {
   constructor(private readonly db: TontineSqlExecutor) {}
   async getActive(organizationId: UUID, tontineGroupId: UUID, microfinanceId: UUID, role: CommunityTontineMfAccess["role"], actorId: UUID): Promise<CommunityTontineMfAccess | null> {
-    const result = await this.db.query(
-      `SELECT * FROM community_tontine_mf_access WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3
-       AND role=$4 AND actor_id=$5 AND status='active' AND (expires_at IS NULL OR expires_at > now())
-       ORDER BY created_at DESC LIMIT 1`,
-      [organizationId, tontineGroupId, microfinanceId, role, actorId]
-    );
-    return result.rows[0] ? accessFromRow(result.rows[0]) : null;
+    return this.db.transaction(async tx => {
+      await tx.query("SELECT set_config('tpay.organization_id',$1,true)", [organizationId]);
+      await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)", [microfinanceId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)", [actorId]);
+      const result = await tx.query(
+        `SELECT * FROM community_tontine_mf_access WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3
+         AND role=$4 AND actor_id=$5 AND status='active' AND (expires_at IS NULL OR expires_at > now())
+         ORDER BY created_at DESC LIMIT 1`,
+        [organizationId, tontineGroupId, microfinanceId, role, actorId]
+      );
+      return result.rows[0] ? accessFromRow(result.rows[0]) : null;
+    });
   }
   async save(access: CommunityTontineMfAccess): Promise<void> {
     if (!access.actorId) throw new Error("COMMUNITY_TONTINE_MF_ACTOR_BINDING_REQUIRED");
-    const result = await this.db.query(
-      `INSERT INTO community_tontine_mf_access
-       (id,organization_id,tontine_group_id,microfinance_id,role,status,granted_by,created_at,expires_at,actor_id)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-       ON CONFLICT (id) DO UPDATE SET status=EXCLUDED.status,expires_at=EXCLUDED.expires_at,actor_id=EXCLUDED.actor_id,last_modified_at=now(),access_version=community_tontine_mf_access.access_version+1
-       WHERE community_tontine_mf_access.organization_id=EXCLUDED.organization_id
-         AND community_tontine_mf_access.tontine_group_id=EXCLUDED.tontine_group_id
-         AND community_tontine_mf_access.microfinance_id=EXCLUDED.microfinance_id
-         AND community_tontine_mf_access.role=EXCLUDED.role
-         AND community_tontine_mf_access.granted_by=EXCLUDED.granted_by
-         AND community_tontine_mf_access.actor_id=EXCLUDED.actor_id
-       RETURNING id`,
-      [access.id, access.organizationId, access.tontineGroupId, access.microfinanceId, access.role, access.status, access.grantedBy, access.createdAt, access.expiresAt ?? null, access.actorId ?? null]
-    );
-    if ((result.rowCount ?? 0) !== 1 && !result.rows?.length) throw new Error("COMMUNITY_TONTINE_MF_ACCESS_SCOPE_CONFLICT");
+    if (!access.actorId) throw new Error("COMMUNITY_TONTINE_MF_ACTOR_BINDING_REQUIRED");
+    await this.db.transaction(async tx => {
+      await tx.query("SELECT set_config('tpay.organization_id',$1,true)", [access.organizationId]);
+      await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)", [access.microfinanceId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)", [access.actorId]);
+      const result = await tx.query(
+        `INSERT INTO community_tontine_mf_access
+         (id,organization_id,tontine_group_id,microfinance_id,role,status,granted_by,created_at,expires_at,actor_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         ON CONFLICT (id) DO UPDATE SET status=EXCLUDED.status,expires_at=EXCLUDED.expires_at,actor_id=EXCLUDED.actor_id,last_modified_at=now(),access_version=community_tontine_mf_access.access_version+1
+         WHERE community_tontine_mf_access.organization_id=EXCLUDED.organization_id
+           AND community_tontine_mf_access.tontine_group_id=EXCLUDED.tontine_group_id
+           AND community_tontine_mf_access.microfinance_id=EXCLUDED.microfinance_id
+           AND community_tontine_mf_access.role=EXCLUDED.role
+           AND community_tontine_mf_access.granted_by=EXCLUDED.granted_by
+           AND community_tontine_mf_access.actor_id=EXCLUDED.actor_id
+         RETURNING id`,
+        [access.id, access.organizationId, access.tontineGroupId, access.microfinanceId, access.role, access.status, access.grantedBy, access.createdAt, access.expiresAt ?? null, access.actorId]
+      );
+      if ((result.rowCount ?? 0) !== 1 && !result.rows?.length) throw new Error("COMMUNITY_TONTINE_MF_ACCESS_SCOPE_CONFLICT");
+    });
   }
   async revoke(organizationId: UUID, accessId: UUID): Promise<void> {
-    const result = await this.db.query(
-      `UPDATE community_tontine_mf_access SET status='revoked'
-       WHERE organization_id=$1 AND id=$2 AND status <> 'revoked'`,
-      [organizationId, accessId]
-    );
-    if ((result.rowCount ?? 0) !== 1) throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_FOUND");
+    await this.db.transaction(async tx => {
+      await tx.query("SELECT set_config('tpay.organization_id',$1,true)", [organizationId]);
+      await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)", [microfinanceId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)", [actorId]);
+      const result = await tx.query(
+        `UPDATE community_tontine_mf_access SET status='revoked',access_version=access_version+1,last_modified_at=now()
+         WHERE organization_id=$1 AND id=$2 AND microfinance_id=$3 AND actor_id=$4 AND status <> 'revoked'`,
+        [organizationId, accessId, microfinanceId, actorId]
+      );
+      if ((result.rowCount ?? 0) !== 1) throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_FOUND");
+    });
   }
 }
 export class PostgresCommunityTontineMfReconciliationRepository implements CommunityTontineMfReconciliationRepository {
