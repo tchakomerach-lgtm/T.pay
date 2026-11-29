@@ -172,6 +172,8 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     assert.equal(managerRows.rowCount,2,"partner manager sees only the two applications for its own partner");
     const managerDocuments=await db.query("SELECT id FROM community_tontine_mf_partner_documents WHERE organization_id=$1",[organizationId]);
     assert.equal(managerDocuments.rowCount,4,"partner manager sees only its own partner documents");
+    const managerAudit=await db.query("SELECT id FROM community_tontine_mf_partner_onboarding_audit WHERE organization_id=$1",[organizationId]);
+    assert.equal(managerAudit.rowCount,16,"partner manager sees audit history only for its own partner applications");
 
     await db.query("SELECT set_config('tpay.microfinance_id',$1,true)",[randomUUID()]);
     assert.equal((await db.query("SELECT id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1",[organizationId])).rowCount,0,
