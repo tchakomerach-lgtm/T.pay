@@ -208,3 +208,26 @@ test("Community MF invitation mutation is denied at HTTP boundary without member
   assert.equal(clientOpened,false,"HTTP permission denial occurs before opening a database workflow");
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
+
+
+test("Community MF invitation acceptance requires its dedicated permission",async()=>{
+ const org="22222222-2222-4222-8222-222222222222";
+ const invitation="33333333-3333-4333-8333-333333333333";
+ let clientOpened=false;
+ const server=createSchoolApiServer({
+  db:{async query(){return {rows:[],rowCount:0};}} as any,
+  authenticate:async()=>({principal:{userId:"11111111-1111-4111-8111-111111111111",organizationId:org,permissions:["community.tontine.read"] as any,sessionId:"s1"},tenantId:"tenant-1",session:{sessionId:"s1",userId:"11111111-1111-4111-8111-111111111111",organizationId:org,createdAt:0,expiresAt:Date.now()+60000,assurance:"standard"}}),
+  syncClient:()=>{clientOpened=true;return {query:async()=>({rows:[],rowCount:0}),release(){}} as any;}
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/invitations/${invitation}/accept`,{
+   method:"POST",headers:{"content-type":"application/json","x-idempotency-key":"mf-accept-denied-01"},
+   body:JSON.stringify({microfinanceId:"44444444-4444-4444-8444-444444444444",token:"opaque-token",consentVersion:"v1"})
+  });
+  const body=await response.json() as any;
+  assert.equal(response.status,403);
+  assert.equal(body.code,"API_AUTH_INSUFFICIENT");
+  assert.equal(clientOpened,false);
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
