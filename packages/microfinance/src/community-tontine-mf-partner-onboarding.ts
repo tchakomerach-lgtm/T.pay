@@ -148,6 +148,8 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
     await tx.query("SELECT set_config('tpay.organization_id',$1,true)", [organizationId]);
   }
   private async assertPartnerManager(tx: TontineSqlExecutor, input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID }, actorId: UUID): Promise<void> {
+    await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)", [input.microfinanceId]);
+    await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)", [actorId]);
     const result = await tx.query(
       `SELECT id FROM community_tontine_mf_access
        WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3
