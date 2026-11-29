@@ -112,7 +112,16 @@ function route(path:string){
 function permissionFor(kind:string,method="POST",action=""):Permission{
  if(kind==="actor")return "org.read";
  if(kind.startsWith("tontine-")&&method==="GET")return "community.tontine.read";
- if(kind.startsWith("community-mf-"))return "community.tontine.read";
+ if(kind==="community-mf-accept")return "community.tontine.invitation.accept";
+ if(["community-mf-onboarding-list","community-mf-onboarding-detail","community-mf-portfolio","community-mf-reconciliation"].includes(kind)){
+   if(method!=="GET")throw new Error("COMMUNITY_TONTINE_MF_READ_METHOD_REQUIRED");
+   return "community.tontine.read";
+ }
+ if(["community-mf-invite","community-mf-invitation","community-mf-access-revoke"].includes(kind)){
+   if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_COMMAND_METHOD_REQUIRED");
+   return "community.members.manage";
+ }
+ if(kind.startsWith("community-mf-"))throw new Error("COMMUNITY_TONTINE_MF_PERMISSION_UNMAPPED");
  if(kind==="tontine-groups")return "community.groups.manage";
  if(kind==="tontine-commission")return "community.commission.propose.admin";
  if(kind==="tontine-role")return "community.members.manage";
