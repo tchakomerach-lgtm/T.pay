@@ -63,6 +63,7 @@ export interface PrivateObjectVerifier {
     organizationId: UUID;
     groupId: UUID;
     microfinanceId: UUID;
+    onboardingId: UUID;
     privateObjectRef: string;
     expectedSha256: string;
     expectedMediaType: string;
@@ -134,12 +135,13 @@ export class CommunityTontineMfPartnerOnboardingService {
     if (!Number.isFinite(signedAt) || signedAt > this.now().getTime() + 60_000) throw new Error("COMMUNITY_TONTINE_MF_PARTNER_SIGNED_AT_INVALID");
     const contractSha256=input.contractSha256.toLowerCase();
     const contractDocumentRef=input.contractDocumentRef.trim();
+    const onboardingId=randomUUID() as UUID;
     await this.verifyPrivateObject({
-      organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,
+      organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,onboardingId,
       privateObjectRef:contractDocumentRef,expectedSha256:contractSha256,expectedMediaType:"application/pdf"
     });
     return this.repository.createDraft({
-      ...input, id: randomUUID() as UUID, submittedBy: actorId,
+      ...input, id: onboardingId, submittedBy: actorId,
       legalName: required(input.legalName, "COMMUNITY_TONTINE_MF_LEGAL_NAME_REQUIRED", 240),
       registrationNumber: required(input.registrationNumber, "COMMUNITY_TONTINE_MF_REGISTRATION_NUMBER_REQUIRED", 120),
       contractVersion: required(input.contractVersion, "COMMUNITY_TONTINE_MF_CONTRACT_VERSION_REQUIRED", 80),
@@ -155,7 +157,7 @@ export class CommunityTontineMfPartnerOnboardingService {
     const privateObjectRef=input.privateObjectRef.trim();
     const mediaType=input.mediaType.toLowerCase();
     await this.verifyPrivateObject({
-      organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,
+      organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,onboardingId:input.onboardingId,
       privateObjectRef,expectedSha256:sha256,expectedMediaType:mediaType
     });
     await this.repository.addDocument({
