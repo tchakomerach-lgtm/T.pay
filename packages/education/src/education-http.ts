@@ -77,6 +77,7 @@ const parse=(s:string)=>s?JSON.parse(s):{};
 function route(path:string){
  const parts=path.split("/").filter(Boolean);
  if(parts[0]!=="v1")return null;
+ if(parts[1]==="community-tontine-mf"&&parts[2]==="groups"&&parts[3]&&parts.length===5&&["portfolio","reconciliation"].includes(parts[4]??""))return ["community-mf-"+parts[4],parts[3]] as const;
  if(parts[1]==="tontine"&&parts[2]==="groups"){
    if(parts.length===3)return ["tontine-groups"] as const;
    if(parts.length===5&&parts[3]&&parts[4]==="commission-policies")return ["tontine-commission",parts[3]] as const;
@@ -99,6 +100,7 @@ function route(path:string){
 function permissionFor(kind:string,method="POST",action=""):Permission{
  if(kind==="actor")return "org.read";
  if(kind.startsWith("tontine-")&&method==="GET")return "community.tontine.read";
+ if(kind.startsWith("community-mf-")&&method==="GET")return "community.tontine.read";
  if(kind==="tontine-groups")return "community.groups.manage";
  if(kind==="tontine-commission")return "community.commission.propose.admin";
  if(kind==="tontine-role")return "community.members.manage";
@@ -219,7 +221,69 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      res.statusCode=dedupe.statusCode??200;json(res,res.statusCode,{ok:true,replayed:true,requestId:dedupe.requestId},correlationId);return;
    }
    let data:unknown;
-   if(r[0].startsWith("tontine-")){
+   if(r[0].startsWith("community-mf-")){
+     if(method!=="GET")throw new Error("COMMUNITY_TONTINE_MF_METHOD_NOT_ALLOWED");
+     const groupId=String(r[1]??"");
+     const url=new URL("https://tpay.invalid"+rawUrl);
+     const microfinanceId=String(url.searchParams.get("microfinanceId")??"");
+     if(!/^[0-9a-f-]{36}$/i.test(groupId)||!/^[0-9a-f-]{36}$/i.test(microfinanceId))throw new Error("COMMUNITY_TONTINE_MF_SCOPE_REQUIRED");
+     const client=await deps.syncClient();
+     try{
+       await client.query("BEGIN");
+       await client.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);
+       const grant=await client.query(
+         `SELECT id,role,actor_id FROM community_tontine_mf_access
+          WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3
+            AND actor_id=$4 AND status='active' AND (expires_at IS NULL OR expires_at>now())
+          ORDER BY created_at DESC LIMIT 1 FOR SHARE`,
+         [organizationId,groupId,microfinanceId,auth.principal.userId]
+       );
+       if(!grant.rows[0])throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_ACTIVE");
+       if(r[0]==="community-mf-portfolio"){
+         const result=await client.query(
+           `WITH scoped_group AS (
+             SELECT id,organization_id,currency FROM tontine_groups WHERE organization_id=$1 AND id=$2
+           ), scoped_members AS (
+             SELECT m.id,m.organization_id,m.group_id,m.client_id,m.status FROM tontine_memberships m
+             JOIN scoped_group g ON g.id=m.group_id AND g.organization_id=m.organization_id
+             WHERE m.selected_microfinance_id=$3
+           ), contribution_summary AS (
+             SELECT COALESCE(SUM(s.expected_amount_minor) FILTER(WHERE s.due_status='due'),0) due_minor,
+                    COALESCE(SUM(tc.amount_minor) FILTER(WHERE tc.status='confirmed' AND receipt.receipt_id IS NOT NULL),0) confirmed_minor,
+                    COALESCE(SUM(tc.amount_minor) FILTER(WHERE tc.status='pending'),0) pending_minor,
+                    COUNT(*) FILTER(WHERE s.due_status='missed')::int missed_count
+             FROM tontine_member_schedules s JOIN scoped_members m ON m.id=s.membership_id AND m.organization_id=s.organization_id
+             LEFT JOIN tontine_contributions tc ON tc.id=s.contribution_id AND tc.organization_id=s.organization_id AND tc.group_id=m.group_id AND tc.membership_id=m.id
+             LEFT JOIN tontine_receipts receipt ON receipt.organization_id=tc.organization_id AND receipt.contribution_id=tc.id AND receipt.currency=tc.currency
+           ), payout_summary AS (
+             SELECT COALESCE(SUM(slot.amount_target_minor) FILTER(WHERE slot.status IN ('scheduled','eligible')),0) scheduled_minor,
+                    COALESCE(SUM(slot.amount_target_minor) FILTER(WHERE slot.status='eligible'),0) eligible_minor,
+                    COUNT(*) FILTER(WHERE slot.status='blocked')::int exception_count
+             FROM tontine_beneficiary_slots slot JOIN scoped_group g ON g.id=slot.group_id AND g.organization_id=slot.organization_id
+             JOIN tontine_memberships beneficiary ON beneficiary.id=slot.beneficiary_membership_id AND beneficiary.organization_id=slot.organization_id AND beneficiary.group_id=slot.group_id
+             WHERE beneficiary.selected_microfinance_id=$3
+           ) SELECT g.id tontine_group_id,$3::uuid microfinance_id,g.currency,
+             (SELECT COUNT(*)::int FROM scoped_members WHERE status='active') active_members,
+             cs.due_minor,cs.confirmed_minor,cs.pending_minor,cs.missed_count,ps.scheduled_minor,ps.eligible_minor,ps.exception_count
+           FROM scoped_group g CROSS JOIN contribution_summary cs CROSS JOIN payout_summary ps`,
+           [organizationId,groupId,microfinanceId]
+         );
+         const row=result.rows[0];
+         if(!row)throw new Error("COMMUNITY_TONTINE_GROUP_NOT_FOUND");
+         data={portfolio:{tontineGroupId:row.tontine_group_id,microfinanceId:row.microfinance_id,currency:row.currency,activeMembers:Number(row.active_members),dueContributionMinor:String(row.due_minor),confirmedContributionMinor:String(row.confirmed_minor),pendingContributionMinor:String(row.pending_minor),missedContributionCount:Number(row.missed_count),scheduledPayoutMinor:String(row.scheduled_minor),eligiblePayoutMinor:String(row.eligible_minor),unsettledExceptionCount:Number(row.exception_count)}};
+       }else{
+         const rows=await client.query(
+           `SELECT id,tontine_group_id,microfinance_id,external_reference,expected_minor,observed_minor,currency,state,opened_at
+            FROM community_tontine_mf_reconciliation WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3
+              AND state IN ('open','investigating','escalated') ORDER BY opened_at ASC,id ASC LIMIT 200`,
+           [organizationId,groupId,microfinanceId]
+         );
+         data={items:rows.rows.map(row=>({...row,expected_minor:String(row.expected_minor),observed_minor:String(row.observed_minor)}))};
+       }
+       await client.query("COMMIT");
+     }catch(error){try{await client.query("ROLLBACK");}catch{};throw error;}
+     finally{client.release?.();}
+   } else if(r[0].startsWith("tontine-")){
      const client=await deps.syncClient();
      const now=(deps.now??(()=>new Date()))().toISOString();
      try{
