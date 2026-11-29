@@ -62,7 +62,7 @@ BEGIN
     AND NEW.decision_reason IS DISTINCT FROM OLD.decision_reason THEN
     RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_DECISION_REASON_IMMUTABLE';
   END IF;
-  IF OLD.status='APPROVED' AND (
+  IF OLD.community_approved_by IS NOT NULL AND (
     NEW.community_approved_by IS DISTINCT FROM OLD.community_approved_by
     OR NEW.community_approved_at IS DISTINCT FROM OLD.community_approved_at
   ) THEN
