@@ -1,0 +1,69 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { UUID } from "../packages/domain/src/types.js";
+import {
+  CommunityTontineMfPartnerOnboardingService,
+  type PartnerOnboardingDraft,
+  type PartnerOnboardingRecord,
+  type PartnerOnboardingRepository
+} from "../packages/microfinance/src/community-tontine-mf-partner-onboarding.js";
+
+class FakeRepository implements PartnerOnboardingRepository {
+  draft?: PartnerOnboardingDraft;
+  transitionInput?: Parameters<PartnerOnboardingRepository["transition"]>[0];
+  documentReview?: Parameters<PartnerOnboardingRepository["reviewDocument"]>[0];
+  async createDraft(input: PartnerOnboardingDraft): Promise<PartnerOnboardingRecord> {
+    this.draft=input;
+    return {id:input.id,organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,
+      legalName:input.legalName,registrationNumber:input.registrationNumber,countryCode:input.countryCode,
+      status:"DRAFT",submittedBy:input.submittedBy,version:1,createdAt:new Date().toISOString()};
+  }
+  async addDocument(): Promise<void> {}
+  async reviewDocument(input: Parameters<PartnerOnboardingRepository["reviewDocument"]>[0]): Promise<void> { this.documentReview=input; }
+  async transition(input: Parameters<PartnerOnboardingRepository["transition"]>[0]): Promise<PartnerOnboardingRecord> {
+    this.transitionInput=input;
+    return {id:input.onboardingId,organizationId:input.organizationId,groupId:input.groupId,microfinanceId:randomUUID() as UUID,
+      legalName:"Institution test",registrationNumber:"REG-001",countryCode:"TG",status:input.to,
+      submittedBy:randomUUID() as UUID,version:2,createdAt:new Date().toISOString()};
+  }
+}
+const validInput=():Omit<PartnerOnboardingDraft,"id"|"submittedBy">=>({
+  organizationId:randomUUID() as UUID,groupId:randomUUID() as UUID,microfinanceId:randomUUID() as UUID,
+  legalName:"Institution de microfinance",registrationNumber:"REG-2026-01",countryCode:"TG",
+  contractVersion:"v1.0",contractSha256:"a".repeat(64),contractDocumentRef:"tpay-private://contracts/contract-001",
+  partnerSignatoryActorId:randomUUID() as UUID,partnerSignedAt:"2026-11-28T10:00:00.000Z"
+});
+
+test("partner onboarding creates a draft with immutable applicant identity",async()=>{
+  const repository=new FakeRepository(),service=new CommunityTontineMfPartnerOnboardingService(repository,()=>new Date("2026-11-29T10:00:00.000Z"));
+  const actor=randomUUID() as UUID;
+  const result=await service.createDraft(validInput(),actor);
+  assert.equal(result.status,"DRAFT");
+  assert.equal(repository.draft?.submittedBy,actor);
+  assert.equal(repository.draft?.contractSha256,"a".repeat(64));
+});
+
+test("partner onboarding rejects public contract URLs and malformed digests",async()=>{
+  const service=new CommunityTontineMfPartnerOnboardingService(new FakeRepository());
+  const input=validInput();
+  await assert.rejects(()=>service.createDraft({...input,contractDocumentRef:"https://example.com/contract.pdf"},randomUUID() as UUID),
+    /COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_REF_REQUIRED/);
+  await assert.rejects(()=>service.createDraft({...input,contractSha256:"not-a-digest"},randomUUID() as UUID),
+    /COMMUNITY_TONTINE_MF_CONTRACT_DIGEST_INVALID/);
+});
+
+test("partner onboarding requires a different partner signatory",async()=>{
+  const service=new CommunityTontineMfPartnerOnboardingService(new FakeRepository());
+  const actor=randomUUID() as UUID;
+  await assert.rejects(()=>service.createDraft({...validInput(),partnerSignatoryActorId:actor},actor),
+    /COMMUNITY_TONTINE_MF_PARTNER_SIGNATORY_INDEPENDENCE_REQUIRED/);
+});
+
+test("partner onboarding requires a reason for community approval",async()=>{
+  const repository=new FakeRepository(),service=new CommunityTontineMfPartnerOnboardingService(repository);
+  const scope={organizationId:randomUUID() as UUID,groupId:randomUUID() as UUID,onboardingId:randomUUID() as UUID};
+  await assert.rejects(()=>service.approve({...scope,reason:" "},randomUUID() as UUID),
+    /COMMUNITY_TONTINE_MF_APPROVAL_REASON_REQUIRED/);
+  assert.equal(repository.transitionInput,undefined);
+});
