@@ -358,3 +358,19 @@ WITH CHECK (
       AND o.id=community_tontine_mf_partner_onboarding_audit.onboarding_id
   )
 );
+
+
+-- Audit rows may only be emitted by the lifecycle/document triggers, never forged by API callers.
+CREATE OR REPLACE FUNCTION public.community_tontine_mf_partner_audit_insert_guard()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF pg_trigger_depth()<2 THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_AUDIT_TRIGGER_INSERT_ONLY';
+  END IF;
+  RETURN NEW;
+END $$;
+
+DROP TRIGGER IF EXISTS community_tontine_mf_partner_audit_insert_guard ON community_tontine_mf_partner_onboarding_audit;
+CREATE TRIGGER community_tontine_mf_partner_audit_insert_guard
+BEFORE INSERT ON community_tontine_mf_partner_onboarding_audit
+FOR EACH ROW EXECUTE FUNCTION public.community_tontine_mf_partner_audit_insert_guard();
