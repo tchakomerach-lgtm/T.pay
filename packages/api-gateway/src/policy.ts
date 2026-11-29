@@ -12,6 +12,8 @@ export const API_ROUTE_POLICIES:readonly ApiRoutePolicy[]=[
  {route:"/v1/loans/applications",methods:["POST"],auth:"member",financial:true},
  {route:"/v1/tontines/contributions",methods:["POST"],auth:"member",financial:true},
  {route:"/v1/tontine/groups",methods:["GET","POST"],auth:"member",financial:false},
+ {route:"/v1/community-tontine-mf/groups/:groupId/portfolio",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/community-tontine-mf/groups/:groupId/reconciliation",methods:["GET"],auth:"member",financial:false},
  {route:"/v1/tontine/groups/:groupId/commission-policies",methods:["GET","POST"],auth:"member",financial:false},
  {route:"/v1/tontine/groups/:groupId/commission-policies/:policyId/approve",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/tontine/groups/:groupId/commission-policies/:policyId/activate",methods:["POST"],auth:"member",financial:false},
