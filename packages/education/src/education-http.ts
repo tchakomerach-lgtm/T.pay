@@ -295,9 +295,9 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
                    created_at DESC LIMIT 1 FOR SHARE`,
          [organizationId,groupId,microfinanceId,auth.principal.userId,r[0].startsWith("community-mf-onboarding"),r[0]==="community-mf-reconciliation"]
        );
-       if(!grant.rows[0])throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_ACTIVE");
+       if(!grant.rows[0])throw new Error("API_AUTH_INSUFFICIENT");
        const grantedRole=String(grant.rows[0].role??"");
-       if(r[0]==="community-mf-reconciliation"&&!["reconciliation_officer","branch_manager"].includes(grantedRole))throw new Error("COMMUNITY_TONTINE_MF_CAPABILITY_DENIED");
+       if(r[0]==="community-mf-reconciliation"&&!["reconciliation_officer","branch_manager"].includes(grantedRole))throw new Error("API_AUTH_INSUFFICIENT");
        if(r[0].startsWith("community-mf-onboarding")&&grantedRole!=="branch_manager")throw new Error("API_AUTH_INSUFFICIENT");
        if(r[0]==="community-mf-onboarding-list"){
          const result=await client.query(
