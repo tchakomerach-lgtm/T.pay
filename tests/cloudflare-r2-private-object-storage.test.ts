@@ -69,3 +69,16 @@ test("Cloudflare R2 fails verification when stored bytes do not match the expect
   const uploaded=await storage.upload({...scope,bytes,mediaType:"application/pdf"});
   await assert.rejects(()=>storage.verify({...scope,privateObjectRef:uploaded.privateObjectRef,expectedSha256:"0".repeat(64),expectedMediaType:"application/pdf"}),/PRIVATE_OBJECT_DIGEST_MISMATCH/);
 });
+
+
+test("Cloudflare R2 rejects stored bytes with an invalid signature even when their digest matches",async()=>{
+  const mock=mockFetch();
+  const storage=new CloudflareR2PrivateObjectStorage({...config,fetchImpl:mock.fetchImpl});
+  const uploaded=await storage.upload({...scope,bytes:new TextEncoder().encode("%PDF-1.7 valid source"),mediaType:"application/pdf"});
+  const key=uploaded.privateObjectRef.split("/").slice(3).join("/");
+  const corrupted=new TextEncoder().encode("not a PDF");
+  mock.objects.set(key,{bytes:corrupted,mediaType:"application/pdf"});
+  await assert.rejects(()=>storage.verify({...scope,privateObjectRef:uploaded.privateObjectRef,
+    expectedSha256:createHash("sha256").update(corrupted).digest("hex"),expectedMediaType:"application/pdf"}),
+    /PRIVATE_OBJECT_SIGNATURE_INVALID/);
+});
