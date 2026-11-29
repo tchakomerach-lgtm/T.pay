@@ -34,7 +34,8 @@ export class CommunityTontineMfOperationsService implements CommunityTontineMfOp
     private readonly settlementRepository: CommunityTontineMfSettlementRepository
   ) {}
 
-  private async resolveAccess(supplied: CommunityTontineMfAccess, organizationId: UUID, groupId: UUID, microfinanceId: UUID, actorId: UUID): Promise<CommunityTontineMfAccess> {\n    if (!actorId?.trim()) throw new Error("COMMUNITY_TONTINE_MF_ACTOR_REQUIRED");
+  private async resolveAccess(supplied: CommunityTontineMfAccess, organizationId: UUID, groupId: UUID, microfinanceId: UUID, actorId: UUID): Promise<CommunityTontineMfAccess> {
+    if (!actorId?.trim()) throw new Error("COMMUNITY_TONTINE_MF_ACTOR_REQUIRED");
     assertMfScope(supplied, organizationId, groupId, microfinanceId, new Date().toISOString());
     const persisted = await this.accessRepository.getActive(organizationId, groupId, microfinanceId, supplied.role, actorId);
     if (!persisted || persisted.id !== supplied.id || persisted.actorId !== actorId) throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_ACTIVE");
