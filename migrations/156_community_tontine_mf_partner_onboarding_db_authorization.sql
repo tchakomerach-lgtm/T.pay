@@ -256,6 +256,7 @@ FOR EACH ROW EXECUTE FUNCTION public.community_tontine_mf_partner_document_guard
 -- Replace organization-only policies with partner-or-community-role isolation.
 -- The partner path is actor-bound; community governance roles may review all partners in their group.
 DROP POLICY IF EXISTS community_tontine_mf_partner_onboarding_organization_scope ON community_tontine_mf_partner_onboarding;
+DROP POLICY IF EXISTS community_tontine_mf_partner_onboarding_actor_scope ON community_tontine_mf_partner_onboarding;
 CREATE POLICY community_tontine_mf_partner_onboarding_actor_scope ON community_tontine_mf_partner_onboarding
 USING (
   organization_id=public.tpay_current_organization_id()
@@ -303,6 +304,7 @@ WITH CHECK (
 );
 
 DROP POLICY IF EXISTS community_tontine_mf_partner_documents_organization_scope ON community_tontine_mf_partner_documents;
+DROP POLICY IF EXISTS community_tontine_mf_partner_documents_actor_scope ON community_tontine_mf_partner_documents;
 CREATE POLICY community_tontine_mf_partner_documents_actor_scope ON community_tontine_mf_partner_documents
 USING (
   organization_id=public.tpay_current_organization_id()
@@ -324,6 +326,7 @@ WITH CHECK (
 );
 
 DROP POLICY IF EXISTS community_tontine_mf_partner_onboarding_audit_organization_scope ON community_tontine_mf_partner_onboarding_audit;
+DROP POLICY IF EXISTS community_tontine_mf_partner_onboarding_audit_actor_scope ON community_tontine_mf_partner_onboarding_audit;
 CREATE POLICY community_tontine_mf_partner_onboarding_audit_actor_scope ON community_tontine_mf_partner_onboarding_audit
 USING (
   organization_id=public.tpay_current_organization_id()
