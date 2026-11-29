@@ -40,6 +40,7 @@ test("Community Tontine MF invitation consent, branch-manager cancellation and a
   await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[agent]);
   const accepted=await db.query("SELECT * FROM tpay_accept_community_tontine_mf_invitation($1,$2,$3,$4,$5,$6)",[org,partner,invite,agent,tokenHash,"consent-v1"]);
   assert.equal(accepted.rowCount,1);
+  const acceptedAccessId=accepted.rows[0]?.access_id as string;
   const own=await db.query("SELECT status,invited_role FROM community_tontine_mf_invitations WHERE id=$1",[invite]);
   assert.equal(own.rows[0]?.status,"accepted");
   assert.equal(own.rows[0]?.invited_role,"kyc_officer");
@@ -57,11 +58,10 @@ test("Community Tontine MF invitation consent, branch-manager cancellation and a
   await db.query("INSERT INTO community_tontine_mf_invitations(id,organization_id,tontine_group_id,microfinance_id,invited_actor_id,invited_role,token_hash,status,invited_by,created_at,expires_at) VALUES($1,$2,$3,$4,$5,'portfolio_manager',$6,'pending',$7,now(),now()+interval '1 hour')",[cancelInvite,org,group,partner,randomUUID(),createHash("sha256").update(randomBytes(32)).digest(),manager]);
   const cancelled=await db.query("UPDATE community_tontine_mf_invitations SET status='revoked',revoked_at=now() WHERE id=$1 RETURNING id",[cancelInvite]);
   assert.equal(cancelled.rowCount,1,"branch manager can cancel only a pending invitation in its partner scope");
-  const revoked=await db.query("SELECT tpay_revoke_community_tontine_mf_staff_access($1,$2,$3,$4,$5) AS revoked",[org,group,partner,ownGrant.rows[0] ? (await db.query("SELECT id FROM community_tontine_mf_access WHERE actor_id=$1",[agent])).rows[0].id : randomUUID(),manager]);
+  const revoked=await db.query("SELECT tpay_revoke_community_tontine_mf_staff_access($1,$2,$3,$4,$5) AS revoked",[org,group,partner,acceptedAccessId,manager]);
   assert.equal(revoked.rows[0]?.revoked,true,"branch manager can revoke an active agent grant");
   await db.query("COMMIT");tx=false;
 
-  await db.query("SELECT id FROM community_tontine_mf_access WHERE id=$1",[managerGrant]);
  }finally{
   if(tx)await db.query("ROLLBACK").catch(()=>undefined);
   if(db) {
