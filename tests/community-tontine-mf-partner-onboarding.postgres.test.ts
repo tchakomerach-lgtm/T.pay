@@ -83,13 +83,13 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
 
     // A first application without evidence must never be approved.
     const incomplete=await makeDraft();
-    await service.submit({organizationId,groupId,onboardingId:incomplete.id},managerId);
-    await service.startReview({organizationId,groupId,onboardingId:incomplete.id},communityAdminId);
+    await service.submit({organizationId,groupId,microfinanceId:partnerId,onboardingId:incomplete.id},managerId);
+    await service.startReview({organizationId,groupId,microfinanceId:partnerId,onboardingId:incomplete.id},communityAdminId);
     await assert.rejects(
-      ()=>service.approve({organizationId,groupId,onboardingId:incomplete.id,reason:"Missing mandatory evidence"},communityAdminId),
+      ()=>service.approve({organizationId,groupId,microfinanceId:partnerId,onboardingId:incomplete.id,reason:"Missing mandatory evidence"},communityAdminId),
       /COMMUNITY_TONTINE_MF_REQUIRED_EVIDENCE_NOT_VERIFIED/
     );
-    await service.reject({organizationId,groupId,onboardingId:incomplete.id,reason:"Mandatory evidence missing"},communityAdminId);
+    await service.reject({organizationId,groupId,microfinanceId:partnerId,onboardingId:incomplete.id,reason:"Mandatory evidence missing"},communityAdminId);
 
     // A fresh application can be submitted after rejection. Evidence must be uploaded while DRAFT.
     const draft=await makeDraft();
@@ -102,12 +102,12 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     ];
     for(const item of evidence){
       await service.addDocument({
-        organizationId,groupId,onboardingId:draft.id,documentType:item.type,
+        organizationId,groupId,microfinanceId:partnerId,onboardingId:draft.id,documentType:item.type,
         privateObjectRef:item.ref,sha256:item.hash,mediaType:"application/pdf"
       },managerId);
     }
-    await service.submit({organizationId,groupId,onboardingId:draft.id},managerId);
-    await service.startReview({organizationId,groupId,onboardingId:draft.id},communityAdminId);
+    await service.submit({organizationId,groupId,microfinanceId:partnerId,onboardingId:draft.id},managerId);
+    await service.startReview({organizationId,groupId,microfinanceId:partnerId,onboardingId:draft.id},communityAdminId);
 
     const lateUploadError=await captureSqlError("late_document",()=>db.query(
       "INSERT INTO community_tontine_mf_partner_documents(id,organization_id,tontine_group_id,onboarding_id,document_type,private_object_ref,sha256,media_type,uploaded_by) VALUES($1,$2,$3,$4,'OTHER',$5,$6,'application/pdf',$7)",
@@ -133,10 +133,10 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     }
 
     await assert.rejects(
-      ()=>service.approve({organizationId,groupId,onboardingId:draft.id,reason:"Invalid approval actor"},managerId),
+      ()=>service.approve({organizationId,groupId,microfinanceId:partnerId,onboardingId:draft.id,reason:"Invalid approval actor"},managerId),
       /COMMUNITY_TONTINE_MF_COMMUNITY_ADMIN_REQUIRED/
     );
-    const approved=await service.approve({organizationId,groupId,onboardingId:draft.id,reason:"All mandatory documents verified"},communityAdminId);
+    const approved=await service.approve({organizationId,groupId,microfinanceId:partnerId,onboardingId:draft.id,reason:"All mandatory documents verified"},communityAdminId);
     assert.equal(approved.status,"APPROVED");
     assert.equal(approved.approvedBy,communityAdminId);
 
