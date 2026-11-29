@@ -45,7 +45,20 @@ export interface TontineBeneficiarySlotRepository {
     cycleNumber: number,
     expectedBeneficiaryMemberId: UUID
   ): Promise<TontineBeneficiarySlot>;
-  markPaid(organizationId: UUID, slotId: UUID, paidAt: string): Promise<void>;
+  markPaid(organizationId: UUID, slotId: UUID, input: {
+    paidAt: string;
+    ledgerTransactionId: string;
+    settlementReference: string;
+    idempotencyKey: string;
+  }): Promise<void>;
+  markBeneficiaryPaid(input: {
+    organizationId: UUID;
+    slotId: UUID;
+    paidAt: string;
+    ledgerTransactionId: string;
+    settlementReference: string;
+    idempotencyKey: string;
+  }): Promise<void>;
 }
 
 const asBigInt = (value: unknown): bigint => BigInt(String(value));
@@ -304,14 +317,43 @@ export class PostgresTontineBeneficiarySlotRepository implements TontineBenefici
     return slotFromRow(row);
   }
 
-  async markPaid(organizationId: UUID, slotId: UUID, paidAt: string): Promise<void> {
+  async markBeneficiaryPaid(input: {
+    organizationId: UUID;
+    slotId: UUID;
+    paidAt: string;
+    ledgerTransactionId: string;
+    settlementReference: string;
+    idempotencyKey: string;
+  }): Promise<void> {
+    await this.markPaid(input.organizationId, input.slotId, {
+      paidAt: input.paidAt,
+      ledgerTransactionId: input.ledgerTransactionId,
+      settlementReference: input.settlementReference,
+      idempotencyKey: input.idempotencyKey
+    });
+  }
+
+  async markPaid(
+    organizationId: UUID,
+    slotId: UUID,
+    input: { paidAt: string; ledgerTransactionId: string; settlementReference: string; idempotencyKey: string }
+  ): Promise<void> {
+    if (!input.ledgerTransactionId.trim() || !input.settlementReference.trim() || input.idempotencyKey.length < 12) {
+      throw new Error("TONTINE_PAYOUT_SETTLEMENT_EVIDENCE_REQUIRED");
+    }
     const result = await this.db.query(
       `UPDATE tontine_beneficiary_slots
-       SET status='paid', paid_at=$3
-       WHERE organization_id=$1 AND id=$2 AND status='eligible'`,
-      [organizationId, slotId, paidAt]
+       SET status='paid', paid_at=CASE WHEN status='eligible' THEN $3 ELSE paid_at END, ledger_transaction_id=$4,
+           settlement_reference=$5, payout_idempotency_key=$6
+       WHERE organization_id=$1 AND id=$2
+         AND (status='eligible' OR (status='paid' AND ledger_transaction_id=$4
+           AND settlement_reference=$5 AND payout_idempotency_key=$6))
+       RETURNING id`,
+      [organizationId, slotId, input.paidAt, input.ledgerTransactionId, input.settlementReference, input.idempotencyKey]
     );
-    if ((result.rowCount ?? 0) !== 1) throw new Error("TONTINE_BENEFICIARY_SLOT_NOT_PAYABLE");
+    if ((result.rowCount ?? result.rows.length) !== 1) {
+      throw new Error("TONTINE_BENEFICIARY_SLOT_NOT_PAYABLE_OR_SETTLEMENT_CONFLICT");
+    }
   }
 }
 

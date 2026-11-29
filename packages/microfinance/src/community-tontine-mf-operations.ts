@@ -19,7 +19,7 @@ export interface CommunityTontineMfPortfolioReader {
 
 export interface CommunityTontineMfOperations {
   prepareSettlement(access: CommunityTontineMfAccess, organizationId: UUID, instruction: CommunityTontineMfSettlementInstruction, preparerId: UUID): Promise<CommunityTontineMfSettlementInstruction>;
-  listReconciliation(access: CommunityTontineMfAccess, organizationId: UUID, microfinanceId: UUID): Promise<CommunityTontineMfReconciliationItem[]>;
+  listReconciliation(access: CommunityTontineMfAccess, organizationId: UUID, microfinanceId: UUID, actorId: UUID): Promise<CommunityTontineMfReconciliationItem[]>;
 }
 
 function authorize(access: CommunityTontineMfAccess, capability: CommunityTontineMfCapability, organizationId: UUID, groupId: UUID, microfinanceId: UUID): void {
@@ -34,15 +34,16 @@ export class CommunityTontineMfOperationsService implements CommunityTontineMfOp
     private readonly settlementRepository: CommunityTontineMfSettlementRepository
   ) {}
 
-  private async resolveAccess(supplied: CommunityTontineMfAccess, organizationId: UUID, groupId: UUID, microfinanceId: UUID): Promise<CommunityTontineMfAccess> {
+  private async resolveAccess(supplied: CommunityTontineMfAccess, organizationId: UUID, groupId: UUID, microfinanceId: UUID, actorId: UUID): Promise<CommunityTontineMfAccess> {
+    if (!actorId?.trim()) throw new Error("COMMUNITY_TONTINE_MF_ACTOR_REQUIRED");
     assertMfScope(supplied, organizationId, groupId, microfinanceId, new Date().toISOString());
-    const persisted = await this.accessRepository.getActive(organizationId, groupId, microfinanceId, supplied.role);
-    if (!persisted || persisted.id !== supplied.id) throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_ACTIVE");
+    const persisted = await this.accessRepository.getActive(organizationId, groupId, microfinanceId, supplied.role, actorId);
+    if (!persisted || persisted.id !== supplied.id || persisted.actorId !== actorId) throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_ACTIVE");
     return persisted;
   }
 
-  async listReconciliation(access: CommunityTontineMfAccess, organizationId: UUID, microfinanceId: UUID): Promise<CommunityTontineMfReconciliationItem[]> {
-    const persisted = await this.resolveAccess(access, organizationId, access.tontineGroupId, microfinanceId);
+  async listReconciliation(access: CommunityTontineMfAccess, organizationId: UUID, microfinanceId: UUID, actorId: UUID): Promise<CommunityTontineMfReconciliationItem[]> {
+    const persisted = await this.resolveAccess(access, organizationId, access.tontineGroupId, microfinanceId, actorId);
     authorize(persisted, "reconciliation.manage", organizationId, persisted.tontineGroupId, microfinanceId);
     return this.reconciliationRepository.listOpen(organizationId, persisted.tontineGroupId, microfinanceId);
   }
@@ -54,7 +55,7 @@ export class CommunityTontineMfOperationsService implements CommunityTontineMfOp
     preparerId: UUID
   ): Promise<CommunityTontineMfSettlementInstruction> {
     if (!preparerId?.trim()) throw new Error("COMMUNITY_TONTINE_SETTLEMENT_PREPARER_REQUIRED");
-    const persisted = await this.resolveAccess(access, organizationId, instruction.tontineGroupId, instruction.microfinanceId);
+    const persisted = await this.resolveAccess(access, organizationId, instruction.tontineGroupId, instruction.microfinanceId, preparerId);
     authorize(persisted, "payout.prepare", organizationId, instruction.tontineGroupId, instruction.microfinanceId);
     if (instruction.state !== "prepared") throw new Error("COMMUNITY_TONTINE_SETTLEMENT_ALREADY_PROCESSED");
     if (instruction.amountMinor <= 0n) throw new Error("COMMUNITY_TONTINE_SETTLEMENT_AMOUNT_INVALID");

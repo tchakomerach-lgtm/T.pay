@@ -4,7 +4,7 @@ import { CommunityTontineMfApprovalService } from "../packages/microfinance/src/
 import { PostgresCommunityTontineMfPortfolioRepository } from "../packages/microfinance/src/community-tontine-mf-portfolio-repository.js";
 
 const id="11111111-1111-4111-8111-111111111111" as any;
-const access={id,organizationId:id,tontineGroupId:id,microfinanceId:id,role:"settlement_supervisor" as const,status:"active" as const,grantedBy:id,createdAt:"2026-10-06T00:00:00Z"};
+const access={id,organizationId:id,tontineGroupId:id,microfinanceId:id,actorId:id,role:"settlement_supervisor" as const,status:"active" as const,grantedBy:id,createdAt:"2026-10-06T00:00:00Z"};
 
 test("payout approval rejects the same actor who prepared it", async()=>{
   const accessRepository={getActive:async()=>access};
