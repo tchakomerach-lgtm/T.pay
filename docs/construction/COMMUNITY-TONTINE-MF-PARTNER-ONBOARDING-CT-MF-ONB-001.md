@@ -47,3 +47,44 @@ Documents are stored outside PostgreSQL in private encrypted object storage. Pos
 - Dedicated live PostgreSQL adversarial tests, HTTP authentication/route wiring, private object-storage upload integration, Web/Flutter workflow screens and same-SHA Android/Flutter validation remain release blockers.
 
 Do not mark partner onboarding complete or expose approval as a production action until all remaining controls and tests are implemented.
+
+
+## Cloudflare R2 provider decision and adapter (incremental)
+
+The selected private-object provider is Cloudflare R2. The branch now contains
+`packages/microfinance/src/cloudflare-r2-private-object-storage.ts`, a dependency-free
+S3 Signature V4 adapter using the R2 account endpoint. It implements the existing
+`PrivateObjectVerifier` port and adds a server-side `upload` operation.
+
+Adapter invariants:
+- Credentials are read only by server-side code from `TPAY_R2_ACCOUNT_ID`,
+  `TPAY_R2_ACCESS_KEY_ID`, `TPAY_R2_SECRET_ACCESS_KEY`, and `TPAY_R2_BUCKET`.
+  Optional settings: `TPAY_R2_REGION` (default `auto`) and
+  `TPAY_R2_MAX_OBJECT_BYTES` (default 15 MiB; hard ceiling 100 MiB).
+- The adapter generates a random object key under
+  `community-tontine-mf/{organization}/{group}/{microfinance}/{onboarding}/`.
+  It accepts only `r2://{configured-bucket}/...` references matching the supplied
+  tenant/partner scope; arbitrary URLs, bucket traversal and cross-partner references
+  are rejected.
+- Uploads are create-only via signed `If-None-Match: *`, and the adapter returns no
+  public URL or presigned URL. Supported document media types are PDF, JPEG and PNG.
+- Verification downloads the object from R2, enforces the configured size ceiling
+  while streaming, reads the actual content type and recomputes SHA-256 from the
+  stored bytes. Client-provided digest metadata is not trusted.
+- No bucket listing, object deletion, public URL generation or browser credentials
+  are implemented.
+
+Tests in `tests/cloudflare-r2-private-object-storage.test.ts` cover signed upload,
+create-only headers, scoped references, size/type rejection and stored-byte digest
+mismatch. They use a deterministic fake HTTP transport; this is adapter contract
+testing, not proof of connectivity to a provisioned R2 account.
+
+**Remaining integration gate:** the adapter is not yet injected into the production
+API runtime, no R2 credentials/bucket have been provisioned or connectivity-tested,
+and the authenticated HTTP upload/finalize commands are not wired. Do not enable
+document upload or partner approval controls yet. Before opening those commands,
+wire a bounded HTTPS upload path that derives actor and tenant scope from Identity
+Core, invokes this adapter server-side, persists metadata through the onboarding
+service in one idempotent workflow, and never returns the opaque object reference
+to the browser. Configure the R2 bucket with public access disabled and restrict
+the token to the single bucket with only the required object read/write permissions.
