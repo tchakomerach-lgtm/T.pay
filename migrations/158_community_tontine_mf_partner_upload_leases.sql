@@ -107,26 +107,26 @@ BEGIN
 
   IF OLD.status='RESERVED' AND NEW.status='UPLOADING' THEN
     IF OLD.expires_at<=now() OR NEW.upload_attempt_id IS NULL
-      OR NEW.lease_expires_at<=now()
-      OR NEW.lease_expires_at>now()+interval '10 minutes' THEN
+      OR NEW.lease_expires_at<=clock_timestamp()
+      OR NEW.lease_expires_at>clock_timestamp()+interval '10 minutes' THEN
       RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_UPLOAD_LEASE_INVALID';
     END IF;
   ELSIF OLD.status='UPLOADING' AND NEW.status='UPLOADING' THEN
-    IF OLD.lease_expires_at<=now() THEN
+    IF OLD.lease_expires_at<=clock_timestamp() THEN
       IF NEW.upload_attempt_id IS NULL OR NEW.upload_attempt_id=OLD.upload_attempt_id
-        OR NEW.lease_expires_at<=now()
-        OR NEW.lease_expires_at>now()+interval '10 minutes' THEN
+        OR NEW.lease_expires_at<=clock_timestamp()
+        OR NEW.lease_expires_at>clock_timestamp()+interval '10 minutes' THEN
         RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_UPLOAD_LEASE_RECLAIM_INVALID';
       END IF;
     ELSE
       IF NEW.upload_attempt_id IS DISTINCT FROM OLD.upload_attempt_id
         OR NEW.lease_expires_at<=OLD.lease_expires_at
-        OR NEW.lease_expires_at>now()+interval '10 minutes' THEN
+        OR NEW.lease_expires_at>clock_timestamp()+interval '10 minutes' THEN
         RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_UPLOAD_LEASE_RENEWAL_INVALID';
       END IF;
     END IF;
   ELSIF OLD.status='UPLOADING' AND NEW.status='UPLOADED' THEN
-    IF OLD.expires_at<=now() OR OLD.lease_expires_at<=now()
+    IF OLD.expires_at<=now() OR OLD.lease_expires_at<=clock_timestamp()
       OR NEW.upload_attempt_id IS DISTINCT FROM OLD.upload_attempt_id
       OR NEW.lease_expires_at IS NOT NULL
       OR NEW.private_object_ref IS NULL OR NEW.content_sha256 IS NULL
