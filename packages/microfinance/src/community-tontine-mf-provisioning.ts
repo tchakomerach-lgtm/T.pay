@@ -53,6 +53,13 @@ export class CommunityTontineMfStaffProvisioningService {
     if(!/^[A-Za-z0-9._-]{1,64}$/.test(input.consentVersion)) throw new Error("COMMUNITY_TONTINE_MF_CONSENT_VERSION_REQUIRED");
     return this.invitations.accept({...input,tokenHash:sha256(input.token)});
   }
+  async revokeAgentAccess(manager:CommunityTontineMfAccess,input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;accessId:UUID},actorId:UUID):Promise<void> {
+    if(manager.role!=="branch_manager" || manager.status!=="active" || manager.actorId!==actorId ||
+      manager.organizationId!==input.organizationId || manager.tontineGroupId!==input.groupId || manager.microfinanceId!==input.microfinanceId) throw new Error("COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED");
+    const persisted=await this.access.getActive(input.organizationId,input.groupId,input.microfinanceId,"branch_manager",actorId);
+    if(!persisted || persisted.id!==manager.id) throw new Error("COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED");
+    await this.invitations.revokeAccess({...input,managerActorId:actorId});
+  }
   async revoke(manager:CommunityTontineMfAccess,input:{organizationId:UUID;microfinanceId:UUID;invitationId:UUID},actorId:UUID):Promise<void> {
     if(manager.role!=="branch_manager" || manager.status!=="active" || manager.actorId!==actorId ||
       manager.organizationId!==input.organizationId || manager.microfinanceId!==input.microfinanceId) throw new Error("COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED");
