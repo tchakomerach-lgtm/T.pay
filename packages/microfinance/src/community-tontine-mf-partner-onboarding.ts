@@ -113,7 +113,7 @@ export class CommunityTontineMfPartnerOnboardingService {
   ) {}
 
   private async verifyPrivateObject(input: {
-    organizationId: UUID; groupId: UUID; microfinanceId: UUID;
+    organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID;
     privateObjectRef: string; expectedSha256: string; expectedMediaType: string;
   }): Promise<void> {
     if (!this.privateObjects) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_STORAGE_NOT_CONFIGURED");
@@ -125,7 +125,7 @@ export class CommunityTontineMfPartnerOnboardingService {
     }
   }
 
-  async createDraft(input: Omit<PartnerOnboardingDraft, "id" | "submittedBy">, actorId: UUID): Promise<PartnerOnboardingRecord> {
+  async createDraft(input: Omit<PartnerOnboardingDraft, "submittedBy"> & { id?: UUID }, actorId: UUID): Promise<PartnerOnboardingRecord> {
     if (![actorId,input.organizationId,input.groupId,input.microfinanceId,input.partnerSignatoryActorId].every(value => UUID_PATTERN.test(value))) throw new Error("COMMUNITY_TONTINE_MF_UUID_INVALID");
     if (input.partnerSignatoryActorId === actorId) throw new Error("COMMUNITY_TONTINE_MF_PARTNER_SIGNATORY_INDEPENDENCE_REQUIRED");
     if (!/^[A-Z]{2}$/.test(input.countryCode)) throw new Error("COMMUNITY_TONTINE_MF_COUNTRY_CODE_INVALID");
@@ -135,7 +135,8 @@ export class CommunityTontineMfPartnerOnboardingService {
     if (!Number.isFinite(signedAt) || signedAt > this.now().getTime() + 60_000) throw new Error("COMMUNITY_TONTINE_MF_PARTNER_SIGNED_AT_INVALID");
     const contractSha256=input.contractSha256.toLowerCase();
     const contractDocumentRef=input.contractDocumentRef.trim();
-    const onboardingId=randomUUID() as UUID;
+    const onboardingId=input.id ?? randomUUID() as UUID;
+    if (!UUID_PATTERN.test(onboardingId)) throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_ID_INVALID");
     await this.verifyPrivateObject({
       organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,onboardingId,
       privateObjectRef:contractDocumentRef,expectedSha256:contractSha256,expectedMediaType:"application/pdf"
