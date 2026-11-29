@@ -108,6 +108,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     }
     await service.submit({organizationId,groupId,microfinanceId:partnerId,onboardingId:draft.id},managerId);
     await service.startReview({organizationId,groupId,microfinanceId:partnerId,onboardingId:draft.id},communityAdminId);
+    await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[managerId]);
 
     const lateUploadError=await captureSqlError("late_document",()=>db.query(
       "INSERT INTO community_tontine_mf_partner_documents(id,organization_id,tontine_group_id,onboarding_id,document_type,private_object_ref,sha256,media_type,uploaded_by) VALUES($1,$2,$3,$4,'OTHER',$5,$6,'application/pdf',$7)",
