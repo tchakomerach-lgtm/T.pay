@@ -81,3 +81,53 @@ test("P049 fortress request envelope rejects oversized URL/header and emits hard
   sse.body?.cancel();
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
+
+
+test("Community MF portfolio API binds the authenticated actor and tenant scope",async()=>{
+ const calls:any[]=[];
+ const scopedClient={
+  async query(sql:string,values:any[]=[]){
+   calls.push({sql,values});
+   if(sql.includes("SELECT id,role,actor_id FROM community_tontine_mf_access"))return {rows:[{id:"grant-1",role:"portfolio_manager",actor_id:"teacher-1"}],rowCount:1};
+   if(sql.includes("WITH scoped_group AS"))return {rows:[{tontine_group_id:"11111111-1111-4111-8111-111111111111",microfinance_id:"22222222-2222-4222-8222-222222222222",currency:"XOF",active_members:3,due_minor:"1500",confirmed_minor:"500",pending_minor:"1000",missed_count:0,scheduled_minor:"5000",eligible_minor:"0",exception_count:0}],rowCount:1};
+   return {rows:[],rowCount:0};
+  },
+  release(){}
+ };
+ const server=createSchoolApiServer({
+  db:{query:async()=>({rows:[],rowCount:0})} as any,
+  authenticate:async()=>({...auth(),principal:{...auth().principal,permissions:["community.tontine.read"] as any}}),
+  syncClient:()=>scopedClient as any
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve)); const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/11111111-1111-4111-8111-111111111111/portfolio?microfinanceId=22222222-2222-4222-8222-222222222222`);
+  const body=await response.json() as any;
+  assert.equal(response.status,200,JSON.stringify(body));
+  assert.equal(body.data.portfolio.activeMembers,3);
+  assert.equal(body.data.portfolio.confirmedContributionMinor,"500");
+  assert.deepEqual(calls[1].values,["org-1"]);
+  assert.deepEqual(calls[2].values,["org-1","11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222","teacher-1"]);
+  assert.match(calls[2].sql,/actor_id=\$4/);
+  assert.match(calls[3].sql,/selected_microfinance_id=\$3/);
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
+
+test("Community MF reconciliation endpoint denies portfolio-only roles",async()=>{
+ const scopedClient={
+  async query(sql:string){if(sql.includes("SELECT id,role,actor_id FROM community_tontine_mf_access"))return {rows:[{id:"grant-1",role:"portfolio_manager",actor_id:"teacher-1"}],rowCount:1};return {rows:[],rowCount:0};},
+  release(){}
+ };
+ const server=createSchoolApiServer({
+  db:{query:async()=>({rows:[],rowCount:0})} as any,
+  authenticate:async()=>({...auth(),principal:{...auth().principal,permissions:["community.tontine.read"] as any}}),
+  syncClient:()=>scopedClient as any
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve)); const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/11111111-1111-4111-8111-111111111111/reconciliation?microfinanceId=22222222-2222-4222-8222-222222222222`);
+  assert.equal(response.status,400);
+  const body=await response.json() as any;
+  assert.equal(body.code,"COMMUNITY_TONTINE_MF_CAPABILITY_DENIED");
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
