@@ -26,6 +26,19 @@ const ALLOWED_MEDIA_TYPES = new Set(["application/pdf", "image/jpeg", "image/png
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const SHA256_RE = /^[a-f0-9]{64}$/i;
 
+function assertDocumentSignature(bytes: Uint8Array, mediaType: string): void {
+  const isPdf = mediaType === "application/pdf" && bytes.byteLength >= 5 &&
+    bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d;
+  const isJpeg = mediaType === "image/jpeg" && bytes.byteLength >= 3 &&
+    bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  const isPng = mediaType === "image/png" && bytes.byteLength >= pngSignature.length &&
+    pngSignature.every((value, index) => bytes[index] === value);
+  if (!isPdf && !isJpeg && !isPng) {
+    throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_SIGNATURE_INVALID");
+  }
+}
+
 function sha256(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
@@ -154,6 +167,7 @@ export class CloudflareR2PrivateObjectStorage implements PrivateObjectVerifier {
     }
     const mediaType = input.mediaType.trim().toLowerCase();
     if (!ALLOWED_MEDIA_TYPES.has(mediaType)) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_MEDIA_TYPE_DENIED");
+    assertDocumentSignature(input.bytes, mediaType);
     const key = this.objectKey(input);
     const digest = sha256(input.bytes);
     const response = await this.request("PUT", key, { bytes: input.bytes, mediaType, digest });
