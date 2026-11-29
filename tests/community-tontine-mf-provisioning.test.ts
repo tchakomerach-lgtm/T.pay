@@ -11,7 +11,8 @@ function fixture(){
  const invitations:any={
   createPending:async(row:any)=>{persisted.push(row);},
   accept:async(input:any)=>({id:input.invitationId,organizationId:input.organizationId,tontineGroupId:group,microfinanceId:input.microfinanceId,invitedActorId:input.actorId,role:"portfolio_manager",invitedBy:managerId,status:"accepted",expiresAt:new Date(Date.now()+60000).toISOString(),consentVersion:input.consentVersion}),
-  revokePending:async(input:any)=>{persisted.push({revoked:input.invitationId,by:input.managerActorId});}
+  revokePending:async(input:any)=>{persisted.push({revoked:input.invitationId,by:input.managerActorId});},
+  revokeAccess:async(input:any)=>{persisted.push({accessRevoked:input.accessId,by:input.managerActorId});}
  };
  return {service:new CommunityTontineMfStaffProvisioningService(access,invitations),persisted};
 }
@@ -42,4 +43,13 @@ test("invitation cancellation requires the persisted branch manager grant",async
  await assert.rejects(()=>service.revoke({...manager,role:"portfolio_manager"},{organizationId:org,microfinanceId:partner,invitationId:randomUUID()},managerId),/BRANCH_MANAGER_REQUIRED/);
  await service.revoke(manager,{organizationId:org,microfinanceId:partner,invitationId:randomUUID()},managerId);
  assert.equal(persisted[0].by,managerId);
+});
+
+test("branch manager revokes an active agent grant only inside the same partner and group",async()=>{
+ const {service,persisted}=fixture();
+ const accessId=randomUUID();
+ await service.revokeAgentAccess(manager,{organizationId:org,groupId:group,microfinanceId:partner,accessId},managerId);
+ assert.equal(persisted[0].accessRevoked,accessId);
+ await assert.rejects(()=>service.revokeAgentAccess({...manager,role:"portfolio_manager"},{organizationId:org,groupId:group,microfinanceId:partner,accessId},managerId),/BRANCH_MANAGER_REQUIRED/);
+ await assert.rejects(()=>service.revokeAgentAccess(manager,{organizationId:org,groupId:randomUUID(),microfinanceId:partner,accessId},managerId),/BRANCH_MANAGER_REQUIRED/);
 });
