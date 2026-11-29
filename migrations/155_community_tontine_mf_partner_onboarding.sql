@@ -27,7 +27,6 @@ CREATE TABLE IF NOT EXISTS community_tontine_mf_partner_onboarding (
   created_at timestamptz NOT NULL DEFAULT now(),
   last_modified_at timestamptz NOT NULL DEFAULT now(),
   version integer NOT NULL DEFAULT 1 CHECK (version > 0),
-  UNIQUE (organization_id,tontine_group_id,microfinance_id),
   UNIQUE (organization_id,tontine_group_id,id),
   FOREIGN KEY (organization_id,tontine_group_id)
     REFERENCES tontine_groups(organization_id,id) ON DELETE RESTRICT,
@@ -45,6 +44,9 @@ CREATE TABLE IF NOT EXISTS community_tontine_mf_partner_onboarding (
       AND community_approved_by <> partner_signatory_actor_id)),
   CHECK (status NOT IN ('REJECTED','SUSPENDED','REVOKED') OR length(btrim(coalesce(decision_reason,'')))>0)
 );
+CREATE UNIQUE INDEX IF NOT EXISTS uq_community_tontine_mf_partner_onboarding_live
+  ON community_tontine_mf_partner_onboarding(organization_id,tontine_group_id,microfinance_id)
+  WHERE status NOT IN ('REJECTED','REVOKED');
 CREATE INDEX IF NOT EXISTS ix_community_tontine_mf_partner_onboarding_status
   ON community_tontine_mf_partner_onboarding(organization_id,tontine_group_id,status,created_at DESC);
 
@@ -150,7 +152,8 @@ BEGIN
       OR NOT EXISTS (SELECT 1 FROM community_tontine_mf_partner_documents d
       WHERE d.organization_id=NEW.organization_id AND d.tontine_group_id=NEW.tontine_group_id
         AND d.onboarding_id=NEW.id AND d.document_type='CONTRACT_SIGNED'
-        AND d.sha256=NEW.contract_sha256 AND d.review_status='VERIFIED') THEN
+        AND d.sha256=NEW.contract_sha256 AND d.private_object_ref=NEW.contract_document_ref
+        AND d.review_status='VERIFIED') THEN
       RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_REQUIRED_EVIDENCE_NOT_VERIFIED';
     END IF;
   END IF;
