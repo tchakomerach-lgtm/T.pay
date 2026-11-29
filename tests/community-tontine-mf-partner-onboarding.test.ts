@@ -6,7 +6,8 @@ import {
   CommunityTontineMfPartnerOnboardingService,
   type PartnerOnboardingDraft,
   type PartnerOnboardingRecord,
-  type PartnerOnboardingRepository
+  type PartnerOnboardingRepository,
+  type PrivateObjectVerifier
 } from "../packages/microfinance/src/community-tontine-mf-partner-onboarding.js";
 
 class FakeRepository implements PartnerOnboardingRepository {
@@ -28,6 +29,9 @@ class FakeRepository implements PartnerOnboardingRepository {
       submittedBy:randomUUID() as UUID,version:2,createdAt:new Date().toISOString()};
   }
 }
+const privateObjects:PrivateObjectVerifier={
+  verify:async input=>({privateObjectRef:input.privateObjectRef,sha256:input.expectedSha256,mediaType:input.expectedMediaType})
+};
 const validInput=():Omit<PartnerOnboardingDraft,"id"|"submittedBy">=>({
   organizationId:randomUUID() as UUID,groupId:randomUUID() as UUID,microfinanceId:randomUUID() as UUID,
   legalName:"Institution de microfinance",registrationNumber:"REG-2026-01",countryCode:"TG",
@@ -36,7 +40,7 @@ const validInput=():Omit<PartnerOnboardingDraft,"id"|"submittedBy">=>({
 });
 
 test("partner onboarding creates a draft with immutable applicant identity",async()=>{
-  const repository=new FakeRepository(),service=new CommunityTontineMfPartnerOnboardingService(repository,()=>new Date("2026-11-29T10:00:00.000Z"));
+  const repository=new FakeRepository(),service=new CommunityTontineMfPartnerOnboardingService(repository,()=>new Date("2026-11-29T10:00:00.000Z"),privateObjects);
   const actor=randomUUID() as UUID;
   const result=await service.createDraft(validInput(),actor);
   assert.equal(result.status,"DRAFT");
