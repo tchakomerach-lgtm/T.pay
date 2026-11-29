@@ -53,8 +53,15 @@ Les 24 séquences sont traitées comme gates de release; une séquence est valid
 - Tontine migrations have been allocated unique numeric versions `100–113`. This avoids collisions with the current main-branch migration versions `044–099`; `tests/tontine-migration-sequence.test.ts` guards against duplicate prefixes.
 - A live PostgreSQL test covers partner scope mismatch, immutable replay, source payout state revalidation, maker/checker, audit actor attribution, immutable payout binding, transition rollback rejection, and append-only audit behavior.
 
-## Execution status
+## Execution status — 2026-11-29
 
-The latest GitHub Actions attempt still fails before runner assignment (`runner_id=0`, no steps, no logs). Therefore no code test result has been produced by CI. The feature branch also diverges from current `main`; before any production merge, synchronize/reconcile the branch with current main and run the full suite against the resulting exact SHA. These facts are release blockers, not passing gates.
+- The read-only API tranche is present on PR #229: actor-bound portfolio and reconciliation reads, explicit API Gateway allowlisting, and initial Web/Flutter screens.
+- Exact SHA `3d473aafff3c0e82647b105225fbc6b64c963ceb`: T.Pay CI, Android and Flutter workflows completed successfully. This validates that SHA only; it does not establish that the newly added PostgreSQL partner-isolation test below has run.
+- A dedicated PostgreSQL test has now been added for two-partner reconciliation scoping and the race between an authorized `FOR SHARE` read and grant revocation. It is wired into `npm run test:postgres`; execution on CI and against a real `TPAY_DATABASE_URL` is pending.
+- RLS coverage for these specific multi-microfinance tables/endpoints is still not proven by this test. SQL partner predicates and actor-bound grants are not substitutes for PostgreSQL RLS. This remains a release blocker until explicit cross-partner and cross-tenant RLS tests run on the production-equivalent role.
+- Sequence 01 is partial (portfolio read only); 02 is partial (actor-bound grant and role gate); 03 is partial (query scoping, but dedicated RLS proof pending); 16 is partial (read-only exception listing). Sequences 04–15 and 17–24 are not validated by this tranche.
+- No provider is activated, no operator callback is connected, no Financial Core Ledger write is introduced, and no deployment has occurred.
+- PR #229 remains draft/unmerged. PR #226 remains untouched. Merge stays blocked until all 24 gates have code, tests and evidence on the same final SHA, including PostgreSQL, Android and Flutter.
+
 
 - Migration 114 adds composite foreign keys and database guards so membership, cycle, schedule, contribution, beneficiary-slot and payout-intent rows cannot cross organization/group boundaries. Existing mismatches halt migration for explicit remediation rather than being silently accepted.
