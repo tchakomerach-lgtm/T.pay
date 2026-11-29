@@ -48,6 +48,19 @@ test("partner onboarding creates a draft with immutable applicant identity",asyn
   assert.equal(repository.draft?.contractSha256,"a".repeat(64));
 });
 
+test("partner onboarding fails closed when private storage verification is absent or mismatched",async()=>{
+  const repository=new FakeRepository();
+  const actor=randomUUID() as UUID;
+  const noStorage=new CommunityTontineMfPartnerOnboardingService(repository);
+  await assert.rejects(()=>noStorage.createDraft(validInput(),actor),/COMMUNITY_TONTINE_MF_PRIVATE_STORAGE_NOT_CONFIGURED/);
+  const badStorage:PrivateObjectVerifier={
+    verify:async input=>({privateObjectRef:input.privateObjectRef,sha256:"0".repeat(64),mediaType:input.expectedMediaType})
+  };
+  const mismatched=new CommunityTontineMfPartnerOnboardingService(repository,()=>new Date(),badStorage);
+  await assert.rejects(()=>mismatched.createDraft(validInput(),actor),/COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_VERIFICATION_FAILED/);
+  assert.equal(repository.draft,undefined);
+});
+
 test("partner onboarding rejects public contract URLs and malformed digests",async()=>{
   const service=new CommunityTontineMfPartnerOnboardingService(new FakeRepository());
   const input=validInput();
