@@ -60,13 +60,14 @@ test("Community Tontine MF reconciliation RLS isolates partners under a non-owne
       [rowA,org,group,partnerA]
     );
 
-    await owner.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[actorB]);
+    // A verified branch manager may create a grant for another staff actor; grantor and subject stay distinct.
     await owner.query(
       `INSERT INTO community_tontine_mf_access
        (id,organization_id,tontine_group_id,microfinance_id,role,status,granted_by,actor_id,created_at)
-       VALUES ($1,$2,$3,$4,'settlement_supervisor','active',$5,$5,now())`,
-      [grantA2,org,group,partnerA,actorB]
+       VALUES ($1,$2,$3,$4,'settlement_supervisor','active',$5,$6,now())`,
+      [grantA2,org,group,partnerA,actor,actorB]
     );
+    await owner.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[actorB]);
 
     await owner.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerB]);
     await owner.query(
