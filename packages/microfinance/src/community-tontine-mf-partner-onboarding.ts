@@ -1,0 +1,269 @@
+import { randomUUID } from "node:crypto";
+import type { UUID } from "../../domain/src/types.js";
+import type { TontineSqlExecutor } from "./tontine-repositories.js";
+
+export type PartnerOnboardingStatus = "DRAFT" | "SUBMITTED" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "SUSPENDED" | "REVOKED";
+export type PartnerDocumentType = "LICENSE" | "REGISTRATION_CERTIFICATE" | "SIGNATORY_MANDATE" | "CONTRACT_SIGNED" | "TAX_DOCUMENT" | "OTHER";
+export type CommunityDecisionRole = "FOUNDER" | "COMMUNITY_ADMIN";
+
+export interface PartnerOnboardingDraft {
+  id: UUID;
+  organizationId: UUID;
+  groupId: UUID;
+  microfinanceId: UUID;
+  legalName: string;
+  registrationNumber: string;
+  countryCode: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  contractVersion: string;
+  contractSha256: string;
+  contractDocumentRef: string;
+  partnerSignatoryActorId: UUID;
+  partnerSignedAt: string;
+  submittedBy: UUID;
+}
+export interface PartnerOnboardingDocument {
+  id: UUID;
+  organizationId: UUID;
+  groupId: UUID;
+  onboardingId: UUID;
+  documentType: PartnerDocumentType;
+  privateObjectRef: string;
+  sha256: string;
+  mediaType: string;
+  uploadedBy: UUID;
+}
+export interface PartnerOnboardingRecord {
+  id: UUID;
+  organizationId: UUID;
+  groupId: UUID;
+  microfinanceId: UUID;
+  legalName: string;
+  registrationNumber: string;
+  countryCode: string;
+  status: PartnerOnboardingStatus;
+  submittedBy: UUID;
+  version: number;
+  createdAt: string;
+  submittedAt?: string;
+  approvedBy?: UUID;
+  approvedAt?: string;
+  decisionReason?: string;
+}
+export interface PartnerOnboardingRepository {
+  createDraft(input: PartnerOnboardingDraft, actorId: UUID): Promise<PartnerOnboardingRecord>;
+  addDocument(input: PartnerOnboardingDocument, actorId: UUID): Promise<void>;
+  reviewDocument(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; documentId: UUID; decision: "VERIFIED" | "REJECTED"; reason: string }, actorId: UUID): Promise<void>;
+  transition(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; to: PartnerOnboardingStatus; reason?: string }, actorId: UUID): Promise<PartnerOnboardingRecord>;
+}
+
+const HEX_SHA256 = /^[a-f0-9]{64}$/i;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const PRIVATE_REF_PATTERN = /^(?!https?:\/\/)(?!.*(?:access_token|signature|sig=))[^\s]{1,1024}$/i;
+
+function required(value: string, code: string, max: number): string {
+  const normalized = value.trim();
+  if (!normalized || normalized.length > max) throw new Error(code);
+  return normalized;
+}
+function mapRecord(row: Record<string, unknown>): PartnerOnboardingRecord {
+  return {
+    id: row.id as UUID, organizationId: row.organization_id as UUID, groupId: row.tontine_group_id as UUID,
+    microfinanceId: row.microfinance_id as UUID, legalName: String(row.legal_name),
+    registrationNumber: String(row.registration_number), countryCode: String(row.country_code),
+    status: row.status as PartnerOnboardingStatus, submittedBy: row.submitted_by as UUID,
+    version: Number(row.version), createdAt: new Date(String(row.created_at)).toISOString(),
+    ...(row.submitted_at != null ? { submittedAt: new Date(String(row.submitted_at)).toISOString() } : {}),
+    ...(row.community_approved_by != null ? { approvedBy: row.community_approved_by as UUID } : {}),
+    ...(row.community_approved_at != null ? { approvedAt: new Date(String(row.community_approved_at)).toISOString() } : {}),
+    ...(row.decision_reason != null ? { decisionReason: String(row.decision_reason) } : {})
+  };
+}
+
+/**
+ * The service accepts only opaque references returned by a trusted private-object
+ * storage adapter. It never accepts document bytes or client-supplied URLs.
+ * HTTP handlers must derive actorId/organizationId from Identity Core, never body data.
+ */
+export class CommunityTontineMfPartnerOnboardingService {
+  constructor(private readonly repository: PartnerOnboardingRepository, private readonly now: () => Date = () => new Date()) {}
+
+  async createDraft(input: Omit<PartnerOnboardingDraft, "id" | "submittedBy">, actorId: UUID): Promise<PartnerOnboardingRecord> {
+    if (!UUID_PATTERN.test(actorId) || input.partnerSignatoryActorId === actorId) throw new Error("COMMUNITY_TONTINE_MF_PARTNER_SIGNATORY_INDEPENDENCE_REQUIRED");
+    if (!/^[A-Z]{2}$/.test(input.countryCode)) throw new Error("COMMUNITY_TONTINE_MF_COUNTRY_CODE_INVALID");
+    if (!HEX_SHA256.test(input.contractSha256)) throw new Error("COMMUNITY_TONTINE_MF_CONTRACT_DIGEST_INVALID");
+    if (!PRIVATE_REF_PATTERN.test(input.contractDocumentRef)) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_REF_REQUIRED");
+    const signedAt = Date.parse(input.partnerSignedAt);
+    if (!Number.isFinite(signedAt) || signedAt > this.now().getTime() + 60_000) throw new Error("COMMUNITY_TONTINE_MF_PARTNER_SIGNED_AT_INVALID");
+    return this.repository.createDraft({
+      ...input, id: randomUUID() as UUID, submittedBy: actorId,
+      legalName: required(input.legalName, "COMMUNITY_TONTINE_MF_LEGAL_NAME_REQUIRED", 240),
+      registrationNumber: required(input.registrationNumber, "COMMUNITY_TONTINE_MF_REGISTRATION_NUMBER_REQUIRED", 120),
+      contractVersion: required(input.contractVersion, "COMMUNITY_TONTINE_MF_CONTRACT_VERSION_REQUIRED", 80),
+      contractSha256: input.contractSha256.toLowerCase(),
+      contractDocumentRef: input.contractDocumentRef.trim()
+    }, actorId);
+  }
+
+  async addDocument(input: Omit<PartnerOnboardingDocument, "id" | "uploadedBy">, actorId: UUID): Promise<void> {
+    if (!UUID_PATTERN.test(actorId) || !HEX_SHA256.test(input.sha256)) throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_METADATA_INVALID");
+    if (!PRIVATE_REF_PATTERN.test(input.privateObjectRef)) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_REF_REQUIRED");
+    if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(input.mediaType)) throw new Error("COMMUNITY_TONTINE_MF_MEDIA_TYPE_INVALID");
+    await this.repository.addDocument({
+      ...input, id: randomUUID() as UUID, uploadedBy: actorId, sha256: input.sha256.toLowerCase(),
+      privateObjectRef: input.privateObjectRef.trim(), mediaType: input.mediaType.toLowerCase()
+    }, actorId);
+  }
+
+  async reviewDocument(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; documentId: UUID; decision: "VERIFIED" | "REJECTED"; reason: string }, actorId: UUID): Promise<void> {
+    const reason = required(input.reason, "COMMUNITY_TONTINE_MF_DOCUMENT_REVIEW_REASON_REQUIRED", 1000);
+    await this.repository.reviewDocument({ ...input, reason }, actorId);
+  }
+
+  async submit(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID }, actorId: UUID): Promise<PartnerOnboardingRecord> {
+    return this.repository.transition({ ...input, to: "SUBMITTED" }, actorId);
+  }
+  async startReview(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID }, actorId: UUID): Promise<PartnerOnboardingRecord> {
+    return this.repository.transition({ ...input, to: "UNDER_REVIEW" }, actorId);
+  }
+  async approve(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; reason: string }, actorId: UUID): Promise<PartnerOnboardingRecord> {
+    return this.repository.transition({ ...input, to: "APPROVED", reason: required(input.reason, "COMMUNITY_TONTINE_MF_APPROVAL_REASON_REQUIRED", 1000) }, actorId);
+  }
+  async reject(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; reason: string }, actorId: UUID): Promise<PartnerOnboardingRecord> {
+    return this.repository.transition({ ...input, to: "REJECTED", reason: required(input.reason, "COMMUNITY_TONTINE_MF_REJECTION_REASON_REQUIRED", 1000) }, actorId);
+  }
+  async suspend(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; reason: string }, actorId: UUID): Promise<PartnerOnboardingRecord> {
+    return this.repository.transition({ ...input, to: "SUSPENDED", reason: required(input.reason, "COMMUNITY_TONTINE_MF_SUSPENSION_REASON_REQUIRED", 1000) }, actorId);
+  }
+  async revoke(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; reason: string }, actorId: UUID): Promise<PartnerOnboardingRecord> {
+    return this.repository.transition({ ...input, to: "REVOKED", reason: required(input.reason, "COMMUNITY_TONTINE_MF_REVOCATION_REASON_REQUIRED", 1000) }, actorId);
+  }
+}
+
+export class PostgresCommunityTontineMfPartnerOnboardingRepository implements PartnerOnboardingRepository {
+  constructor(private readonly db: TontineSqlExecutor) {}
+
+  private async scope(tx: TontineSqlExecutor, organizationId: UUID): Promise<void> {
+    await tx.query("SELECT set_config('tpay.organization_id',$1,true)", [organizationId]);
+  }
+  private async assertPartnerManager(tx: TontineSqlExecutor, input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID }, actorId: UUID): Promise<void> {
+    const result = await tx.query(
+      `SELECT id FROM community_tontine_mf_access
+       WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3
+         AND actor_id=$4 AND role='branch_manager' AND status='active'
+         AND (expires_at IS NULL OR expires_at>now()) FOR SHARE`,
+      [input.organizationId, input.groupId, input.microfinanceId, actorId]
+    );
+    if (!result.rows[0]) throw new Error("COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED");
+  }
+  private async assertCommunityDecisionRole(tx: TontineSqlExecutor, input: { organizationId: UUID; groupId: UUID }, actorId: UUID): Promise<void> {
+    const result = await tx.query(
+      `SELECT id FROM community_tontine_role_grants
+       WHERE organization_id=$1 AND group_id=$2 AND actor_id=$3
+         AND role IN ('FOUNDER','COMMUNITY_ADMIN') AND revoked_at IS NULL
+         AND valid_from<=now() AND expires_at>now() FOR SHARE`,
+      [input.organizationId, input.groupId, actorId]
+    );
+    if (!result.rows[0]) throw new Error("COMMUNITY_TONTINE_MF_COMMUNITY_ADMIN_REQUIRED");
+  }
+
+  async createDraft(input: PartnerOnboardingDraft, actorId: UUID): Promise<PartnerOnboardingRecord> {
+    return this.db.transaction(async tx => {
+      await this.scope(tx, input.organizationId);
+      if (input.submittedBy !== actorId) throw new Error("COMMUNITY_TONTINE_MF_ACTOR_MISMATCH");
+      await this.assertPartnerManager(tx, input, actorId);
+      const result = await tx.query(
+        `INSERT INTO community_tontine_mf_partner_onboarding
+         (id,organization_id,tontine_group_id,microfinance_id,legal_name,registration_number,country_code,
+          contact_email,contact_phone,contract_version,contract_sha256,contract_document_ref,
+          partner_signatory_actor_id,partner_signed_at,submitted_by,last_actor_id,status)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::timestamptz,$15,$16,'DRAFT')
+         RETURNING *`,
+        [input.id,input.organizationId,input.groupId,input.microfinanceId,input.legalName,input.registrationNumber,
+         input.countryCode,input.contactEmail ?? null,input.contactPhone ?? null,input.contractVersion,input.contractSha256,
+         input.contractDocumentRef,input.partnerSignatoryActorId,input.partnerSignedAt,input.submittedBy,actorId]
+      );
+      if (!result.rows[0]) throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_CREATE_FAILED");
+      return mapRecord(result.rows[0]);
+    });
+  }
+
+  async addDocument(input: PartnerOnboardingDocument, actorId: UUID): Promise<void> {
+    await this.db.transaction(async tx => {
+      await this.scope(tx, input.organizationId);
+      const parent = await tx.query(
+        "SELECT microfinance_id,status FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3 FOR UPDATE",
+        [input.organizationId,input.groupId,input.onboardingId]
+      );
+      if (!parent.rows[0] || parent.rows[0].status !== "DRAFT") throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_EDITABLE");
+      await this.assertPartnerManager(tx,{organizationId:input.organizationId,groupId:input.groupId,microfinanceId:parent.rows[0].microfinance_id as UUID},actorId);
+      await tx.query(
+        `INSERT INTO community_tontine_mf_partner_documents
+         (id,organization_id,tontine_group_id,onboarding_id,document_type,private_object_ref,sha256,media_type,uploaded_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [input.id,input.organizationId,input.groupId,input.onboardingId,input.documentType,input.privateObjectRef,input.sha256,input.mediaType,actorId]
+      );
+    });
+  }
+
+  async reviewDocument(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; documentId: UUID; decision: "VERIFIED" | "REJECTED"; reason: string }, actorId: UUID): Promise<void> {
+    await this.db.transaction(async tx => {
+      await this.scope(tx,input.organizationId);
+      await this.assertCommunityDecisionRole(tx,input,actorId);
+      const parent = await tx.query(
+        "SELECT status,submitted_by,partner_signatory_actor_id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3 FOR UPDATE",
+        [input.organizationId,input.groupId,input.onboardingId]
+      );
+      const row = parent.rows[0];
+      if (!row || row.status !== "UNDER_REVIEW") throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_UNDER_REVIEW");
+      if (row.submitted_by === actorId || row.partner_signatory_actor_id === actorId) throw new Error("COMMUNITY_TONTINE_MF_REVIEWER_INDEPENDENCE_REQUIRED");
+      const updated = await tx.query(
+        `UPDATE community_tontine_mf_partner_documents SET review_status=$5,reviewed_by=$6,reviewed_at=now(),review_reason=$7
+         WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3 AND id=$4 AND review_status='PENDING'
+         RETURNING id`,
+        [input.organizationId,input.groupId,input.onboardingId,input.documentId,input.decision,actorId,input.reason]
+      );
+      if (!updated.rows[0]) throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_NOT_REVIEWABLE");
+    });
+  }
+
+  async transition(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; to: PartnerOnboardingStatus; reason?: string }, actorId: UUID): Promise<PartnerOnboardingRecord> {
+    return this.db.transaction(async tx => {
+      await this.scope(tx,input.organizationId);
+      const current = await tx.query(
+        "SELECT * FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3 FOR UPDATE",
+        [input.organizationId,input.groupId,input.onboardingId]
+      );
+      const row = current.rows[0];
+      if (!row) throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_FOUND");
+      const status = String(row.status) as PartnerOnboardingStatus;
+      const microfinanceId = row.microfinance_id as UUID;
+      if (input.to === "SUBMITTED") {
+        await this.assertPartnerManager(tx,{organizationId:input.organizationId,groupId:input.groupId,microfinanceId},actorId);
+        if (row.submitted_by !== actorId) throw new Error("COMMUNITY_TONTINE_MF_SUBMITTER_MISMATCH");
+        if (status !== "DRAFT") throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_TRANSITION_DENIED");
+      } else {
+        await this.assertCommunityDecisionRole(tx,input,actorId);
+        if (row.submitted_by === actorId || row.partner_signatory_actor_id === actorId) throw new Error("COMMUNITY_TONTINE_MF_REVIEWER_INDEPENDENCE_REQUIRED");
+      }
+      const allowed: Record<PartnerOnboardingStatus, readonly PartnerOnboardingStatus[]> = {
+        DRAFT:["SUBMITTED"], SUBMITTED:["UNDER_REVIEW","REJECTED"], UNDER_REVIEW:["APPROVED","REJECTED"],
+        APPROVED:["SUSPENDED","REVOKED"], SUSPENDED:["UNDER_REVIEW","REVOKED"], REJECTED:[], REVOKED:[]
+      };
+      if (!allowed[status].includes(input.to)) throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_TRANSITION_DENIED");
+      if (["REJECTED","SUSPENDED","REVOKED"].includes(input.to) && !input.reason?.trim()) throw new Error("COMMUNITY_TONTINE_MF_DECISION_REASON_REQUIRED");
+      const result = await tx.query(
+        `UPDATE community_tontine_mf_partner_onboarding SET status=$4,last_actor_id=$5,
+          submitted_at=CASE WHEN $4='SUBMITTED' THEN now() ELSE submitted_at END,
+          community_approved_by=CASE WHEN $4='APPROVED' THEN $5 ELSE community_approved_by END,
+          community_approved_at=CASE WHEN $4='APPROVED' THEN now() ELSE community_approved_at END,
+          decision_reason=$6
+         WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3 RETURNING *`,
+        [input.organizationId,input.groupId,input.onboardingId,input.to,actorId,input.reason ?? null]
+      );
+      if (!result.rows[0]) throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_TRANSITION_FAILED");
+      return mapRecord(result.rows[0]);
+    });
+  }
+}
