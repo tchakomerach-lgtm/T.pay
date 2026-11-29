@@ -39,6 +39,7 @@ test("Community Tontine MF reconciliation RLS isolates partners under a non-owne
       "INSERT INTO organizations(id,name,status,created_at) VALUES ($1,'MF RLS test','active',now())",
       [org]
     );
+    await owner.query("SELECT set_config('tpay.organization_id',$1,true)",[org]);
     await owner.query(
       "INSERT INTO tontine_groups(id,organization_id,name,country_code,currency,frequency,contribution_mode,minimum_amount_minor,cycle_number,governance,status,created_by,created_at) VALUES ($1,$2,'MF RLS','TG','XOF','weekly','fixed',1000,1,'member_vote','active',$3,now())",
       [group,org,actor]
