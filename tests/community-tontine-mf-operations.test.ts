@@ -39,11 +39,16 @@ test("reconciliation queue is capability protected by the persisted grant", asyn
 
 test("reconciliation persistence query is scoped to organization, group, and partner", async () => {
   const calls: Array<{sql:string; values:unknown[]}> = [];
-  const db = { query: async (sql:string, values:unknown[]) => { calls.push({sql,values}); return {rows:[]}; } } as any;
+  const db:any = {
+    query: async (sql:string, values:unknown[] = []) => { calls.push({sql,values}); return {rows:[]}; },
+    transaction: async (work:(tx:any)=>Promise<unknown>) => work(db)
+  };
   const repository = new PostgresCommunityTontineMfReconciliationRepository(db);
   await repository.listOpen(id, other, id);
-  assert.match(calls[0]!.sql,/organization_id=\$1 AND tontine_group_id=\$2 AND microfinance_id=\$3/);
-  assert.deepEqual(calls[0]!.values,[id,other,id]);
+  assert.match(calls[0]!.sql,/set_config\\('tpay.organization_id'/);
+  assert.match(calls[1]!.sql,/set_config\\('tpay.microfinance_id'/);
+  assert.match(calls[2]!.sql,/organization_id=\\$1 AND tontine_group_id=\\$2 AND microfinance_id=\\$3/);
+  assert.deepEqual(calls[2]!.values,[id,other,id]);
 });
 
 test("partner access lookup is bound to the authenticated staff actor", async () => {
