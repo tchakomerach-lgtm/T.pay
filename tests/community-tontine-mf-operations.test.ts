@@ -31,9 +31,9 @@ test("settlement preparation requires a persisted, scoped grant and durable stor
 
 test("reconciliation queue is capability protected by the persisted grant", async () => {
   const service = new CommunityTontineMfOperationsService(accessRepository as any, reconciliationRepository as any, settlementRepository as any);
-  await assert.rejects(() => service.listReconciliation(access,id,id), /CAPABILITY_DENIED/);
+  await assert.rejects(() => service.listReconciliation(access,id,id,other), /CAPABILITY_DENIED/);
   const noGrant = {...access, role:"reconciliation_officer" as const};
-  await assert.rejects(() => service.listReconciliation(noGrant,id,id), /ACCESS_NOT_ACTIVE/);
+  await assert.rejects(() => service.listReconciliation(noGrant,id,id,other), /ACCESS_NOT_ACTIVE/);
 });
 
 
@@ -60,4 +60,9 @@ test("settlement preparation rejects a grant belonging to another staff actor", 
   const instruction = { id,tontineGroupId:id,microfinanceId:id,payoutId:id,beneficiaryClientId:id,
     amountMinor:1000n,currency:"XOF",destinationRef:"mf:c1",requiresHumanApproval:true,state:"prepared" as const,createdAt:"2026-10-05T12:00:00Z" };
   await assert.rejects(() => service.prepareSettlement(access,id,instruction,id), /ACCESS_NOT_ACTIVE/);
+});
+
+test("reconciliation rejects a partner grant when authenticated actor differs", async () => {
+  const service = new CommunityTontineMfOperationsService(accessRepository as any, reconciliationRepository as any, settlementRepository as any);
+  await assert.rejects(() => service.listReconciliation(access,id,id,id), /ACCESS_NOT_ACTIVE/);
 });
