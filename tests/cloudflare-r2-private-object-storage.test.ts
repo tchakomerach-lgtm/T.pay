@@ -53,6 +53,15 @@ test("Cloudflare R2 rejects oversized and unsupported document uploads",async()=
   assert.equal(mock.calls.length,0);
 });
 
+test("Cloudflare R2 rejects content whose file signature does not match its declared media type",async()=>{
+  const mock=mockFetch();
+  const storage=new CloudflareR2PrivateObjectStorage({...config,fetchImpl:mock.fetchImpl});
+  await assert.rejects(()=>storage.upload({...scope,bytes:new TextEncoder().encode("%PDF but truncated signature"),mediaType:"image/png"}),/PRIVATE_OBJECT_SIGNATURE_INVALID/);
+  await assert.rejects(()=>storage.upload({...scope,bytes:new TextEncoder().encode("not a PDF"),mediaType:"application/pdf"}),/PRIVATE_OBJECT_SIGNATURE_INVALID/);
+  await assert.rejects(()=>storage.upload({...scope,bytes:new Uint8Array([0xff,0xd8,0x00]),mediaType:"image/jpeg"}),/PRIVATE_OBJECT_SIGNATURE_INVALID/);
+  assert.equal(mock.calls.length,0);
+});
+
 test("Cloudflare R2 fails verification when stored bytes do not match the expected SHA-256",async()=>{
   const mock=mockFetch();
   const storage=new CloudflareR2PrivateObjectStorage({...config,fetchImpl:mock.fetchImpl});
