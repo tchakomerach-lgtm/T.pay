@@ -83,7 +83,7 @@ async function authenticateFactory(pool:Pool){
       throw new Error("AUTH_SESSION_INVALID");
     }
     const requestPath=String(request.url??"/").split("?")[0]??"/";
-    if(requestPath==="/v1/tontine"||requestPath.startsWith("/v1/tontine/")){
+    if(requestPath==="/v1/tontine"||requestPath.startsWith("/v1/tontine/")||requestPath==="/v1/community-tontine-mf"||requestPath.startsWith("/v1/community-tontine-mf/")){
       const identity=await resolveCommunityTontineIdentity(pool,{
         sessionId:validated.sessionId,
         actorId:validated.actorId,
