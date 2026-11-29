@@ -21,7 +21,8 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
   const organizationId=randomUUID(),groupId=randomUUID(),partnerId=randomUUID();
   const managerId=randomUUID(),signatoryId=randomUUID(),communityAdminId=randomUUID(),grantorId=randomUUID();
   const suffix=randomUUID().replace(/-/g,"");
-  let connected=false,outerTransaction=false,savepointCounter=0;
+  let connected=false,outerTransaction=false,savepointCounter=0,roleCreated=false;
+  const rlsRole="tpay_mf_onb_"+suffix.slice(0,24);
   const executor:TontineSqlExecutor={
     query:async<Row=Record<string,unknown>>(sql:string,values?:readonly unknown[])=>{
       const result=await db.query(sql,values?[...values]:undefined);
@@ -45,6 +46,11 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
   try{
     await db.connect();connected=true;
     await applyMigrations(db,pathToFileURL(join(process.cwd(),"migrations")+"/"));
+    const privilege=await db.query<{rolsuper:boolean;rolcreaterole:boolean}>("SELECT rolsuper,rolcreaterole FROM pg_roles WHERE rolname=current_user");
+    assert.ok(privilege.rows[0]?.rolsuper||privilege.rows[0]?.rolcreaterole,"PostgreSQL integration account must be able to create a constrained RLS test role");
+    await db.query(`CREATE ROLE "${rlsRole}" NOLOGIN NOSUPERUSER NOBYPASSRLS`);roleCreated=true;
+    await db.query(`GRANT USAGE ON SCHEMA public TO "${rlsRole}"`);
+    await db.query(`GRANT SELECT ON community_tontine_mf_access,community_tontine_role_grants,community_tontine_mf_partner_onboarding,community_tontine_mf_partner_documents,community_tontine_mf_partner_onboarding_audit TO "${rlsRole}"`);
     await db.query("BEGIN");outerTransaction=true;
     await db.query("INSERT INTO organizations(id,name,status,created_at) VALUES($1,$2,'active',now())",[organizationId,"MF partner onboarding integration"]);
     await db.query("SELECT set_config('tpay.organization_id',$1,false)",[organizationId]);
@@ -156,9 +162,35 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
       [organizationId,draft.id]
     ));
     assert.match(String(auditTamperError),/COMMUNITY_TONTINE_MF_ONBOARDING_AUDIT_IMMUTABLE/);
+
+    // FORCE RLS: the partner manager sees only its own partner; community admins see the group.
+    await db.query(`SET LOCAL ROLE "${rlsRole}"`);
+    await db.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);
+    await db.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerId]);
+    await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[managerId]);
+    const managerRows=await db.query("SELECT id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1",[organizationId]);
+    assert.equal(managerRows.rowCount,2,"partner manager sees only the two applications for its own partner");
+    const managerDocuments=await db.query("SELECT id FROM community_tontine_mf_partner_documents WHERE organization_id=$1",[organizationId]);
+    assert.equal(managerDocuments.rowCount,4,"partner manager sees only its own partner documents");
+
+    await db.query("SELECT set_config('tpay.microfinance_id',$1,true)",[randomUUID()]);
+    assert.equal((await db.query("SELECT id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1",[organizationId])).rowCount,0,
+      "a different microfinance context cannot read this partner's applications");
+
+    await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[communityAdminId]);
+    assert.equal((await db.query("SELECT id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1",[organizationId])).rowCount,2,
+      "an active community administrator can review all partner applications in its group");
+
+    await db.query("SELECT set_config('tpay.organization_id',$1,true)",[randomUUID()]);
+    assert.equal((await db.query("SELECT id FROM community_tontine_mf_partner_onboarding")).rowCount,0,
+      "another organization cannot read partner applications");
   }finally{
     if(connected){
       if(outerTransaction)await db.query("ROLLBACK").catch(()=>undefined);
+      if(roleCreated){
+        await db.query(`DROP OWNED BY "${rlsRole}"`).catch(()=>undefined);
+        await db.query(`DROP ROLE "${rlsRole}"`).catch(()=>undefined);
+      }
       await db.end();
     }
   }
