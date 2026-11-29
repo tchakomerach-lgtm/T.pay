@@ -239,6 +239,8 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
          [organizationId,groupId,microfinanceId,auth.principal.userId]
        );
        if(!grant.rows[0])throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_ACTIVE");
+       const grantedRole=String(grant.rows[0].role??"");
+       if(r[0]==="community-mf-reconciliation"&&!["reconciliation_officer","branch_manager"].includes(grantedRole))throw new Error("COMMUNITY_TONTINE_MF_CAPABILITY_DENIED");
        if(r[0]==="community-mf-portfolio"){
          const result=await client.query(
            `WITH scoped_group AS (
