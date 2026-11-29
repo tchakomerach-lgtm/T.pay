@@ -16,7 +16,7 @@ test("Community Tontine MF reconciliation RLS isolates partners under a non-owne
   const suffix = randomUUID().replace(/-/g, "");
   const role = `tpay_mf_rls_${suffix}`;
   const org = randomUUID(), group = randomUUID();
-  const actor = randomUUID(), partnerA = randomUUID(), partnerB = randomUUID();
+  const actor = randomUUID(), actorB = randomUUID(), partnerA = randomUUID(), partnerB = randomUUID();
   const rowA = randomUUID(), rowB = randomUUID();
   let roleCreated = false, transactionOpen = false;
 
@@ -46,8 +46,9 @@ test("Community Tontine MF reconciliation RLS isolates partners under a non-owne
     await owner.query(
       `INSERT INTO community_tontine_mf_access
        (id,organization_id,tontine_group_id,microfinance_id,role,status,granted_by,actor_id,created_at)
-       VALUES ($1,$2,$3,$4,'settlement_supervisor','active',$5,$5,now())`,
-      [randomUUID(),org,group,partnerA,actor]
+       VALUES ($1,$2,$3,$4,'settlement_supervisor','active',$5,$5,now()),
+              ($6,$2,$3,$4,'settlement_supervisor','active',$7,$7,now())`,
+      [randomUUID(),org,group,partnerA,actor,randomUUID(),actorB]
     );
     await owner.query(
       `INSERT INTO community_tontine_mf_reconciliation
