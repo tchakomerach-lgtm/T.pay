@@ -41,6 +41,7 @@ test("Cloudflare R2 rejects cross-partner references before contacting storage",
   const mock=mockFetch();
   const storage=new CloudflareR2PrivateObjectStorage({...config,fetchImpl:mock.fetchImpl});
   await assert.rejects(()=>storage.verify({...scope,privateObjectRef:"r2://tpay-private-test/community-tontine-mf/"+randomUUID()+"/"+scope.groupId+"/"+scope.microfinanceId+"/"+scope.onboardingId+"/"+randomUUID(),expectedSha256:"a".repeat(64),expectedMediaType:"application/pdf"}),/PRIVATE_OBJECT_SCOPE_MISMATCH/);
+  await assert.rejects(()=>storage.verify({...scope,onboardingId:randomUUID() as UUID,privateObjectRef:"r2://tpay-private-test/community-tontine-mf/"+scope.organizationId+"/"+scope.groupId+"/"+scope.microfinanceId+"/"+scope.onboardingId+"/"+randomUUID(),expectedSha256:"a".repeat(64),expectedMediaType:"application/pdf"}),/PRIVATE_OBJECT_SCOPE_MISMATCH/);
   assert.equal(mock.calls.length,0);
 });
 
