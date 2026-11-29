@@ -53,8 +53,20 @@ BEGIN
     OR NEW.contract_document_ref IS DISTINCT FROM OLD.contract_document_ref
     OR NEW.partner_signatory_actor_id IS DISTINCT FROM OLD.partner_signatory_actor_id
     OR NEW.partner_signed_at IS DISTINCT FROM OLD.partner_signed_at
+    OR NEW.submitted_at IS DISTINCT FROM OLD.submitted_at
   ) THEN
     RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_CONTRACT_IMMUTABLE_AFTER_SUBMISSION';
+  END IF;
+
+  IF NEW.status IS NOT DISTINCT FROM OLD.status
+    AND NEW.decision_reason IS DISTINCT FROM OLD.decision_reason THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_DECISION_REASON_IMMUTABLE';
+  END IF;
+  IF OLD.status='APPROVED' AND (
+    NEW.community_approved_by IS DISTINCT FROM OLD.community_approved_by
+    OR NEW.community_approved_at IS DISTINCT FROM OLD.community_approved_at
+  ) THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_APPROVAL_EVIDENCE_IMMUTABLE';
   END IF;
 
   IF NEW.status IS DISTINCT FROM OLD.status AND NOT (
