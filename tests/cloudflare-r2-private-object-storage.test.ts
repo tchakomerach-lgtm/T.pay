@@ -65,7 +65,7 @@ test("Cloudflare R2 rejects content whose file signature does not match its decl
 test("Cloudflare R2 fails verification when stored bytes do not match the expected SHA-256",async()=>{
   const mock=mockFetch();
   const storage=new CloudflareR2PrivateObjectStorage({...config,fetchImpl:mock.fetchImpl});
-  const bytes=new TextEncoder().encode("private evidence bytes");
+  const bytes=new TextEncoder().encode("%PDF-1.7 private evidence bytes");
   const uploaded=await storage.upload({...scope,bytes,mediaType:"application/pdf"});
   await assert.rejects(()=>storage.verify({...scope,privateObjectRef:uploaded.privateObjectRef,expectedSha256:"0".repeat(64),expectedMediaType:"application/pdf"}),/PRIVATE_OBJECT_DIGEST_MISMATCH/);
 });
