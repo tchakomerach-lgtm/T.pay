@@ -52,7 +52,7 @@ export class PostgresCommunityTontineMfAccessRepository implements CommunityTont
     await this.db.transaction(async tx => {
       await tx.query("SELECT set_config('tpay.organization_id',$1,true)", [access.organizationId]);
       await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)", [access.microfinanceId]);
-      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)", [access.actorId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)", [access.grantedBy]);
       const result = await tx.query(
         `INSERT INTO community_tontine_mf_access
          (id,organization_id,tontine_group_id,microfinance_id,role,status,granted_by,created_at,expires_at,actor_id)
