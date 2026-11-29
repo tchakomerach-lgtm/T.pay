@@ -1,7 +1,8 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { UUID } from "../../domain/src/types.js";
 import type { CommunityTontineMfAccess, CommunityTontineMfRole } from "./community-tontine-management.js";
 import type { CommunityTontineMfAccessRepository } from "./community-tontine-mf-repositories.js";
+import type { TontineSqlExecutor } from "./tontine-repositories.js";
 
 const INVITABLE_ROLES: readonly CommunityTontineMfRole[] = [
   "portfolio_manager","kyc_officer","collection_supervisor","settlement_officer",
@@ -23,6 +24,7 @@ export interface MfStaffProvisioningRepository {
   createPending(input: MfStaffInvitation & {tokenHash:Buffer}): Promise<void>;
   accept(input:{organizationId:UUID;microfinanceId:UUID;invitationId:UUID;actorId:UUID;tokenHash:Buffer;consentVersion:string}):Promise<MfStaffInvitation>;
   revokePending(input:{organizationId:UUID;microfinanceId:UUID;invitationId:UUID;managerActorId:UUID}):Promise<void>;
+  revokeAccess(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;accessId:UUID;managerActorId:UUID}):Promise<void>;
 }
 export class CommunityTontineMfStaffProvisioningService {
   constructor(
@@ -41,7 +43,7 @@ export class CommunityTontineMfStaffProvisioningService {
     const expiry=Date.parse(input.expiresAt), now=this.now().getTime();
     if(!Number.isFinite(expiry)||expiry<=now||expiry>now+7*24*60*60*1000) throw new Error("COMMUNITY_TONTINE_MF_INVITATION_EXPIRY_INVALID");
     const token=randomBytes(32).toString("base64url");
-    const invitation:MfStaffInvitation={id:crypto.randomUUID() as UUID,...input,invitedBy:actorId,status:"pending"};
+    const invitation:MfStaffInvitation={id:randomUUID() as UUID,...input,invitedBy:actorId,status:"pending"};
     await this.invitations.createPending({...invitation,tokenHash:sha256(token)});
     return {invitation,token};
   }
@@ -63,4 +65,73 @@ export function constantTimeTokenDigestMatches(candidate:string,stored:Buffer):b
   if(!TOKEN_PATTERN.test(candidate)) return false;
   const digest=sha256(candidate);
   return digest.length===stored.length && timingSafeEqual(digest,stored);
+}
+
+export class PostgresCommunityTontineMfProvisioningRepository implements MfStaffProvisioningRepository {
+  constructor(private readonly db:TontineSqlExecutor) {}
+  async createPending(input:MfStaffInvitation & {tokenHash:Buffer}):Promise<void> {
+    await this.db.transaction(async tx=>{
+      await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[input.organizationId]);
+      await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[input.microfinanceId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[input.invitedBy]);
+      const manager=await tx.query(
+        "SELECT id FROM community_tontine_mf_access WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3 AND actor_id=$4 AND role='branch_manager' AND status='active' AND (expires_at IS NULL OR expires_at>now()) FOR SHARE",
+        [input.organizationId,input.tontineGroupId,input.microfinanceId,input.invitedBy]
+      );
+      if(!manager.rows[0]) throw new Error("COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED");
+      await tx.query(
+        `INSERT INTO community_tontine_mf_invitations
+         (id,organization_id,tontine_group_id,microfinance_id,invited_actor_id,invited_role,token_hash,status,invited_by,created_at,expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8,now(),$9::timestamptz)`,
+        [input.id,input.organizationId,input.tontineGroupId,input.microfinanceId,input.invitedActorId,input.role,input.tokenHash,input.invitedBy,input.expiresAt]
+      );
+    });
+  }
+  async accept(input:{organizationId:UUID;microfinanceId:UUID;invitationId:UUID;actorId:UUID;tokenHash:Buffer;consentVersion:string}):Promise<MfStaffInvitation> {
+    return this.db.transaction(async tx=>{
+      await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[input.organizationId]);
+      await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[input.microfinanceId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[input.actorId]);
+      const result=await tx.query(
+        "SELECT * FROM tpay_accept_community_tontine_mf_invitation($1,$2,$3,$4,$5,$6)",
+        [input.organizationId,input.microfinanceId,input.invitationId,input.actorId,input.tokenHash,input.consentVersion]
+      );
+      const row=result.rows[0];
+      if(!row) throw new Error("COMMUNITY_TONTINE_MF_INVITATION_ACCEPTANCE_FAILED");
+      const invitation=await tx.query(
+        "SELECT id,organization_id,tontine_group_id,microfinance_id,invited_actor_id,invited_role,invited_by,status,expires_at FROM community_tontine_mf_invitations WHERE id=$1",
+        [input.invitationId]
+      );
+      const saved=invitation.rows[0];
+      if(!saved) throw new Error("COMMUNITY_TONTINE_MF_INVITATION_ACCEPTANCE_FAILED");
+      return {id:saved.id as UUID,organizationId:saved.organization_id as UUID,tontineGroupId:saved.tontine_group_id as UUID,
+        microfinanceId:saved.microfinance_id as UUID,invitedActorId:saved.invited_actor_id as UUID,
+        role:saved.invited_role as CommunityTontineMfRole,invitedBy:saved.invited_by as UUID,
+        status:saved.status as MfStaffInvitation["status"],expiresAt:new Date(String(saved.expires_at)).toISOString()};
+    });
+  }
+  async revokePending(input:{organizationId:UUID;microfinanceId:UUID;invitationId:UUID;managerActorId:UUID}):Promise<void> {
+    await this.db.transaction(async tx=>{
+      await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[input.organizationId]);
+      await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[input.microfinanceId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[input.managerActorId]);
+      const result=await tx.query(
+        "UPDATE community_tontine_mf_invitations SET status='revoked',revoked_at=now() WHERE id=$1 AND organization_id=$2 AND microfinance_id=$3 AND status='pending' RETURNING id",
+        [input.invitationId,input.organizationId,input.microfinanceId]
+      );
+      if(!result.rows[0]) throw new Error("COMMUNITY_TONTINE_MF_INVITATION_NOT_REVOCABLE");
+    });
+  }
+  async revokeAccess(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;accessId:UUID;managerActorId:UUID}):Promise<void> {
+    await this.db.transaction(async tx=>{
+      await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[input.organizationId]);
+      await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[input.microfinanceId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[input.managerActorId]);
+      const result=await tx.query(
+        "SELECT tpay_revoke_community_tontine_mf_staff_access($1,$2,$3,$4,$5) AS revoked",
+        [input.organizationId,input.groupId,input.microfinanceId,input.accessId,input.managerActorId]
+      );
+      if(result.rows[0]?.revoked!==true) throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_REVOCABLE");
+    });
+  }
 }
