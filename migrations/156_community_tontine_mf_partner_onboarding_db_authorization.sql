@@ -251,3 +251,95 @@ DROP TRIGGER IF EXISTS community_tontine_mf_partner_document_guard ON community_
 CREATE TRIGGER community_tontine_mf_partner_document_guard
 BEFORE INSERT OR UPDATE OR DELETE ON community_tontine_mf_partner_documents
 FOR EACH ROW EXECUTE FUNCTION public.community_tontine_mf_partner_document_guard();
+
+
+-- Replace organization-only policies with partner-or-community-role isolation.
+-- The partner path is actor-bound; community governance roles may review all partners in their group.
+DROP POLICY IF EXISTS community_tontine_mf_partner_onboarding_organization_scope ON community_tontine_mf_partner_onboarding;
+CREATE POLICY community_tontine_mf_partner_onboarding_actor_scope ON community_tontine_mf_partner_onboarding
+USING (
+  organization_id=public.tpay_current_organization_id()
+  AND (
+    EXISTS (
+      SELECT 1 FROM community_tontine_mf_access a
+      WHERE a.organization_id=community_tontine_mf_partner_onboarding.organization_id
+        AND a.tontine_group_id=community_tontine_mf_partner_onboarding.tontine_group_id
+        AND a.microfinance_id=community_tontine_mf_partner_onboarding.microfinance_id
+        AND a.actor_id=NULLIF(current_setting('tpay.microfinance_actor_id',true),'')::uuid
+        AND a.role='branch_manager' AND a.status='active'
+        AND (a.expires_at IS NULL OR a.expires_at>now())
+    )
+    OR EXISTS (
+      SELECT 1 FROM community_tontine_role_grants g
+      WHERE g.organization_id=community_tontine_mf_partner_onboarding.organization_id
+        AND g.group_id=community_tontine_mf_partner_onboarding.tontine_group_id
+        AND g.actor_id=NULLIF(current_setting('tpay.microfinance_actor_id',true),'')::uuid
+        AND g.role IN ('FOUNDER','COMMUNITY_ADMIN')
+        AND g.revoked_at IS NULL AND g.valid_from<=now() AND g.expires_at>now()
+    )
+  )
+)
+WITH CHECK (
+  organization_id=public.tpay_current_organization_id()
+  AND (
+    EXISTS (
+      SELECT 1 FROM community_tontine_mf_access a
+      WHERE a.organization_id=community_tontine_mf_partner_onboarding.organization_id
+        AND a.tontine_group_id=community_tontine_mf_partner_onboarding.tontine_group_id
+        AND a.microfinance_id=community_tontine_mf_partner_onboarding.microfinance_id
+        AND a.actor_id=NULLIF(current_setting('tpay.microfinance_actor_id',true),'')::uuid
+        AND a.role='branch_manager' AND a.status='active'
+        AND (a.expires_at IS NULL OR a.expires_at>now())
+    )
+    OR EXISTS (
+      SELECT 1 FROM community_tontine_role_grants g
+      WHERE g.organization_id=community_tontine_mf_partner_onboarding.organization_id
+        AND g.group_id=community_tontine_mf_partner_onboarding.tontine_group_id
+        AND g.actor_id=NULLIF(current_setting('tpay.microfinance_actor_id',true),'')::uuid
+        AND g.role IN ('FOUNDER','COMMUNITY_ADMIN')
+        AND g.revoked_at IS NULL AND g.valid_from<=now() AND g.expires_at>now()
+    )
+  )
+);
+
+DROP POLICY IF EXISTS community_tontine_mf_partner_documents_organization_scope ON community_tontine_mf_partner_documents;
+CREATE POLICY community_tontine_mf_partner_documents_actor_scope ON community_tontine_mf_partner_documents
+USING (
+  organization_id=public.tpay_current_organization_id()
+  AND EXISTS (
+    SELECT 1 FROM community_tontine_mf_partner_onboarding o
+    WHERE o.organization_id=community_tontine_mf_partner_documents.organization_id
+      AND o.tontine_group_id=community_tontine_mf_partner_documents.tontine_group_id
+      AND o.id=community_tontine_mf_partner_documents.onboarding_id
+  )
+)
+WITH CHECK (
+  organization_id=public.tpay_current_organization_id()
+  AND EXISTS (
+    SELECT 1 FROM community_tontine_mf_partner_onboarding o
+    WHERE o.organization_id=community_tontine_mf_partner_documents.organization_id
+      AND o.tontine_group_id=community_tontine_mf_partner_documents.tontine_group_id
+      AND o.id=community_tontine_mf_partner_documents.onboarding_id
+  )
+);
+
+DROP POLICY IF EXISTS community_tontine_mf_partner_onboarding_audit_organization_scope ON community_tontine_mf_partner_onboarding_audit;
+CREATE POLICY community_tontine_mf_partner_onboarding_audit_actor_scope ON community_tontine_mf_partner_onboarding_audit
+USING (
+  organization_id=public.tpay_current_organization_id()
+  AND EXISTS (
+    SELECT 1 FROM community_tontine_mf_partner_onboarding o
+    WHERE o.organization_id=community_tontine_mf_partner_onboarding_audit.organization_id
+      AND o.tontine_group_id=community_tontine_mf_partner_onboarding_audit.tontine_group_id
+      AND o.id=community_tontine_mf_partner_onboarding_audit.onboarding_id
+  )
+)
+WITH CHECK (
+  organization_id=public.tpay_current_organization_id()
+  AND EXISTS (
+    SELECT 1 FROM community_tontine_mf_partner_onboarding o
+    WHERE o.organization_id=community_tontine_mf_partner_onboarding_audit.organization_id
+      AND o.tontine_group_id=community_tontine_mf_partner_onboarding_audit.tontine_group_id
+      AND o.id=community_tontine_mf_partner_onboarding_audit.onboarding_id
+  )
+);
