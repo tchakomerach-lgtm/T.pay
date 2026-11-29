@@ -13,6 +13,8 @@ import { PostgresSchoolRealtimeStore } from "./postgres-realtime-store.js";
 import type { SchoolRealtimeMessage } from "./school-realtime.js";
 import { reconcileAttendance, claimWorkItem, resolveWorkItem, type AttendanceRecord, type WorkItem } from "./school-operations.js";
 import { assignService, transitionService, type ActorRef, type ServiceRequest } from "./actor-services.js";
+import { PostgresCommunityTontineMfAccessRepository } from "../../microfinance/src/community-tontine-mf-repositories.js";
+import { CommunityTontineMfStaffProvisioningService, PostgresCommunityTontineMfProvisioningRepository } from "../../microfinance/src/community-tontine-mf-provisioning.js";
 
 export interface SchoolAuthContext { principal: Principal; session: OrganizationSession; tenantId: string; }
 export interface SchoolApiDependencies {
@@ -77,7 +79,15 @@ const parse=(s:string)=>s?JSON.parse(s):{};
 function route(path:string){
  const parts=path.split("/").filter(Boolean);
  if(parts[0]!=="v1")return null;
- if(parts[1]==="community-tontine-mf"&&parts[2]==="groups"&&parts[3]&&parts.length===5&&["portfolio","reconciliation"].includes(parts[4]??""))return ["community-mf-"+parts[4],parts[3]] as const;
+ if(parts[1]==="community-tontine-mf"){
+   if(parts[2]==="groups"&&parts[3]&&parts[4]==="partners"&&parts[5]){
+     if(parts.length===7&&parts[6]==="invitations")return ["community-mf-invite",parts[3],parts[5]] as const;
+     if(parts.length===9&&parts[6]==="invitations"&&parts[8]==="revoke")return ["community-mf-invitation",parts[3],parts[5],parts[7]] as const;
+     if(parts.length===9&&parts[6]==="access"&&parts[8]==="revoke")return ["community-mf-access-revoke",parts[3],parts[5],parts[7]] as const;
+   }
+   if(parts[2]==="invitations"&&parts[3]&&parts[4]==="accept"&&parts.length===5)return ["community-mf-accept",parts[3]] as const;
+   if(parts[2]==="groups"&&parts[3]&&parts.length===5&&["portfolio","reconciliation"].includes(parts[4]??""))return ["community-mf-"+parts[4],parts[3]] as const;
+ }
  if(parts[1]==="tontine"&&parts[2]==="groups"){
    if(parts.length===3)return ["tontine-groups"] as const;
    if(parts.length===5&&parts[3]&&parts[4]==="commission-policies")return ["tontine-commission",parts[3]] as const;
@@ -100,7 +110,7 @@ function route(path:string){
 function permissionFor(kind:string,method="POST",action=""):Permission{
  if(kind==="actor")return "org.read";
  if(kind.startsWith("tontine-")&&method==="GET")return "community.tontine.read";
- if(kind.startsWith("community-mf-")&&method==="GET")return "community.tontine.read";
+ if(kind.startsWith("community-mf-"))return "community.tontine.read";
  if(kind==="tontine-groups")return "community.groups.manage";
  if(kind==="tontine-commission")return "community.commission.propose.admin";
  if(kind==="tontine-role")return "community.members.manage";
@@ -222,6 +232,47 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    }
    let data:unknown;
    if(r[0].startsWith("community-mf-")){
+     if(["community-mf-invite","community-mf-accept","community-mf-invitation","community-mf-access-revoke"].includes(r[0])){
+       if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_METHOD_NOT_ALLOWED");
+       const client=await deps.syncClient();
+       const executor:any={query:client.query.bind(client),transaction:async(work:(tx:any)=>Promise<unknown>)=>{
+         await client.query("BEGIN");
+         try{const result=await work(executor);await client.query("COMMIT");return result;}
+         catch(error){try{await client.query("ROLLBACK");}catch{};throw error;}
+       }};
+       const accessRepository=new PostgresCommunityTontineMfAccessRepository(executor);
+       const provisioningRepository=new PostgresCommunityTontineMfProvisioningRepository(executor);
+       const provisioning=new CommunityTontineMfStaffProvisioningService(accessRepository,provisioningRepository,()=>deps.now?.()??new Date());
+       try{
+         if(r[0]==="community-mf-accept"){
+           const microfinanceId=String(body.microfinanceId??""),invitationId=String(r[1]??"");
+           if(!/^[0-9a-f-]{36}$/i.test(microfinanceId)||!/^[0-9a-f-]{36}$/i.test(invitationId))throw new Error("COMMUNITY_TONTINE_MF_SCOPE_REQUIRED");
+           const invitation=await provisioning.accept({organizationId:organizationId as any,microfinanceId:microfinanceId as any,invitationId:invitationId as any,actorId:auth.principal.userId as any,token:String(body.token??""),consentVersion:String(body.consentVersion??"")});
+           data={invitation};
+         }else{
+           const groupId=String(r[1]??""),microfinanceId=String(r[2]??"");
+           if(!/^[0-9a-f-]{36}$/i.test(groupId)||!/^[0-9a-f-]{36}$/i.test(microfinanceId))throw new Error("COMMUNITY_TONTINE_MF_SCOPE_REQUIRED");
+           const manager=await accessRepository.getActive(organizationId as any,groupId as any,microfinanceId as any,"branch_manager",auth.principal.userId as any);
+           if(!manager)throw new Error("COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED");
+           if(r[0]==="community-mf-invite"){
+             const actorId=String(body.actorId??""),role=String(body.role??""),expiresAt=String(body.expiresAt??"");
+             if(!/^[0-9a-f-]{36}$/i.test(actorId))throw new Error("COMMUNITY_TONTINE_MF_INVITED_ACTOR_INVALID");
+             const created=await provisioning.invite(manager,{organizationId:organizationId as any,tontineGroupId:groupId as any,microfinanceId:microfinanceId as any,invitedActorId:actorId as any,role:role as any,expiresAt},auth.principal.userId as any);
+             data={invitation:created.invitation,oneTimeToken:created.token,delivery:"caller_must_deliver_over_an_approved_secure_channel"};
+           }else if(r[0]==="community-mf-invitation"){
+             const invitationId=String(r[3]??"");
+             if(!/^[0-9a-f-]{36}$/i.test(invitationId))throw new Error("COMMUNITY_TONTINE_MF_INVITATION_ID_INVALID");
+             await provisioning.revoke(manager,{organizationId:organizationId as any,microfinanceId:microfinanceId as any,invitationId:invitationId as any},auth.principal.userId as any);
+             data={revoked:true,invitationId};
+           }else{
+             const accessId=String(r[3]??"");
+             if(!/^[0-9a-f-]{36}$/i.test(accessId))throw new Error("COMMUNITY_TONTINE_MF_ACCESS_ID_INVALID");
+             await provisioning.revokeAgentAccess(manager,{organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,accessId:accessId as any},auth.principal.userId as any);
+             data={revoked:true,accessId};
+           }
+         }
+       }finally{client.release?.();}
+     }else{
      if(method!=="GET")throw new Error("COMMUNITY_TONTINE_MF_METHOD_NOT_ALLOWED");
      const groupId=String(r[1]??"");
      const url=new URL("https://tpay.invalid"+rawUrl);
@@ -288,6 +339,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        await client.query("COMMIT");
      }catch(error){try{await client.query("ROLLBACK");}catch{};throw error;}
      finally{client.release?.();}
+     }
    } else if(r[0].startsWith("tontine-")){
      const client=await deps.syncClient();
      const now=(deps.now??(()=>new Date()))().toISOString();
