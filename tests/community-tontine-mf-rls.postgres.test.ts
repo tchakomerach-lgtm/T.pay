@@ -85,6 +85,9 @@ test("Community Tontine MF reconciliation RLS isolates partners under a non-owne
     );
 
     await owner.query(`SET LOCAL ROLE "${role}"`);
+    await owner.query("SELECT set_config('tpay.organization_id','',true)");
+    await owner.query("SELECT set_config('tpay.microfinance_id','',true)");
+    await owner.query("SELECT set_config('tpay.microfinance_actor_id','',true)");
     const visible = async () => {
       const result = await owner.query(
         "SELECT id::text FROM community_tontine_mf_reconciliation ORDER BY id"
