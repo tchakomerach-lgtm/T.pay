@@ -42,6 +42,13 @@ test("Community Tontine MF reconciliation RLS isolates partners under a non-owne
       "INSERT INTO tontine_groups(id,organization_id,name,country_code,currency,frequency,contribution_mode,minimum_amount_minor,cycle_number,governance,status,created_by,created_at) VALUES ($1,$2,'MF RLS','TG','XOF','weekly','fixed',1000,1,'member_vote','active',$3,now())",
       [group,org,actor]
     );
+    // Domain role must be accepted by the persisted database constraint.
+    await owner.query(
+      `INSERT INTO community_tontine_mf_access
+       (id,organization_id,tontine_group_id,microfinance_id,role,status,granted_by,actor_id,created_at)
+       VALUES ($1,$2,$3,$4,'settlement_supervisor','active',$5,$5,now())`,
+      [randomUUID(),org,group,partnerA,actor]
+    );
     await owner.query(
       `INSERT INTO community_tontine_mf_reconciliation
        (id,organization_id,tontine_group_id,microfinance_id,external_reference,expected_minor,observed_minor,currency,state,opened_at)
