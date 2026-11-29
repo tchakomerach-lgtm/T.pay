@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { UUID } from "../packages/domain/src/types.js";
 import { CloudflareR2PrivateObjectStorage } from "../packages/microfinance/src/cloudflare-r2-private-object-storage.js";
 
@@ -31,8 +31,11 @@ test("Cloudflare R2 uploads with SigV4, server-generated scoped keys and verifie
   const bytes=new TextEncoder().encode("%PDF-1.7 private evidence");
   const uploaded=await storage.upload({...scope,bytes,mediaType:"application/pdf"});
   assert.match(uploaded.privateObjectRef,/^r2:\/\/tpay-private-test\/community-tontine-mf\//);
-  assert.equal(uploaded.sha256,"");
-}).catch(()=>{});
+  assert.equal(uploaded.sha256,createHash("sha256").update(bytes).digest("hex"));
+  assert.equal(mock.calls.length,2);
+  assert.match(mock.calls[0]!.authorization??"",/^AWS4-HMAC-SHA256 /);
+  assert.equal(mock.calls[0]!.noneMatch,"*");
+});
 
 test("Cloudflare R2 rejects cross-partner references before contacting storage",async()=>{
   const mock=mockFetch();
