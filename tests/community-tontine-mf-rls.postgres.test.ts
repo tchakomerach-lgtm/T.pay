@@ -18,6 +18,7 @@ test("Community Tontine MF reconciliation RLS isolates partners under a non-owne
   const org = randomUUID(), group = randomUUID();
   const actor = randomUUID(), actorB = randomUUID(), partnerA = randomUUID(), partnerB = randomUUID();
   const rowA = randomUUID(), rowB = randomUUID();
+  const grantA = randomUUID(), grantA2 = randomUUID(), grantB = randomUUID();
   let roleCreated = false, transactionOpen = false;
 
   try {
@@ -30,7 +31,7 @@ test("Community Tontine MF reconciliation RLS isolates partners under a non-owne
     await owner.query(`CREATE ROLE "${role}" NOLOGIN NOSUPERUSER NOBYPASSRLS`);
     roleCreated = true;
     await owner.query(`GRANT USAGE ON SCHEMA public TO "${role}"`);
-    await owner.query(`GRANT SELECT ON community_tontine_mf_reconciliation TO "${role}"`);
+    await owner.query(`GRANT SELECT ON community_tontine_mf_reconciliation,community_tontine_mf_access TO "${role}"`);
 
     await owner.query("BEGIN");
     transactionOpen = true;
@@ -47,8 +48,9 @@ test("Community Tontine MF reconciliation RLS isolates partners under a non-owne
       `INSERT INTO community_tontine_mf_access
        (id,organization_id,tontine_group_id,microfinance_id,role,status,granted_by,actor_id,created_at)
        VALUES ($1,$2,$3,$4,'settlement_supervisor','active',$5,$5,now()),
-              ($6,$2,$3,$4,'settlement_supervisor','active',$7,$7,now())`,
-      [randomUUID(),org,group,partnerA,actor,randomUUID(),actorB]
+              ($6,$2,$3,$4,'settlement_supervisor','active',$7,$7,now()),
+              ($8,$2,$3,$9,'settlement_supervisor','active',$7,$7,now())`,
+      [grantA,org,group,partnerA,actor,grantA2,actorB,grantB,partnerB]
     );
     await owner.query(
       `INSERT INTO community_tontine_mf_reconciliation
@@ -65,17 +67,31 @@ test("Community Tontine MF reconciliation RLS isolates partners under a non-owne
       );
       return result.rows.map(row => row.id);
     };
-    assert.deepEqual(await visible(), [], "missing tenant and partner context must deny all rows");
+    const visibleAccess = async () => {
+      const result = await owner.query(
+        "SELECT id::text FROM community_tontine_mf_access ORDER BY id"
+      );
+      return result.rows.map(row => row.id);
+    };
+    assert.deepEqual(await visible(), [], "missing tenant and partner context must deny all reconciliation rows");
+    assert.deepEqual(await visibleAccess(), [], "missing tenant, partner and actor context must deny all access grants");
 
     await owner.query("SELECT set_config('tpay.organization_id',$1,true)",[org]);
     await owner.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerA]);
+    await owner.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[actor]);
     assert.deepEqual(await visible(),[rowA],"partner A must see only its own reconciliation rows");
+    assert.deepEqual(await visibleAccess(),[grantA],"actor A must see only its own partner A access grant");
+
+    await owner.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[actorB]);
+    assert.deepEqual(await visibleAccess(),[grantA2],"actor B must see only its own partner A access grant");
 
     await owner.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerB]);
     assert.deepEqual(await visible(),[rowB],"partner B must see only its own reconciliation rows");
+    assert.deepEqual(await visibleAccess(),[grantB],"partner B actor must see only its own grant");
 
     await owner.query("SELECT set_config('tpay.organization_id',$1,true)",[randomUUID()]);
     assert.deepEqual(await visible(),[],"a different organization must see no partner reconciliation rows");
+    assert.deepEqual(await visibleAccess(),[],"a different organization must see no partner access grants");
 
     await owner.query("ROLLBACK");
     transactionOpen = false;
