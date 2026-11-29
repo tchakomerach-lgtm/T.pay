@@ -65,6 +65,9 @@ test("Community Tontine MF partner reads stay scoped and access revocation seria
     readerTx = false;
     await reader.query("BEGIN");
     readerTx = true;
+    await reader.query("SELECT set_config('tpay.organization_id',$1,true)",[org]);
+    await reader.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerA]);
+    await reader.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[actorA]);
 
     // A live read holds FOR SHARE on the actor-bound grant. Revocation must wait.
     await reader.query(
@@ -73,6 +76,9 @@ test("Community Tontine MF partner reads stay scoped and access revocation seria
     );
     await revoker.query("BEGIN");
     revokerTx = true;
+    await revoker.query("SELECT set_config('tpay.organization_id',$1,true)",[org]);
+    await revoker.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerA]);
+    await revoker.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[actorA]);
     await revoker.query("SET LOCAL lock_timeout = '150ms'");
     let lockError: unknown;
     try {
@@ -89,6 +95,11 @@ test("Community Tontine MF partner reads stay scoped and access revocation seria
     readerTx = false;
     await revoker.query("ROLLBACK");
     revokerTx = false;
+    await revoker.query("BEGIN");
+    revokerTx = true;
+    await revoker.query("SELECT set_config('tpay.organization_id',$1,true)",[org]);
+    await revoker.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerA]);
+    await revoker.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[actorA]);
     await revoker.query(
       "UPDATE community_tontine_mf_access SET status='revoked',access_version=access_version+1,last_modified_at=now() WHERE id=$1",
       [grantA]
@@ -98,6 +109,8 @@ test("Community Tontine MF partner reads stay scoped and access revocation seria
       [org, group, partnerA, actorA]
     );
     assert.equal(active.rowCount, 0);
+    await revoker.query("COMMIT");
+    revokerTx = false;
 
     await reader.query("BEGIN");
     readerTx = true;
