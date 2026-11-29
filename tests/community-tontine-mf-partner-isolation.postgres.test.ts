@@ -114,8 +114,15 @@ test("Community Tontine MF partner reads stay scoped and access revocation seria
 
     await reader.query("BEGIN");
     readerTx = true;
-    await reader.query("DELETE FROM community_tontine_mf_reconciliation WHERE organization_id=$1 AND tontine_group_id=$2", [org,group]);
-    await reader.query("DELETE FROM community_tontine_mf_access WHERE organization_id=$1 AND tontine_group_id=$2", [org,group]);
+    await reader.query("SELECT set_config('tpay.organization_id',$1,true)",[org]);
+    await reader.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerA]);
+    await reader.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[actorA]);
+    await reader.query("DELETE FROM community_tontine_mf_reconciliation WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3", [org,group,partnerA]);
+    await reader.query("DELETE FROM community_tontine_mf_access WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3 AND actor_id=$4", [org,group,partnerA,actorA]);
+    await reader.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerB]);
+    await reader.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[actorB]);
+    await reader.query("DELETE FROM community_tontine_mf_reconciliation WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3", [org,group,partnerB]);
+    await reader.query("DELETE FROM community_tontine_mf_access WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3 AND actor_id=$4", [org,group,partnerB,actorB]);
     await reader.query("DELETE FROM tontine_groups WHERE organization_id=$1 AND id=$2", [org,group]);
     await reader.query("DELETE FROM organizations WHERE id=$1", [org]);
     await reader.query("COMMIT");
