@@ -44,20 +44,42 @@ test("Community Tontine MF reconciliation RLS isolates partners under a non-owne
       [group,org,actor]
     );
     // Domain role must be accepted by the persisted database constraint.
+    await owner.query("SELECT set_config('tpay.organization_id',$1,true)",[org]);
+    await owner.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerA]);
+    await owner.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[actor]);
     await owner.query(
       `INSERT INTO community_tontine_mf_access
        (id,organization_id,tontine_group_id,microfinance_id,role,status,granted_by,actor_id,created_at)
-       VALUES ($1,$2,$3,$4,'settlement_supervisor','active',$5,$5,now()),
-              ($6,$2,$3,$4,'settlement_supervisor','active',$7,$7,now()),
-              ($8,$2,$3,$9,'settlement_supervisor','active',$7,$7,now())`,
-      [grantA,org,group,partnerA,actor,grantA2,actorB,grantB,partnerB]
+       VALUES ($1,$2,$3,$4,'settlement_supervisor','active',$5,$5,now())`,
+      [grantA,org,group,partnerA,actor]
     );
     await owner.query(
       `INSERT INTO community_tontine_mf_reconciliation
        (id,organization_id,tontine_group_id,microfinance_id,external_reference,expected_minor,observed_minor,currency,state,opened_at)
-       VALUES ($1,$2,$3,$4,'PARTNER-A',100,90,'XOF','open',now()),
-              ($5,$2,$3,$6,'PARTNER-B',200,180,'XOF','open',now())`,
-      [rowA,org,group,partnerA,rowB,partnerB]
+       VALUES ($1,$2,$3,$4,'PARTNER-A',100,90,'XOF','open',now())`,
+      [rowA,org,group,partnerA]
+    );
+
+    await owner.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[actorB]);
+    await owner.query(
+      `INSERT INTO community_tontine_mf_access
+       (id,organization_id,tontine_group_id,microfinance_id,role,status,granted_by,actor_id,created_at)
+       VALUES ($1,$2,$3,$4,'settlement_supervisor','active',$5,$5,now())`,
+      [grantA2,org,group,partnerA,actorB]
+    );
+
+    await owner.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerB]);
+    await owner.query(
+      `INSERT INTO community_tontine_mf_access
+       (id,organization_id,tontine_group_id,microfinance_id,role,status,granted_by,actor_id,created_at)
+       VALUES ($1,$2,$3,$4,'settlement_supervisor','active',$5,$5,now())`,
+      [grantB,org,group,partnerB,actorB]
+    );
+    await owner.query(
+      `INSERT INTO community_tontine_mf_reconciliation
+       (id,organization_id,tontine_group_id,microfinance_id,external_reference,expected_minor,observed_minor,currency,state,opened_at)
+       VALUES ($1,$2,$3,$4,'PARTNER-B',200,180,'XOF','open',now())`,
+      [rowB,org,group,partnerB]
     );
 
     await owner.query(`SET LOCAL ROLE "${role}"`);
