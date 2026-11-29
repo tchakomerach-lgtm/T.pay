@@ -27,6 +27,7 @@ export interface PartnerOnboardingDocument {
   id: UUID;
   organizationId: UUID;
   groupId: UUID;
+  microfinanceId: UUID;
   onboardingId: UUID;
   documentType: PartnerDocumentType;
   privateObjectRef: string;
@@ -55,7 +56,7 @@ export interface PartnerOnboardingRepository {
   createDraft(input: PartnerOnboardingDraft, actorId: UUID): Promise<PartnerOnboardingRecord>;
   addDocument(input: PartnerOnboardingDocument, actorId: UUID): Promise<void>;
   reviewDocument(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; documentId: UUID; decision: "VERIFIED" | "REJECTED"; reason: string }, actorId: UUID): Promise<void>;
-  transition(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; to: PartnerOnboardingStatus; reason?: string }, actorId: UUID): Promise<PartnerOnboardingRecord>;
+  transition(input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID; to: PartnerOnboardingStatus; reason?: string }, actorId: UUID): Promise<PartnerOnboardingRecord>;
 }
 
 const HEX_SHA256 = /^[a-f0-9]{64}$/i;
@@ -122,22 +123,22 @@ export class CommunityTontineMfPartnerOnboardingService {
     await this.repository.reviewDocument({ ...input, reason }, actorId);
   }
 
-  async submit(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID }, actorId: UUID): Promise<PartnerOnboardingRecord> {
+  async submit(input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID }, actorId: UUID): Promise<PartnerOnboardingRecord> {
     return this.repository.transition({ ...input, to: "SUBMITTED" }, actorId);
   }
-  async startReview(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID }, actorId: UUID): Promise<PartnerOnboardingRecord> {
+  async startReview(input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID }, actorId: UUID): Promise<PartnerOnboardingRecord> {
     return this.repository.transition({ ...input, to: "UNDER_REVIEW" }, actorId);
   }
-  async approve(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; reason: string }, actorId: UUID): Promise<PartnerOnboardingRecord> {
+  async approve(input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID; reason: string }, actorId: UUID): Promise<PartnerOnboardingRecord> {
     return this.repository.transition({ ...input, to: "APPROVED", reason: required(input.reason, "COMMUNITY_TONTINE_MF_APPROVAL_REASON_REQUIRED", 1000) }, actorId);
   }
-  async reject(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; reason: string }, actorId: UUID): Promise<PartnerOnboardingRecord> {
+  async reject(input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID; reason: string }, actorId: UUID): Promise<PartnerOnboardingRecord> {
     return this.repository.transition({ ...input, to: "REJECTED", reason: required(input.reason, "COMMUNITY_TONTINE_MF_REJECTION_REASON_REQUIRED", 1000) }, actorId);
   }
-  async suspend(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; reason: string }, actorId: UUID): Promise<PartnerOnboardingRecord> {
+  async suspend(input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID; reason: string }, actorId: UUID): Promise<PartnerOnboardingRecord> {
     return this.repository.transition({ ...input, to: "SUSPENDED", reason: required(input.reason, "COMMUNITY_TONTINE_MF_SUSPENSION_REASON_REQUIRED", 1000) }, actorId);
   }
-  async revoke(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; reason: string }, actorId: UUID): Promise<PartnerOnboardingRecord> {
+  async revoke(input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID; reason: string }, actorId: UUID): Promise<PartnerOnboardingRecord> {
     return this.repository.transition({ ...input, to: "REVOKED", reason: required(input.reason, "COMMUNITY_TONTINE_MF_REVOCATION_REASON_REQUIRED", 1000) }, actorId);
   }
 }
@@ -196,12 +197,15 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
   async addDocument(input: PartnerOnboardingDocument, actorId: UUID): Promise<void> {
     await this.db.transaction(async tx => {
       await this.scope(tx, input.organizationId);
+      await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)", [input.microfinanceId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)", [actorId]);
       const parent = await tx.query(
         "SELECT microfinance_id,status FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3 FOR UPDATE",
         [input.organizationId,input.groupId,input.onboardingId]
       );
       if (!parent.rows[0] || parent.rows[0].status !== "DRAFT") throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_EDITABLE");
-      await this.assertPartnerManager(tx,{organizationId:input.organizationId,groupId:input.groupId,microfinanceId:parent.rows[0].microfinance_id as UUID},actorId);
+      if (parent.rows[0].microfinance_id !== input.microfinanceId) throw new Error("COMMUNITY_TONTINE_MF_SCOPE_DENIED");
+      await this.assertPartnerManager(tx,{organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId},actorId);
       await tx.query(
         `INSERT INTO community_tontine_mf_partner_documents
          (id,organization_id,tontine_group_id,onboarding_id,document_type,private_object_ref,sha256,media_type,uploaded_by)
@@ -232,9 +236,11 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
     });
   }
 
-  async transition(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; to: PartnerOnboardingStatus; reason?: string }, actorId: UUID): Promise<PartnerOnboardingRecord> {
+  async transition(input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID; to: PartnerOnboardingStatus; reason?: string }, actorId: UUID): Promise<PartnerOnboardingRecord> {
     return this.db.transaction(async tx => {
       await this.scope(tx,input.organizationId);
+      await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)", [input.microfinanceId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)", [actorId]);
       const current = await tx.query(
         "SELECT * FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3 FOR UPDATE",
         [input.organizationId,input.groupId,input.onboardingId]
@@ -243,6 +249,7 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
       if (!row) throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_FOUND");
       const status = String(row.status) as PartnerOnboardingStatus;
       const microfinanceId = row.microfinance_id as UUID;
+      if (microfinanceId !== input.microfinanceId) throw new Error("COMMUNITY_TONTINE_MF_SCOPE_DENIED");
       if (input.to === "SUBMITTED") {
         await this.assertPartnerManager(tx,{organizationId:input.organizationId,groupId:input.groupId,microfinanceId},actorId);
         if (row.submitted_by !== actorId) throw new Error("COMMUNITY_TONTINE_MF_SUBMITTER_MISMATCH");
