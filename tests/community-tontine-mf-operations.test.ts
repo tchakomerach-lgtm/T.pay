@@ -53,11 +53,17 @@ test("reconciliation persistence query is scoped to organization, group, and par
 
 test("partner access lookup is bound to the authenticated staff actor", async () => {
   const calls: Array<{sql:string; values:unknown[]}> = [];
-  const db = { query: async (sql:string, values:unknown[]) => { calls.push({sql,values}); return {rows:[]}; } } as any;
+  const db:any = {
+    query: async (sql:string, values:unknown[] = []) => { calls.push({sql,values}); return {rows:[]}; },
+    transaction: async (work:(tx:any)=>Promise<unknown>) => work(db)
+  };
   const repository = new PostgresCommunityTontineMfAccessRepository(db);
   await repository.getActive(id,id,id,"settlement_officer",other);
-  assert.match(calls[0]!.sql,/actor_id=\$5/);
-  assert.deepEqual(calls[0]!.values,[id,id,id,"settlement_officer",other]);
+  assert.match(calls[0]!.sql,/set_config\('tpay.organization_id'/);
+  assert.match(calls[1]!.sql,/set_config\('tpay.microfinance_id'/);
+  assert.match(calls[2]!.sql,/set_config\('tpay.microfinance_actor_id'/);
+  assert.match(calls[3]!.sql,/actor_id=\$5/);
+  assert.deepEqual(calls[3]!.values,[id,id,id,"settlement_officer",other]);
 });
 
 test("settlement preparation rejects a grant belonging to another staff actor", async () => {
