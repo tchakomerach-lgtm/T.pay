@@ -343,7 +343,7 @@ export class PostgresTontineBeneficiarySlotRepository implements TontineBenefici
     }
     const result = await this.db.query(
       `UPDATE tontine_beneficiary_slots
-       SET status='paid', paid_at=$3, ledger_transaction_id=$4,
+       SET status='paid', paid_at=CASE WHEN status='eligible' THEN $3 ELSE paid_at END, ledger_transaction_id=$4,
            settlement_reference=$5, payout_idempotency_key=$6
        WHERE organization_id=$1 AND id=$2
          AND (status='eligible' OR (status='paid' AND ledger_transaction_id=$4
