@@ -162,7 +162,7 @@ export class CloudflareR2PrivateObjectStorage implements PrivateObjectVerifier {
     const privateObjectRef = this.reference(key);
     const verified = await this.verify({
       organizationId: input.organizationId, groupId: input.groupId, microfinanceId: input.microfinanceId,
-      privateObjectRef, expectedSha256: digest, expectedMediaType: mediaType
+      onboardingId: input.onboardingId, privateObjectRef, expectedSha256: digest, expectedMediaType: mediaType
     });
     return verified;
   }
