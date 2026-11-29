@@ -13,7 +13,7 @@ import type { TontineSqlExecutor } from "../packages/microfinance/src/tontine-re
 
 const databaseUrl=process.env.TPAY_DATABASE_URL;
 
-test("Community Tontine MF partner onboarding enforces contract evidence, actor separation, lifecycle and append-only audit in PostgreSQL",{
+test("Community Tontine MF partner onboarding enforces database authorization, evidence lifecycle and immutable audit",{
   skip:!databaseUrl && "TPAY_DATABASE_URL is not configured"
 },async()=>{
   if(!databaseUrl)return;
@@ -33,6 +33,14 @@ test("Community Tontine MF partner onboarding enforces contract evidence, actor 
       try{const result=await work(executor);await db.query("RELEASE SAVEPOINT "+savepoint);return result;}
       catch(error){await db.query("ROLLBACK TO SAVEPOINT "+savepoint);await db.query("RELEASE SAVEPOINT "+savepoint);throw error;}
     }
+  };
+  const captureSqlError=async(savepoint:string,work:()=>Promise<unknown>)=>{
+    await db.query("SAVEPOINT "+savepoint);
+    let captured:unknown;
+    try{await work();}catch(error){captured=error;}
+    await db.query("ROLLBACK TO SAVEPOINT "+savepoint);
+    await db.query("RELEASE SAVEPOINT "+savepoint);
+    return captured;
   };
   try{
     await db.connect();connected=true;
@@ -58,43 +66,61 @@ test("Community Tontine MF partner onboarding enforces contract evidence, actor 
     const service=new CommunityTontineMfPartnerOnboardingService(
       new PostgresCommunityTontineMfPartnerOnboardingRepository(executor)
     );
-    const contractRef="tpay-private://integration/"+suffix+"/signed-contract";
-    const contractHash="a".repeat(64);
-    const draft=await service.createDraft({
+    const makeDraft=()=>service.createDraft({
       organizationId,groupId,microfinanceId:partnerId,legalName:"Institution financière de test",
       registrationNumber:"TG-MF-"+suffix.slice(0,12),countryCode:"TG",
-      contractVersion:"contract-v1",contractSha256:contractHash,contractDocumentRef:contractRef,
+      contractVersion:"contract-v1",contractSha256:"a".repeat(64),
+      contractDocumentRef:"tpay-private://integration/"+suffix+"/signed-contract",
       partnerSignatoryActorId:signatoryId,partnerSignedAt:new Date(Date.now()-60_000).toISOString()
     },managerId);
-    assert.equal(draft.status,"DRAFT");
 
-    await service.submit({organizationId,groupId,onboardingId:draft.id},managerId);
-    await service.startReview({organizationId,groupId,onboardingId:draft.id},communityAdminId);
-
+    // A first application without evidence must never be approved.
+    const incomplete=await makeDraft();
+    await service.submit({organizationId,groupId,onboardingId:incomplete.id},managerId);
+    await service.startReview({organizationId,groupId,onboardingId:incomplete.id},communityAdminId);
     await assert.rejects(
-      ()=>service.approve({organizationId,groupId,onboardingId:draft.id,reason:"Approve test"},communityAdminId),
+      ()=>service.approve({organizationId,groupId,onboardingId:incomplete.id,reason:"Missing mandatory evidence"},communityAdminId),
       /COMMUNITY_TONTINE_MF_REQUIRED_EVIDENCE_NOT_VERIFIED/
     );
+    await service.reject({organizationId,groupId,onboardingId:incomplete.id,reason:"Mandatory evidence missing"},communityAdminId);
 
+    // A fresh application can be submitted after rejection. Evidence must be uploaded while DRAFT.
+    const draft=await makeDraft();
+    const contractRef="tpay-private://integration/"+suffix+"/signed-contract";
     const evidence=[
       {type:"LICENSE" as const,ref:"tpay-private://integration/"+suffix+"/license",hash:"b".repeat(64)},
       {type:"REGISTRATION_CERTIFICATE" as const,ref:"tpay-private://integration/"+suffix+"/registration",hash:"c".repeat(64)},
       {type:"SIGNATORY_MANDATE" as const,ref:"tpay-private://integration/"+suffix+"/mandate",hash:"d".repeat(64)},
-      {type:"CONTRACT_SIGNED" as const,ref:contractRef,hash:contractHash}
+      {type:"CONTRACT_SIGNED" as const,ref:contractRef,hash:"a".repeat(64)}
     ];
-    const documentIds:string[]=[];
     for(const item of evidence){
-      const documentId=randomUUID();
-      documentIds.push(documentId);
-      await db.query(
-        "INSERT INTO community_tontine_mf_partner_documents(id,organization_id,tontine_group_id,onboarding_id,document_type,private_object_ref,sha256,media_type,uploaded_by) VALUES($1,$2,$3,$4,$5,$6,$7,'application/pdf',$8)",
-        [documentId,organizationId,groupId,draft.id,item.type,item.ref,item.hash,managerId]
-      );
-      await service.reviewDocument({organizationId,groupId,onboardingId:draft.id,documentId,decision:"VERIFIED",reason:"Evidence checked in PostgreSQL integration test"},communityAdminId);
+      await service.addDocument({
+        organizationId,groupId,onboardingId:draft.id,documentType:item.type,
+        privateObjectRef:item.ref,sha256:item.hash,mediaType:"application/pdf"
+      },managerId);
+    }
+    await service.submit({organizationId,groupId,onboardingId:draft.id},managerId);
+    await service.startReview({organizationId,groupId,onboardingId:draft.id},communityAdminId);
+
+    const lateUploadError=await captureSqlError("late_document",()=>db.query(
+      "INSERT INTO community_tontine_mf_partner_documents(id,organization_id,tontine_group_id,onboarding_id,document_type,private_object_ref,sha256,media_type,uploaded_by) VALUES($1,$2,$3,$4,'OTHER',$5,$6,'application/pdf',$7)",
+      [randomUUID(),organizationId,groupId,draft.id,"tpay-private://integration/"+suffix+"/late","e".repeat(64),managerId]
+    ));
+    assert.match(String(lateUploadError),/COMMUNITY_TONTINE_MF_DOCUMENT_UPLOAD_DRAFT_ONLY/);
+
+    const listed=await db.query(
+      "SELECT id FROM community_tontine_mf_partner_documents WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3 ORDER BY id",
+      [organizationId,groupId,draft.id]
+    );
+    for(const row of listed.rows){
+      await service.reviewDocument({
+        organizationId,groupId,onboardingId:draft.id,documentId:String(row.id),
+        decision:"VERIFIED",reason:"Evidence checked in PostgreSQL integration test"
+      },communityAdminId);
     }
 
     await assert.rejects(
-      ()=>service.approve({organizationId,groupId,onboardingId:draft.id,reason:"Invalid self-approval"},managerId),
+      ()=>service.approve({organizationId,groupId,onboardingId:draft.id,reason:"Invalid approval actor"},managerId),
       /COMMUNITY_TONTINE_MF_COMMUNITY_ADMIN_REQUIRED/
     );
     const approved=await service.approve({organizationId,groupId,onboardingId:draft.id,reason:"All mandatory documents verified"},communityAdminId);
@@ -113,14 +139,17 @@ test("Community Tontine MF partner onboarding enforces contract evidence, actor 
     assert.equal(actions.filter(action=>action==="DOCUMENT_REVIEWED").length,4);
     assert.ok(actions.includes("APPROVED"));
 
-    await db.query("SAVEPOINT audit_tamper");
-    let immutableError:unknown;
-    try{
-      await db.query("UPDATE community_tontine_mf_partner_onboarding_audit SET reason='tampered' WHERE organization_id=$1 AND onboarding_id=$2",[organizationId,draft.id]);
-    }catch(error){immutableError=error;}
-    await db.query("ROLLBACK TO SAVEPOINT audit_tamper");
-    await db.query("RELEASE SAVEPOINT audit_tamper");
-    assert.match(String(immutableError),/COMMUNITY_TONTINE_MF_ONBOARDING_AUDIT_IMMUTABLE/);
+    const contractTamperError=await captureSqlError("contract_tamper",()=>db.query(
+      "UPDATE community_tontine_mf_partner_onboarding SET contract_sha256=$4,last_actor_id=$5 WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3",
+      [organizationId,groupId,draft.id,"f".repeat(64),communityAdminId]
+    ));
+    assert.match(String(contractTamperError),/COMMUNITY_TONTINE_MF_CONTRACT_IMMUTABLE_AFTER_SUBMISSION/);
+
+    const auditTamperError=await captureSqlError("audit_tamper",()=>db.query(
+      "UPDATE community_tontine_mf_partner_onboarding_audit SET reason='tampered' WHERE organization_id=$1 AND onboarding_id=$2",
+      [organizationId,draft.id]
+    ));
+    assert.match(String(auditTamperError),/COMMUNITY_TONTINE_MF_ONBOARDING_AUDIT_IMMUTABLE/);
   }finally{
     if(connected){
       if(outerTransaction)await db.query("ROLLBACK").catch(()=>undefined);
