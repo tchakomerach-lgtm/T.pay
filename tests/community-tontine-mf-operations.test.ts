@@ -1,11 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { CommunityTontineMfOperationsService } from "../packages/microfinance/src/community-tontine-mf-operations.js";
-import { PostgresCommunityTontineMfReconciliationRepository } from "../packages/microfinance/src/community-tontine-mf-repositories.js";
+import { PostgresCommunityTontineMfAccessRepository, PostgresCommunityTontineMfReconciliationRepository } from "../packages/microfinance/src/community-tontine-mf-repositories.js";
 
 const id = "11111111-1111-4111-8111-111111111111" as any;
 const other = "22222222-2222-4222-8222-222222222222" as any;
-const access = { id, organizationId:id, tontineGroupId:id, microfinanceId:id, role:"settlement_officer" as const, status:"active" as const, grantedBy:other, createdAt:"2026-10-05T00:00:00Z" };
+const access = { id, organizationId:id, tontineGroupId:id, microfinanceId:id, actorId:other, role:"settlement_officer" as const, status:"active" as const, grantedBy:other, createdAt:"2026-10-05T00:00:00Z" };
 const accessRepository = {
   getActive: async (org:string, group:string, mf:string, role:string) =>
     org === id && group === id && mf === id && role === "settlement_officer" ? access : null
@@ -44,4 +44,20 @@ test("reconciliation persistence query is scoped to organization, group, and par
   await repository.listOpen(id, other, id);
   assert.match(calls[0]!.sql,/organization_id=\$1 AND tontine_group_id=\$2 AND microfinance_id=\$3/);
   assert.deepEqual(calls[0]!.values,[id,other,id]);
+});
+
+test("partner access lookup is bound to the authenticated staff actor", async () => {
+  const calls: Array<{sql:string; values:unknown[]}> = [];
+  const db = { query: async (sql:string, values:unknown[]) => { calls.push({sql,values}); return {rows:[]}; } } as any;
+  const repository = new PostgresCommunityTontineMfAccessRepository(db);
+  await repository.getActive(id,id,id,"settlement_officer",other);
+  assert.match(calls[0]!.sql,/actor_id=\$5/);
+  assert.deepEqual(calls[0]!.values,[id,id,id,"settlement_officer",other]);
+});
+
+test("settlement preparation rejects a grant belonging to another staff actor", async () => {
+  const service = new CommunityTontineMfOperationsService(accessRepository as any, reconciliationRepository as any, settlementRepository as any);
+  const instruction = { id,tontineGroupId:id,microfinanceId:id,payoutId:id,beneficiaryClientId:id,
+    amountMinor:1000n,currency:"XOF",destinationRef:"mf:c1",requiresHumanApproval:true,state:"prepared" as const,createdAt:"2026-10-05T12:00:00Z" };
+  await assert.rejects(() => service.prepareSettlement(access,id,instruction,id), /ACCESS_NOT_ACTIVE/);
 });
