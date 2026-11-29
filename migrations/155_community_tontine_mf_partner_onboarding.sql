@@ -132,6 +132,12 @@ BEGIN
       OR NEW.community_approved_by=NEW.partner_signatory_actor_id THEN
       RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_COMMUNITY_APPROVER_INDEPENDENT_REQUIRED';
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM community_tontine_role_grants g
+      WHERE g.organization_id=NEW.organization_id AND g.group_id=NEW.tontine_group_id
+        AND g.actor_id=NEW.community_approved_by AND g.role IN ('FOUNDER','COMMUNITY_ADMIN')
+        AND g.revoked_at IS NULL AND g.valid_from<=now() AND g.expires_at>now()) THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_COMMUNITY_ADMIN_REQUIRED';
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM community_tontine_mf_partner_documents d
       WHERE d.organization_id=NEW.organization_id AND d.tontine_group_id=NEW.tontine_group_id
         AND d.onboarding_id=NEW.id AND d.document_type='LICENSE' AND d.review_status='VERIFIED')
