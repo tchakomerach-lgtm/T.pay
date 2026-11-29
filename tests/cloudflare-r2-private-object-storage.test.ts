@@ -20,7 +20,7 @@ function mockFetch(){
     }
     const object=objects.get(key);
     if(!object)return new Response(null,{status:404});
-    return new Response(object.bytes,{status:200,headers:{"content-type":object.mediaType}});
+    return new Response(object.bytes.slice().buffer as ArrayBuffer,{status:200,headers:{"content-type":object.mediaType}});
   }) as typeof fetch;
   return {fetchImpl,objects,calls};
 }
