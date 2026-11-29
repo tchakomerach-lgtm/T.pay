@@ -42,8 +42,8 @@ export class CommunityTontineMfOperationsService implements CommunityTontineMfOp
     return persisted;
   }
 
-  async listReconciliation(access: CommunityTontineMfAccess, organizationId: UUID, microfinanceId: UUID): Promise<CommunityTontineMfReconciliationItem[]> {
-    const persisted = await this.resolveAccess(access, organizationId, access.tontineGroupId, microfinanceId, access.actorId ?? "");
+  async listReconciliation(access: CommunityTontineMfAccess, organizationId: UUID, microfinanceId: UUID, actorId: UUID): Promise<CommunityTontineMfReconciliationItem[]> {
+    const persisted = await this.resolveAccess(access, organizationId, access.tontineGroupId, microfinanceId, actorId);
     authorize(persisted, "reconciliation.manage", organizationId, persisted.tontineGroupId, microfinanceId);
     return this.reconciliationRepository.listOpen(organizationId, persisted.tontineGroupId, microfinanceId);
   }
