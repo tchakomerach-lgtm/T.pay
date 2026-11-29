@@ -49,7 +49,6 @@ export class PostgresCommunityTontineMfAccessRepository implements CommunityTont
   }
   async save(access: CommunityTontineMfAccess): Promise<void> {
     if (!access.actorId) throw new Error("COMMUNITY_TONTINE_MF_ACTOR_BINDING_REQUIRED");
-    if (!access.actorId) throw new Error("COMMUNITY_TONTINE_MF_ACTOR_BINDING_REQUIRED");
     await this.db.transaction(async tx => {
       await tx.query("SELECT set_config('tpay.organization_id',$1,true)", [access.organizationId]);
       await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)", [access.microfinanceId]);
@@ -71,7 +70,7 @@ export class PostgresCommunityTontineMfAccessRepository implements CommunityTont
       if ((result.rowCount ?? 0) !== 1 && !result.rows?.length) throw new Error("COMMUNITY_TONTINE_MF_ACCESS_SCOPE_CONFLICT");
     });
   }
-  async revoke(organizationId: UUID, accessId: UUID): Promise<void> {
+  async revoke(organizationId: UUID, accessId: UUID, microfinanceId: UUID, actorId: UUID): Promise<void> {
     await this.db.transaction(async tx => {
       await tx.query("SELECT set_config('tpay.organization_id',$1,true)", [organizationId]);
       await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)", [microfinanceId]);
