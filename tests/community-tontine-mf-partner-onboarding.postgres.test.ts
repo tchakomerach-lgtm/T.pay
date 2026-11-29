@@ -25,7 +25,7 @@ test("Community Tontine MF partner onboarding enforces contract evidence, actor 
   const executor:TontineSqlExecutor={
     query:async<Row=Record<string,unknown>>(sql:string,values?:readonly unknown[])=>{
       const result=await db.query(sql,values?[...values]:undefined);
-      return {rows:result.rows as Row[],rowCount:result.rowCount??undefined};
+      return {rows:result.rows as Row[],...(result.rowCount==null?{}:{rowCount:result.rowCount})};
     },
     transaction:async<T>(work:(tx:TontineSqlExecutor)=>Promise<T>)=>{
       const savepoint="partner_onboarding_sp_"+(++savepointCounter);
