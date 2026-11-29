@@ -92,10 +92,10 @@ export class CloudflareR2PrivateObjectStorage implements PrivateObjectVerifier {
   }
 
   private parseReference(reference: string, scope: {
-    organizationId: UUID; groupId: UUID; microfinanceId: UUID;
+    organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID;
   }): { key: string } {
     const prefix = "r2://" + this.config.bucket + "/community-tontine-mf/" +
-      scope.organizationId + "/" + scope.groupId + "/" + scope.microfinanceId + "/";
+      scope.organizationId + "/" + scope.groupId + "/" + scope.microfinanceId + "/" + scope.onboardingId + "/";
     if (!reference.startsWith(prefix) || reference.length > 1024 || /[?#\s]/.test(reference)) {
       throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_SCOPE_MISMATCH");
     }
@@ -138,7 +138,8 @@ export class CloudflareR2PrivateObjectStorage implements PrivateObjectVerifier {
     const signature = createHmac("sha256", signingKey).update(stringToSign, "utf8").digest("hex");
     const authorization = "AWS4-HMAC-SHA256 Credential=" + this.config.accessKeyId + "/" + scope +
       ", SignedHeaders=" + signedHeaders + ", Signature=" + signature;
-    const requestHeaders = new Headers(headers);
+    const requestHeaders = new Headers();
+    for (const [name, value] of Object.entries(headers)) if (name !== "host") requestHeaders.set(name, value);
     requestHeaders.set("authorization", authorization);
     return this.fetchImpl(url, {
       method,
@@ -167,7 +168,7 @@ export class CloudflareR2PrivateObjectStorage implements PrivateObjectVerifier {
   }
 
   async verify(input: {
-    organizationId: UUID; groupId: UUID; microfinanceId: UUID;
+    organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID;
     privateObjectRef: string; expectedSha256: string; expectedMediaType: string;
   }): Promise<VerifiedPrivateObject> {
     if (!SHA256_RE.test(input.expectedSha256)) throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_DIGEST_INVALID");
