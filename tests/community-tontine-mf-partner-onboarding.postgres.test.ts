@@ -5,6 +5,7 @@ import pg from "pg";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { applyMigrations } from "../packages/finance/src/postgres-migrations.js";
+import type { UUID } from "../packages/domain/src/types.js";
 import {
   CommunityTontineMfPartnerOnboardingService,
   PostgresCommunityTontineMfPartnerOnboardingRepository
@@ -18,8 +19,8 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
 },async()=>{
   if(!databaseUrl)return;
   const db=new pg.Client({connectionString:databaseUrl});
-  const organizationId=randomUUID(),groupId=randomUUID(),partnerId=randomUUID();
-  const managerId=randomUUID(),signatoryId=randomUUID(),communityAdminId=randomUUID(),grantorId=randomUUID();
+  const organizationId=randomUUID() as UUID,groupId=randomUUID() as UUID,partnerId=randomUUID() as UUID;
+  const managerId=randomUUID() as UUID,signatoryId=randomUUID() as UUID,communityAdminId=randomUUID() as UUID,grantorId=randomUUID() as UUID;
   const suffix=randomUUID().replace(/-/g,"");
   let connected=false,outerTransaction=false,savepointCounter=0,roleCreated=false;
   const rlsRole="tpay_mf_onb_"+suffix.slice(0,24);
@@ -126,7 +127,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
 
     for(const row of listed.rows){
       await service.reviewDocument({
-        organizationId,groupId,onboardingId:draft.id,documentId:String(row.id),
+        organizationId,groupId,onboardingId:draft.id,documentId:String(row.id) as UUID,
         decision:"VERIFIED",reason:"Evidence checked in PostgreSQL integration test"
       },communityAdminId);
     }
