@@ -109,7 +109,7 @@ test("Community MF portfolio API binds the authenticated actor and tenant scope"
   assert.deepEqual(calls[1].values,["org-1"]);
   assert.deepEqual(calls[2].values,["22222222-2222-4222-8222-222222222222"]);
   assert.deepEqual(calls[3].values,["teacher-1"]);
-  assert.deepEqual(calls[4].values,["org-1","11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222","teacher-1",false]);
+  assert.deepEqual(calls[4].values,["org-1","11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222","teacher-1",false,false]);
   assert.match(calls[4].sql,/actor_id=\$4/);
   assert.match(calls[4].sql,/reconciliation_officer/);
   assert.match(calls[5].sql,/selected_microfinance_id=\$3/);
@@ -129,9 +129,9 @@ test("Community MF reconciliation endpoint denies portfolio-only roles",async()=
  await new Promise<void>(resolve=>server.listen(0,resolve)); const port=(server.address() as any).port;
  try{
   const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/11111111-1111-4111-8111-111111111111/reconciliation?microfinanceId=22222222-2222-4222-8222-222222222222`);
-  assert.equal(response.status,400);
+  assert.equal(response.status,403);
   const body=await response.json() as any;
-  assert.equal(body.code,"COMMUNITY_TONTINE_MF_CAPABILITY_DENIED");
+  assert.equal(body.code,"API_AUTH_INSUFFICIENT");
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
 
