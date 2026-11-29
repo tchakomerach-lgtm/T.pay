@@ -134,3 +134,55 @@ test("Community MF reconciliation endpoint denies portfolio-only roles",async()=
   assert.equal(body.code,"COMMUNITY_TONTINE_MF_CAPABILITY_DENIED");
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
+
+
+test("Community MF staff invitation API requires a persisted branch_manager grant and returns a one-time token",async()=>{
+ const manager="11111111-1111-4111-8111-111111111111",org="22222222-2222-4222-8222-222222222222";
+ const group="33333333-3333-4333-8333-333333333333",partner="44444444-4444-4444-8444-444444444444";
+ const invited="55555555-5555-4555-8555-555555555555";
+ const calls:string[]=[];
+ const client:any={async query(sql:string){calls.push(sql);
+   if(sql.includes("SELECT * FROM community_tontine_mf_access"))return {rows:[{id:"66666666-6666-4666-8666-666666666666",organization_id:org,tontine_group_id:group,microfinance_id:partner,actor_id:manager,role:"branch_manager",status:"active",granted_by:manager,created_at:new Date().toISOString()}],rowCount:1};
+   if(sql.includes("SELECT id FROM community_tontine_mf_access"))return {rows:[{id:"66666666-6666-4666-8666-666666666666"}],rowCount:1};
+   return {rows:[],rowCount:0};
+ },release(){}};
+ const server=createSchoolApiServer({
+  db:{async query(sql:string){return sql.startsWith("INSERT INTO api_request_deduplication")?{rows:[{id:"77777777-7777-4777-8777-777777777777"}],rowCount:1}:{rows:[],rowCount:1};}} as any,
+  authenticate:async()=>({principal:{userId:manager,organizationId:org,permissions:["community.tontine.read"] as any,sessionId:"s1"},tenantId:"tenant-1",session:{sessionId:"s1",userId:manager,organizationId:org,createdAt:0,expiresAt:Date.now()+60000,assurance:"standard"}}),
+  syncClient:()=>client
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/${group}/partners/${partner}/invitations`,{
+   method:"POST",headers:{"content-type":"application/json","x-idempotency-key":"mf-invite-0001"},
+   body:JSON.stringify({actorId:invited,role:"kyc_officer",expiresAt:new Date(Date.now()+3600000).toISOString()})
+  });
+  const body=await response.json() as any;
+  assert.equal(response.status,200,JSON.stringify(body));
+  assert.equal(body.data.invitation.invitedActorId,invited);
+  assert.equal(body.data.invitation.status,"pending");
+  assert.equal(body.data.oneTimeToken.length,43);
+  assert.ok(calls.some(sql=>sql.includes("INSERT INTO community_tontine_mf_invitations")));
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
+
+test("Community MF staff invitation API rejects callers without a persisted branch_manager grant",async()=>{
+ const manager="11111111-1111-4111-8111-111111111111",org="22222222-2222-4222-8222-222222222222";
+ const group="33333333-3333-4333-8333-333333333333",partner="44444444-4444-4444-8444-444444444444";
+ const client:any={async query(sql:string){if(sql.includes("SELECT * FROM community_tontine_mf_access"))return {rows:[],rowCount:0};return {rows:[],rowCount:0};},release(){}};
+ const server=createSchoolApiServer({
+  db:{async query(sql:string){return sql.startsWith("INSERT INTO api_request_deduplication")?{rows:[{id:"77777777-7777-4777-8777-777777777777"}],rowCount:1}:{rows:[],rowCount:1};}} as any,
+  authenticate:async()=>({principal:{userId:manager,organizationId:org,permissions:["community.tontine.read"] as any,sessionId:"s1"},tenantId:"tenant-1",session:{sessionId:"s1",userId:manager,organizationId:org,createdAt:0,expiresAt:Date.now()+60000,assurance:"standard"}}),
+  syncClient:()=>client
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/${group}/partners/${partner}/invitations`,{
+   method:"POST",headers:{"content-type":"application/json","x-idempotency-key":"mf-invite-0002"},
+   body:JSON.stringify({actorId:"55555555-5555-4555-8555-555555555555",role:"kyc_officer",expiresAt:new Date(Date.now()+3600000).toISOString()})
+  });
+  const body=await response.json() as any;
+  assert.equal(response.status,400);
+  assert.equal(body.code,"COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED");
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
