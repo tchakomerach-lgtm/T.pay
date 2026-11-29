@@ -179,10 +179,35 @@ export class CloudflareR2PrivateObjectStorage implements PrivateObjectVerifier {
     if (contentType !== input.expectedMediaType.trim().toLowerCase()) {
       throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_MEDIA_TYPE_MISMATCH");
     }
-    const declaredLength = Number(response.headers.get("content-length") ?? "0");
-    if (declaredLength > this.maxObjectBytes) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_SIZE_INVALID");
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength < 1 || bytes.byteLength > this.maxObjectBytes) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_SIZE_INVALID");
+    const rawLength = response.headers.get("content-length");
+    const declaredLength = rawLength === null ? null : Number(rawLength);
+    if (declaredLength !== null && (!Number.isSafeInteger(declaredLength) || declaredLength < 0 || declaredLength > this.maxObjectBytes)) {
+      throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_SIZE_INVALID");
+    }
+    if (!response.body) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_EMPTY");
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const next = await reader.read();
+        if (next.done) break;
+        totalBytes += next.value.byteLength;
+        if (totalBytes > this.maxObjectBytes) {
+          await reader.cancel();
+          throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_SIZE_INVALID");
+        }
+        chunks.push(next.value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    if (totalBytes < 1 || (declaredLength !== null && declaredLength !== totalBytes)) {
+      throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_SIZE_INVALID");
+    }
+    const bytes = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
     const digest = sha256(bytes);
     if (digest !== input.expectedSha256.toLowerCase()) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_DIGEST_MISMATCH");
     return { privateObjectRef: input.privateObjectRef, sha256: digest, mediaType: contentType };
