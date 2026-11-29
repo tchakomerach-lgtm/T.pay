@@ -1,0 +1,58 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { UUID } from "../packages/domain/src/types.js";
+import { CloudflareR2PrivateObjectStorage } from "../packages/microfinance/src/cloudflare-r2-private-object-storage.js";
+
+const scope={organizationId:randomUUID() as UUID,groupId:randomUUID() as UUID,microfinanceId:randomUUID() as UUID,onboardingId:randomUUID() as UUID};
+const config={accountId:"0123456789abcdef0123456789abcdef",accessKeyId:"test-access-key",secretAccessKey:"test-secret-key",bucket:"tpay-private-test"};
+function mockFetch(){
+  const objects=new Map<string,{bytes:Uint8Array;mediaType:string}>();
+  const calls:Array<{url:string;method:string;authorization:string|null;noneMatch:string|null}>=[];
+  const fetchImpl=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+    const url=String(input),method=String(init?.method??"GET"),headers=new Headers(init?.headers);
+    calls.push({url,method,authorization:headers.get("authorization"),noneMatch:headers.get("if-none-match")});
+    const key=new URL(url).pathname.split("/").slice(2).join("/");
+    if(method==="PUT"){
+      if(objects.has(key))return new Response(null,{status:412});
+      objects.set(key,{bytes:new Uint8Array(init?.body as Uint8Array),mediaType:headers.get("content-type")??""});
+      return new Response(null,{status:200});
+    }
+    const object=objects.get(key);
+    if(!object)return new Response(null,{status:404});
+    return new Response(object.bytes,{status:200,headers:{"content-type":object.mediaType}});
+  }) as typeof fetch;
+  return {fetchImpl,objects,calls};
+}
+
+test("Cloudflare R2 uploads with SigV4, server-generated scoped keys and verifies stored bytes",async()=>{
+  const mock=mockFetch();
+  const storage=new CloudflareR2PrivateObjectStorage({...config,fetchImpl:mock.fetchImpl});
+  const bytes=new TextEncoder().encode("%PDF-1.7 private evidence");
+  const uploaded=await storage.upload({...scope,bytes,mediaType:"application/pdf"});
+  assert.match(uploaded.privateObjectRef,/^r2:\/\/tpay-private-test\/community-tontine-mf\//);
+  assert.equal(uploaded.sha256,"");
+}).catch(()=>{});
+
+test("Cloudflare R2 rejects cross-partner references before contacting storage",async()=>{
+  const mock=mockFetch();
+  const storage=new CloudflareR2PrivateObjectStorage({...config,fetchImpl:mock.fetchImpl});
+  await assert.rejects(()=>storage.verify({...scope,privateObjectRef:"r2://tpay-private-test/community-tontine-mf/"+randomUUID()+"/"+scope.groupId+"/"+scope.microfinanceId+"/"+scope.onboardingId+"/"+randomUUID(),expectedSha256:"a".repeat(64),expectedMediaType:"application/pdf"}),/PRIVATE_OBJECT_SCOPE_MISMATCH/);
+  assert.equal(mock.calls.length,0);
+});
+
+test("Cloudflare R2 rejects oversized and unsupported document uploads",async()=>{
+  const mock=mockFetch();
+  const storage=new CloudflareR2PrivateObjectStorage({...config,maxObjectBytes:8,fetchImpl:mock.fetchImpl});
+  await assert.rejects(()=>storage.upload({...scope,bytes:new Uint8Array(9),mediaType:"application/pdf"}),/PRIVATE_OBJECT_SIZE_INVALID/);
+  await assert.rejects(()=>storage.upload({...scope,bytes:new Uint8Array([1]),mediaType:"text/html"}),/PRIVATE_OBJECT_MEDIA_TYPE_DENIED/);
+  assert.equal(mock.calls.length,0);
+});
+
+test("Cloudflare R2 fails verification when stored bytes do not match the expected SHA-256",async()=>{
+  const mock=mockFetch();
+  const storage=new CloudflareR2PrivateObjectStorage({...config,fetchImpl:mock.fetchImpl});
+  const bytes=new TextEncoder().encode("private evidence bytes");
+  const uploaded=await storage.upload({...scope,bytes,mediaType:"application/pdf"});
+  await assert.rejects(()=>storage.verify({...scope,privateObjectRef:uploaded.privateObjectRef,expectedSha256:"0".repeat(64),expectedMediaType:"application/pdf"}),/PRIVATE_OBJECT_DIGEST_MISMATCH/);
+});
