@@ -241,6 +241,8 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        if(!grant.rows[0])throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_ACTIVE");
        const grantedRole=String(grant.rows[0].role??"");
        if(r[0]==="community-mf-reconciliation"&&!["reconciliation_officer","branch_manager"].includes(grantedRole))throw new Error("COMMUNITY_TONTINE_MF_CAPABILITY_DENIED");
+       // Bind partner RLS context only after the actor-bound grant has been validated.
+       await client.query("SELECT set_config('tpay.microfinance_id',$1,true)",[microfinanceId]);
        if(r[0]==="community-mf-portfolio"){
          const result=await client.query(
            `WITH scoped_group AS (
