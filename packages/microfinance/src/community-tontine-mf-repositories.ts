@@ -72,31 +72,39 @@ export class PostgresCommunityTontineMfAccessRepository implements CommunityTont
 export class PostgresCommunityTontineMfReconciliationRepository implements CommunityTontineMfReconciliationRepository {
   constructor(private readonly db: TontineSqlExecutor) {}
   async listOpen(organizationId: UUID, tontineGroupId: UUID, microfinanceId: UUID): Promise<CommunityTontineMfReconciliationItem[]> {
-    const result = await this.db.query(
-      `SELECT * FROM community_tontine_mf_reconciliation
-       WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3 AND state IN ('open','investigating','escalated')
-       ORDER BY opened_at ASC,id ASC`,
-      [organizationId, tontineGroupId, microfinanceId]
-    );
-    return result.rows.map(reconciliationFromRow);
+    return this.db.transaction(async tx => {
+      await tx.query("SELECT set_config('tpay.organization_id',$1,true)", [organizationId]);
+      await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)", [microfinanceId]);
+      const result = await tx.query(
+        `SELECT * FROM community_tontine_mf_reconciliation
+         WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3 AND state IN ('open','investigating','escalated')
+         ORDER BY opened_at ASC,id ASC`,
+        [organizationId, tontineGroupId, microfinanceId]
+      );
+      return result.rows.map(reconciliationFromRow);
+    });
   }
   async save(organizationId: UUID, item: CommunityTontineMfReconciliationItem): Promise<void> {
-    const result = await this.db.query(
-      `INSERT INTO community_tontine_mf_reconciliation
-       (id,organization_id,tontine_group_id,microfinance_id,external_reference,expected_minor,observed_minor,currency,state,opened_at,idempotency_key)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-       ON CONFLICT (id) DO UPDATE SET expected_minor=EXCLUDED.expected_minor,observed_minor=EXCLUDED.observed_minor,
-       state=EXCLUDED.state,resolved_at=CASE WHEN EXCLUDED.state='resolved' THEN now() ELSE NULL END,last_modified_at=now()
-       WHERE community_tontine_mf_reconciliation.organization_id=EXCLUDED.organization_id
-         AND community_tontine_mf_reconciliation.tontine_group_id=EXCLUDED.tontine_group_id
-         AND community_tontine_mf_reconciliation.microfinance_id=EXCLUDED.microfinance_id
-         AND community_tontine_mf_reconciliation.external_reference=EXCLUDED.external_reference
-         AND community_tontine_mf_reconciliation.currency=EXCLUDED.currency
-         AND community_tontine_mf_reconciliation.idempotency_key IS NOT DISTINCT FROM EXCLUDED.idempotency_key
-       RETURNING id`,
-      [item.id, organizationId, item.tontineGroupId, item.microfinanceId, item.externalReference,
-       item.expectedMinor.toString(), item.observedMinor.toString(), item.currency, item.state, item.openedAt, item.idempotencyKey ?? null]
-    );
-    if ((result.rowCount ?? 0) !== 1 && !result.rows?.length) throw new Error("COMMUNITY_TONTINE_RECONCILIATION_SCOPE_CONFLICT");
+    await this.db.transaction(async tx => {
+      await tx.query("SELECT set_config('tpay.organization_id',$1,true)", [organizationId]);
+      await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)", [item.microfinanceId]);
+      const result = await tx.query(
+        `INSERT INTO community_tontine_mf_reconciliation
+         (id,organization_id,tontine_group_id,microfinance_id,external_reference,expected_minor,observed_minor,currency,state,opened_at,idempotency_key)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+         ON CONFLICT (id) DO UPDATE SET expected_minor=EXCLUDED.expected_minor,observed_minor=EXCLUDED.observed_minor,
+         state=EXCLUDED.state,resolved_at=CASE WHEN EXCLUDED.state='resolved' THEN now() ELSE NULL END,last_modified_at=now()
+         WHERE community_tontine_mf_reconciliation.organization_id=EXCLUDED.organization_id
+           AND community_tontine_mf_reconciliation.tontine_group_id=EXCLUDED.tontine_group_id
+           AND community_tontine_mf_reconciliation.microfinance_id=EXCLUDED.microfinance_id
+           AND community_tontine_mf_reconciliation.external_reference=EXCLUDED.external_reference
+           AND community_tontine_mf_reconciliation.currency=EXCLUDED.currency
+           AND community_tontine_mf_reconciliation.idempotency_key IS NOT DISTINCT FROM EXCLUDED.idempotency_key
+         RETURNING id`,
+        [item.id, organizationId, item.tontineGroupId, item.microfinanceId, item.externalReference,
+         item.expectedMinor.toString(), item.observedMinor.toString(), item.currency, item.state, item.openedAt, item.idempotencyKey ?? null]
+      );
+      if ((result.rowCount ?? 0) !== 1 && !result.rows?.length) throw new Error("COMMUNITY_TONTINE_RECONCILIATION_SCOPE_CONFLICT");
+    });
   }
 }
