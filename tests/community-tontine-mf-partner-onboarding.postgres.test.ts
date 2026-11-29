@@ -100,7 +100,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     );
     const firstClaim=await db.query(
       `UPDATE community_tontine_mf_partner_upload_intents
-       SET status='UPLOADING',upload_attempt_id=$2,lease_expires_at=now()+interval '1 second'
+       SET status='UPLOADING',upload_attempt_id=$2,lease_expires_at=clock_timestamp()+interval '1 second'
        WHERE id=$1 AND status='RESERVED' AND expires_at>now()
        RETURNING id`,
       [intentId,firstAttempt]
@@ -108,8 +108,8 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     assert.equal(firstClaim.rowCount,1,"the first worker atomically claims the reservation");
     const competingClaim=await db.query(
       `UPDATE community_tontine_mf_partner_upload_intents
-       SET status='UPLOADING',upload_attempt_id=$2,lease_expires_at=now()+interval '1 second'
-       WHERE id=$1 AND (status='RESERVED' OR (status='UPLOADING' AND lease_expires_at<=now()))
+       SET status='UPLOADING',upload_attempt_id=$2,lease_expires_at=clock_timestamp()+interval '1 second'
+       WHERE id=$1 AND (status='RESERVED' OR (status='UPLOADING' AND lease_expires_at<=clock_timestamp()))
        RETURNING id`,
       [intentId,randomUUID()]
     );
@@ -117,8 +117,8 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     await db.query("SELECT pg_sleep(1.1)");
     const reclaimed=await db.query(
       `UPDATE community_tontine_mf_partner_upload_intents
-       SET upload_attempt_id=$2,lease_expires_at=now()+interval '30 seconds'
-       WHERE id=$1 AND status='UPLOADING' AND lease_expires_at<=now()
+       SET upload_attempt_id=$2,lease_expires_at=clock_timestamp()+interval '30 seconds'
+       WHERE id=$1 AND status='UPLOADING' AND lease_expires_at<=clock_timestamp()
        RETURNING id`,
       [intentId,secondAttempt]
     );
@@ -128,8 +128,8 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     await db.query(
       `UPDATE community_tontine_mf_partner_upload_intents
        SET status='UPLOADED',private_object_ref=$2,content_sha256=$3,actual_size_bytes=8,
-           uploaded_at=now(),lease_expires_at=NULL
-       WHERE id=$1 AND status='UPLOADING' AND upload_attempt_id=$4 AND lease_expires_at>now()`,
+           uploaded_at=clock_timestamp(),lease_expires_at=NULL
+       WHERE id=$1 AND status='UPLOADING' AND upload_attempt_id=$4 AND lease_expires_at>clock_timestamp()`,
       [intentId,objectRef,"e".repeat(64),secondAttempt]
     );
     await db.query(
