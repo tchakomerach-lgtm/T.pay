@@ -40,6 +40,8 @@ test("Community Tontine MF partner onboarding enforces contract evidence, actor 
     await db.query("BEGIN");outerTransaction=true;
     await db.query("INSERT INTO organizations(id,name,status,created_at) VALUES($1,$2,'active',now())",[organizationId,"MF partner onboarding integration"]);
     await db.query("SELECT set_config('tpay.organization_id',$1,false)",[organizationId]);
+    await db.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerId]);
+    await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[managerId]);
     await db.query(
       "INSERT INTO tontine_groups(id,organization_id,name,country_code,currency,frequency,contribution_mode,minimum_amount_minor,cycle_number,governance,status,created_by,created_at) VALUES($1,$2,'MF onboarding','TG','XOF','weekly','fixed',1000,1,'member_vote','active',$3,now())",
       [groupId,organizationId,managerId]
