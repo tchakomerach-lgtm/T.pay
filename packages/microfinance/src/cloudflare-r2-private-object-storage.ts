@@ -223,6 +223,7 @@ export class CloudflareR2PrivateObjectStorage implements PrivateObjectVerifier {
     const bytes = new Uint8Array(totalBytes);
     let offset = 0;
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    assertDocumentSignature(bytes, contentType);
     const digest = sha256(bytes);
     if (digest !== input.expectedSha256.toLowerCase()) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_DIGEST_MISMATCH");
     return { privateObjectRef: input.privateObjectRef, sha256: digest, mediaType: contentType };
