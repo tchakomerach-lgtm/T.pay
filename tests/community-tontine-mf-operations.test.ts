@@ -45,9 +45,9 @@ test("reconciliation persistence query is scoped to organization, group, and par
   };
   const repository = new PostgresCommunityTontineMfReconciliationRepository(db);
   await repository.listOpen(id, other, id);
-  assert.match(calls[0]!.sql,/set_config\\('tpay.organization_id'/);
-  assert.match(calls[1]!.sql,/set_config\\('tpay.microfinance_id'/);
-  assert.match(calls[2]!.sql,/organization_id=\\$1 AND tontine_group_id=\\$2 AND microfinance_id=\\$3/);
+  assert.match(calls[0]!.sql,/set_config\('tpay.organization_id'/);
+  assert.match(calls[1]!.sql,/set_config\('tpay.microfinance_id'/);
+  assert.match(calls[2]!.sql,/organization_id=\$1 AND tontine_group_id=\$2 AND microfinance_id=\$3/);
   assert.deepEqual(calls[2]!.values,[id,other,id]);
 });
 
