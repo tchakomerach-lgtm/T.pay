@@ -99,7 +99,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
    final body=await _postJson('$_root/invitations',{'actorId':actor,'role':_inviteRole,'expiresAt':expiry.toUtc().toIso8601String()});
    final data=body['data'];final token=data is Map?data['oneTimeToken']:null;final invitation=data is Map?data['invitation']:null;final invitationId=invitation is Map?invitation['id']:null;
    if(token is! String||token.isEmpty||invitationId is! String)throw StateError('COMMUNITY_TONTINE_MF_INVITATION_TOKEN_MISSING');
-   if(mounted)setState(()=>{_oneTimeToken=token;_oneTimeInvitationId=invitationId;_revokeInvitationId.text=invitationId;});
+   if(mounted)setState((){_oneTimeToken=token;_oneTimeInvitationId=invitationId;_revokeInvitationId.text=invitationId;});
    _inviteActorId.clear();
   }catch(error){if(mounted)setState(()=>_error=error.toString());}
   finally{if(mounted)setState(()=>_commandBusy=false);}
