@@ -328,3 +328,21 @@ test("community reviewer receives verified evidence bytes through a no-store HTT
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()),bytes);
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
+
+
+test("partner invitation acceptance requires its dedicated temporary Identity permission",async()=>{
+ const ordinaryManager={...auth(),principal:{...auth().principal,permissions:["community.members.manage","community.tontine.read"] as any}};
+ let databaseOpened=false;
+ const server=createSchoolApiServer({db:db() as any,authenticate:async()=>ordinaryManager,syncClient:()=>{databaseOpened=true;throw new Error("DATABASE_SHOULD_NOT_OPEN_WITHOUT_ACCEPT_PERMISSION");}});
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/invitations/44444444-4444-4444-8444-444444444444/accept`,{
+   method:"POST",headers:{"content-type":"application/json","x-idempotency-key":"invite-accept-deny-01"},
+   body:JSON.stringify({microfinanceId:"33333333-3333-4333-8333-333333333333",token:"one-time-token",consentVersion:"consent-v1"})
+  });
+  const body=await response.json() as any;
+  assert.equal(response.status,403);
+  assert.equal(body.code,"API_AUTH_INSUFFICIENT");
+  assert.equal(databaseOpened,false,"ordinary member-management permission must not grant invitation acceptance");
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
