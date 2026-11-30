@@ -69,6 +69,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     await db.query(`GRANT USAGE ON SCHEMA public TO "${rlsRole}"`);
     await db.query(`GRANT SELECT ON community_tontine_mf_access,community_tontine_role_grants,community_tontine_mf_partner_onboarding,community_tontine_mf_partner_documents,community_tontine_mf_partner_onboarding_audit,community_tontine_mf_upload_reconciliation TO "${rlsRole}"`);
     await db.query(`GRANT SELECT,INSERT ON community_tontine_mf_partner_upload_intents TO "${rlsRole}"`);
+    await db.query(`GRANT UPDATE ON community_tontine_mf_partner_onboarding TO "${rlsRole}"`);
     await db.query("BEGIN");outerTransaction=true;
     await db.query("INSERT INTO organizations(id,name,status,created_at) VALUES($1,$2,'active',now())",[organizationId,"MF partner onboarding integration"]);
     await db.query("INSERT INTO tpay_tenants(id) VALUES($1)",[tenantId]);
