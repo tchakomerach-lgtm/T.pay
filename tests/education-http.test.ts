@@ -299,3 +299,32 @@ test("community admission decision makers can read onboarding evidence without b
   assert.deepEqual(body.data.items,[]);
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
+
+
+test("community reviewer receives verified evidence bytes through a no-store HTTPS proxy, never an R2 reference",async()=>{
+ const group="22222222-2222-4222-8222-222222222222",partner="33333333-3333-4333-8333-333333333333";
+ const onboarding="44444444-4444-4444-8444-444444444444",document="55555555-5555-4555-8555-555555555555";
+ const bytes=new TextEncoder().encode("%PDF-1.7 private evidence");
+ const {createHash}=await import("node:crypto");
+ const digest=createHash("sha256").update(bytes).digest("hex");
+ const client:any={async query(sql:string){
+  if(sql.includes("FROM community_tontine_role_grants"))return {rows:[{role:"COMMUNITY_ADMIN"}],rowCount:1};
+  if(sql.includes("FROM community_tontine_mf_partner_onboarding"))return {rows:[{microfinance_id:partner,status:"UNDER_REVIEW"}],rowCount:1};
+  if(sql.includes("FROM community_tontine_mf_partner_documents"))return {rows:[{private_object_ref:"r2://private-bucket/secret",sha256:digest,media_type:"application/pdf",document_type:"LICENSE"}],rowCount:1};
+  return {rows:[],rowCount:0};
+ },release(){}};
+ const reviewer={...auth(),principal:{...auth().principal,permissions:["community.admission.decide"] as any}};
+ const server=createSchoolApiServer({
+  db:db() as any,authenticate:async()=>reviewer,syncClient:()=>client,
+  privateObjectStorage:{async verify(){return {privateObjectRef:"r2://private-bucket/secret",sha256:digest,mediaType:"application/pdf"};},async read(){return {privateObjectRef:"r2://private-bucket/secret",sha256:digest,mediaType:"application/pdf",bytes};}} as any
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/${group}/partners/${partner}/onboarding/${onboarding}/documents/${document}/content`);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("content-type"),"application/pdf");
+  assert.match(response.headers.get("cache-control")??"",/no-store/);
+  assert.doesNotMatch(response.headers.get("content-disposition")??"",/r2:|private-bucket/);
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()),bytes);
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
