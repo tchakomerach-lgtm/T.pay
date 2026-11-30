@@ -414,7 +414,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
            }else{
              const accessId=String(r[3]??"");
              if(!/^[0-9a-f-]{36}$/i.test(accessId))throw new Error("COMMUNITY_TONTINE_MF_ACCESS_ID_INVALID");
-             await provisioning.revokeAgentAccess(manager,{organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,accessId:accessId as any},auth.principal.userId as any);
+             await provisioning.revokeAgentAccess(manager,{tenantId:auth.tenantId,organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,accessId:accessId as any},auth.principal.userId as any);
              data={revoked:true,accessId};
            }
          }
