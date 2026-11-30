@@ -115,3 +115,10 @@ After readback verification, PostgreSQL records the verified object metadata and
 - No scheduled expired-intent cleanup, operational reconciliation dashboard or alerting is certified yet.
 - No full browser/Flutter upload UX or end-to-end upload on physical Android device is certified yet.
 - This API increment does not activate TMoney/Flooz or add any Ledger write path.
+
+
+## Identity Core invitation acceptance grant — implementation increment
+
+When a branch manager creates a staff invitation, the provisioning transaction now requires an active invitee Identity Core membership in the same tenant and organization. It creates a domain-scoped `community.tontine.invitation.accept` grant whose validity is capped by the invitation expiry and both membership validity windows. The invitation-to-grant relation is stored in `community_tontine_mf_invitation_permission_grants` under tenant/organization RLS.
+
+Acceptance and manager cancellation revoke the linked permission grant and append an immutable Identity Core `permission_revoked` audit event in the same PostgreSQL transaction. Expired grants stop resolving because Identity Core filters grants by `valid_until > now()`; an operational expiry-audit sweep is still outstanding. The acceptance permission is not a general member-management permission and does not grant access to partner documents or financial operations.
