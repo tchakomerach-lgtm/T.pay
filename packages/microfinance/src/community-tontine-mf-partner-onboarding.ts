@@ -297,6 +297,21 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
     });
   }
 
+  async getDocumentEvidence(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID},actorId:UUID):Promise<{privateObjectRef:string;sha256:string;mediaType:string;documentType:string}|null>{
+    return this.db.transaction(async tx=>{
+      await this.scope(tx,input.organizationId);
+      await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[input.microfinanceId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[actorId]);
+      await this.assertCommunityDecisionRole(tx,input,actorId);
+      const parent=await tx.query("SELECT microfinance_id,status FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3",[input.organizationId,input.groupId,input.onboardingId]);
+      if(!parent.rows[0]||parent.rows[0].microfinance_id!==input.microfinanceId)throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_FOUND");
+      if(parent.rows[0].status==="DRAFT")throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_NOT_REVIEWABLE");
+      const result=await tx.query("SELECT private_object_ref,sha256,media_type,document_type FROM community_tontine_mf_partner_documents WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3 AND id=$4",[input.organizationId,input.groupId,input.onboardingId,input.documentId]);
+      const row=result.rows[0];
+      return row?{privateObjectRef:String(row.private_object_ref),sha256:String(row.sha256).trim(),mediaType:String(row.media_type).toLowerCase(),documentType:String(row.document_type)}:null;
+    });
+  }
+
   async attachSignedContract(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID;contractVersion:string;contractSha256:string;contractDocumentRef:string;partnerSignatoryActorId:UUID;partnerSignedAt:string},actorId:UUID):Promise<void>{
     await this.db.transaction(async tx=>{
       await this.scope(tx,input.organizationId);
