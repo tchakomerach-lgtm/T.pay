@@ -239,6 +239,35 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
     }
     req.on("close",()=>unsubscribe());return;
    }
+   if(r[0]==="community-mf-document-upload"){
+     if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_COMMAND_METHOD_REQUIRED");
+     if(!deps.privateObjectStorage){json(res,503,buildApiError(new Error("COMMUNITY_TONTINE_MF_PRIVATE_STORAGE_NOT_CONFIGURED"),correlationId),correlationId);return;}
+     const groupId=String(r[1]??""),microfinanceId=String(r[2]??""),onboardingId=String(r[3]??"");
+     if(![groupId,microfinanceId,onboardingId].every(value=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)))throw new Error("COMMUNITY_TONTINE_MF_SCOPE_REQUIRED");
+     const mediaType=String(req.headers["content-type"]??"").split(";")[0]?.trim().toLowerCase()??"";
+     const documentType=String(req.headers["x-tpay-document-type"]??"").trim();
+     const idempotencyKey=String(req.headers["x-idempotency-key"]??"").trim();
+     if(!IDEMPOTENCY_KEY.test(idempotencyKey))throw new Error("API_IDEMPOTENCY_KEY_INVALID");
+     if(req.headers["content-encoding"]&&req.headers["content-encoding"]!=="identity")throw new Error("COMMUNITY_TONTINE_MF_UPLOAD_CONTENT_ENCODING_DENIED");
+     const bytes=await readBinaryBody(req);
+     const client=await deps.syncClient();
+     const executor:any={
+       query:client.query.bind(client),
+       transaction:async(work:(tx:any)=>Promise<unknown>)=>{
+         await client.query("BEGIN");
+         try{const result=await work(executor);await client.query("COMMIT");return result;}
+         catch(error){try{await client.query("ROLLBACK");}catch{};throw error;}
+       }
+     };
+     try{
+       const repository=new PostgresCommunityTontineMfPartnerUploadRepository(executor);
+       const service=new CommunityTontineMfPartnerUploadService(repository,deps.privateObjectStorage);
+       const result=await service.upload({tenantId:auth.tenantId,organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,onboardingId:onboardingId as any,actorId:auth.principal.userId as any,idempotencyKey,documentType,mediaType,bytes});
+       const status=result.replayed?200:201;
+       json(res,status,buildApiSuccess("v1",correlationId,{document:{id:result.documentId,status:result.status,replayed:result.replayed}}),correlationId);
+       return;
+     }finally{client.release?.();}
+   }
    const bodyText=await readBody(req);
    if(method!=="GET"){
      const contentType=(String(req.headers["content-type"]??"").split(";")[0] ?? "").trim().toLowerCase();
