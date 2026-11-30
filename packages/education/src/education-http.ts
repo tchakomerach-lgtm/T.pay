@@ -15,6 +15,8 @@ import { reconcileAttendance, claimWorkItem, resolveWorkItem, type AttendanceRec
 import { assignService, transitionService, type ActorRef, type ServiceRequest } from "./actor-services.js";
 import { PostgresCommunityTontineMfAccessRepository } from "../../microfinance/src/community-tontine-mf-repositories.js";
 import { CommunityTontineMfStaffProvisioningService, PostgresCommunityTontineMfProvisioningRepository } from "../../microfinance/src/community-tontine-mf-provisioning.js";
+import { CommunityTontineMfPartnerUploadService, PostgresCommunityTontineMfPartnerUploadRepository } from "../../microfinance/src/community-tontine-mf-partner-upload.js";
+import type { CloudflareR2PrivateObjectStorage } from "../../microfinance/src/cloudflare-r2-private-object-storage.js";
 
 export interface SchoolAuthContext { principal: Principal; session: OrganizationSession; tenantId: string; }
 export interface SchoolApiDependencies {
@@ -25,12 +27,14 @@ export interface SchoolApiDependencies {
   realtime?: SchoolRealtimeHub;
   realtimeStore?: Pick<PostgresSchoolRealtimeStore,"replay"|"append">;
   corsOrigins?: readonly string[];
+  privateObjectStorage?: CloudflareR2PrivateObjectStorage;
 }
 const CORRELATION_ID=/^[A-Za-z0-9._:-]{1,128}$/;
 const IDEMPOTENCY_KEY=/^[A-Za-z0-9._:-]{12,128}$/;
 const MAX_URL_LENGTH=2048;
 const MAX_HEADER_VALUE_LENGTH=4096;
 const MAX_BODY_BYTES=1024*1024;
+const MAX_PRIVATE_UPLOAD_BYTES=15*1024*1024;
 const setSecurityHeaders=(res:ServerResponse)=>{
   res.setHeader("x-content-type-options","nosniff");
   res.setHeader("referrer-policy","no-referrer");
@@ -75,6 +79,25 @@ async function readBody(req:IncomingMessage):Promise<string>{
   }
   return out;
 }
+async function readBinaryBody(req:IncomingMessage):Promise<Uint8Array>{
+  const declaredLength=String(req.headers["content-length"]??"").trim();
+  if(declaredLength){
+    if(!/^\\d+$/.test(declaredLength))throw new Error("CONTENT_LENGTH_INVALID");
+    const length=Number(declaredLength);
+    if(!Number.isSafeInteger(length))throw new Error("CONTENT_LENGTH_INVALID");
+    if(length>MAX_PRIVATE_UPLOAD_BYTES)throw new Error("PAYLOAD_TOO_LARGE");
+  }
+  const chunks:Buffer[]=[];let total=0;
+  for await(const chunk of req){
+    const bytes=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);
+    total+=bytes.byteLength;
+    if(total>MAX_PRIVATE_UPLOAD_BYTES)throw new Error("PAYLOAD_TOO_LARGE");
+    chunks.push(bytes);
+  }
+  if(declaredLength&&Number(declaredLength)!==total)throw new Error("CONTENT_LENGTH_MISMATCH");
+  if(total<1)throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_SIZE_INVALID");
+  return new Uint8Array(Buffer.concat(chunks,total));
+}
 const parse=(s:string)=>s?JSON.parse(s):{};
 function route(path:string){
  const parts=path.split("/").filter(Boolean);
@@ -85,6 +108,7 @@ function route(path:string){
      if(parts.length===9&&parts[6]==="invitations"&&parts[8]==="revoke")return ["community-mf-invitation",parts[3],parts[5],parts[7]] as const;
      if(parts.length===7&&parts[6]==="onboarding")return ["community-mf-onboarding-list",parts[3],parts[5]] as const;
      if(parts.length===8&&parts[6]==="onboarding"&&parts[7])return ["community-mf-onboarding-detail",parts[3],parts[5],parts[7]] as const;
+     if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="documents")return ["community-mf-document-upload",parts[3],parts[5],parts[7]] as const;
      if(parts.length===9&&parts[6]==="access"&&parts[8]==="revoke")return ["community-mf-access-revoke",parts[3],parts[5],parts[7]] as const;
    }
    if(parts[2]==="invitations"&&parts[3]&&parts[4]==="accept"&&parts.length===5)return ["community-mf-accept",parts[3]] as const;
@@ -117,7 +141,7 @@ function permissionFor(kind:string,method="POST",action=""):Permission{
    if(method!=="GET")throw new Error("COMMUNITY_TONTINE_MF_READ_METHOD_REQUIRED");
    return "community.tontine.read";
  }
- if(["community-mf-invite","community-mf-invitation","community-mf-access-revoke"].includes(kind)){
+ if(["community-mf-invite","community-mf-invitation","community-mf-access-revoke","community-mf-document-upload"].includes(kind)){
    if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_COMMAND_METHOD_REQUIRED");
    return "community.members.manage";
  }
@@ -158,7 +182,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      res.setHeader("access-control-allow-origin",origin);
      res.setHeader("vary","Origin");
      res.setHeader("access-control-allow-methods","GET,POST,OPTIONS");
-     res.setHeader("access-control-allow-headers","Authorization,Content-Type,Last-Event-ID,X-Correlation-ID,X-Idempotency-Key");
+     res.setHeader("access-control-allow-headers","Authorization,Content-Type,Last-Event-ID,X-Correlation-ID,X-Idempotency-Key,X-Tpay-Document-Type");
      res.setHeader("access-control-expose-headers","X-Correlation-ID");
      res.setHeader("access-control-max-age","600");
      if(method==="OPTIONS"){res.statusCode=204;res.end();return;}
