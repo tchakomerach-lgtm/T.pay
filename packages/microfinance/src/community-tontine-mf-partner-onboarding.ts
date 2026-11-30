@@ -292,9 +292,17 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
       await this.scope(tx,input.organizationId);
       await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[input.microfinanceId]);
       await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[actorId]);
-      const parent=await tx.query("SELECT microfinance_id,status,submitted_by FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3 FOR UPDATE",[input.organizationId,input.groupId,input.onboardingId]);
+      const parent=await tx.query("SELECT microfinance_id,status,submitted_by,contract_document_ref,contract_sha256,partner_signatory_actor_id,partner_signed_at FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3 FOR UPDATE",[input.organizationId,input.groupId,input.onboardingId]);
       if(!parent.rows[0]||parent.rows[0].status!=="DRAFT"||parent.rows[0].microfinance_id!==input.microfinanceId)throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_EDITABLE");
       if(parent.rows[0].submitted_by===input.partnerSignatoryActorId||input.partnerSignatoryActorId===actorId)throw new Error("COMMUNITY_TONTINE_MF_PARTNER_SIGNATORY_INDEPENDENCE_REQUIRED");
+      if(parent.rows[0].contract_document_ref!=null){
+        const same=String(parent.rows[0].contract_document_ref)===input.contractDocumentRef
+          &&String(parent.rows[0].contract_sha256).trim().toLowerCase()===input.contractSha256.toLowerCase()
+          &&String(parent.rows[0].partner_signatory_actor_id)===input.partnerSignatoryActorId
+          &&new Date(String(parent.rows[0].partner_signed_at)).getTime()===new Date(input.partnerSignedAt).getTime();
+        if(same)return;
+        throw new Error("COMMUNITY_TONTINE_MF_CONTRACT_ALREADY_ATTACHED");
+      }
       await this.assertPartnerManager(tx,input,actorId);
       const document=await tx.query("SELECT private_object_ref,sha256,media_type FROM community_tontine_mf_partner_documents WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3 AND id=$4 AND document_type='CONTRACT_SIGNED'",[input.organizationId,input.groupId,input.onboardingId,input.documentId]);
       const evidence=document.rows[0];
