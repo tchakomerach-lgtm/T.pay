@@ -107,6 +107,25 @@ export class PostgresCommunityTontineMfPartnerUploadRepository {
       throw new Error("COMMUNITY_TONTINE_MF_UPLOAD_LEASE_CLAIM_FAILED");
     });
   }
+  async recordAllocatedObject(scope:UploadIntentScope,input:{intentId:UUID;attemptId:UUID;privateObjectRef:string;sha256:string;mediaType:string;size:number}):Promise<void> {
+    await this.db.transaction(async tx=>{
+      await this.setScope(tx,scope);
+      const inserted=await tx.query(
+        "INSERT INTO community_tontine_mf_upload_reconciliation(id,intent_id,tenant_id,organization_id,tontine_group_id,microfinance_id,onboarding_id,actor_id,upload_attempt_id,private_object_ref,expected_sha256,media_type,expected_size_bytes,state,created_at,updated_at) SELECT $1,i.id,$2,i.organization_id,i.tontine_group_id,i.microfinance_id,i.onboarding_id,i.actor_id,$3,$4,$5,$6,$7,'ALLOCATED',clock_timestamp(),clock_timestamp() FROM community_tontine_mf_partner_upload_intents i WHERE i.id=$8 AND i.organization_id=$9 AND i.tontine_group_id=$10 AND i.microfinance_id=$11 AND i.onboarding_id=$12 AND i.actor_id=$13 AND i.status='UPLOADING' AND i.upload_attempt_id=$3 AND i.lease_expires_at>clock_timestamp() RETURNING id",
+        [randomUUID(),scope.tenantId,input.attemptId,input.privateObjectRef,input.sha256,input.mediaType,input.size,input.intentId,scope.organizationId,scope.groupId,scope.microfinanceId,scope.onboardingId,scope.actorId]
+      );
+      if(!inserted.rows[0])throw new Error("COMMUNITY_TONTINE_MF_UPLOAD_RECONCILIATION_RESERVATION_FAILED");
+    });
+  }
+  async markReconciliationReviewRequired(scope:UploadIntentScope,input:{intentId:UUID;attemptId:UUID}):Promise<void> {
+    await this.db.transaction(async tx=>{
+      await this.setScope(tx,scope);
+      await tx.query(
+        "UPDATE community_tontine_mf_upload_reconciliation SET state='REVIEW_REQUIRED',updated_at=clock_timestamp() WHERE intent_id=$1 AND organization_id=$2 AND tontine_group_id=$3 AND microfinance_id=$4 AND onboarding_id=$5 AND actor_id=$6 AND upload_attempt_id=$7 AND state='ALLOCATED'",
+        [input.intentId,scope.organizationId,scope.groupId,scope.microfinanceId,scope.onboardingId,scope.actorId,input.attemptId]
+      );
+    });
+  }
   async markUploaded(scope:UploadIntentScope,input:{intentId:UUID;attemptId:UUID;privateObjectRef:string;sha256:string;size:number}):Promise<void> {
     await this.db.transaction(async tx=>{
       await this.setScope(tx,scope);
@@ -115,6 +134,11 @@ export class PostgresCommunityTontineMfPartnerUploadRepository {
         [...scopeValues(scope),input.intentId,input.privateObjectRef,input.sha256,input.size,input.attemptId]
       );
       if(!updated.rows[0])throw new Error("COMMUNITY_TONTINE_MF_UPLOAD_LEASE_LOST");
+      const candidate=await tx.query(
+        "UPDATE community_tontine_mf_upload_reconciliation SET state='VERIFIED',updated_at=clock_timestamp() WHERE intent_id=$1 AND organization_id=$2 AND tontine_group_id=$3 AND microfinance_id=$4 AND onboarding_id=$5 AND actor_id=$6 AND upload_attempt_id=$7 AND private_object_ref=$8 AND expected_sha256=$9 AND expected_size_bytes=$10 AND state='ALLOCATED' RETURNING id",
+        [input.intentId,scope.organizationId,scope.groupId,scope.microfinanceId,scope.onboardingId,scope.actorId,input.attemptId,input.privateObjectRef,input.sha256,input.size]
+      );
+      if(!candidate.rows[0])throw new Error("COMMUNITY_TONTINE_MF_UPLOAD_RECONCILIATION_CANDIDATE_MISSING");
     });
   }
   async finalize(scope:UploadIntentScope,intentId:UUID):Promise<{documentId:UUID;replayed:boolean}> {
@@ -146,6 +170,11 @@ export class PostgresCommunityTontineMfPartnerUploadRepository {
         [intentId,scope.organizationId,scope.groupId,scope.microfinanceId,scope.onboardingId,scope.actorId]
       );
       if(!finalized.rows[0])throw new Error("COMMUNITY_TONTINE_MF_UPLOAD_FINALIZATION_RACE");
+      const reconciled=await tx.query(
+        "UPDATE community_tontine_mf_upload_reconciliation SET state='FINALIZED',updated_at=clock_timestamp() WHERE intent_id=$1 AND organization_id=$2 AND tontine_group_id=$3 AND microfinance_id=$4 AND onboarding_id=$5 AND actor_id=$6 AND upload_attempt_id=$7 AND state='VERIFIED' RETURNING id",
+        [intentId,scope.organizationId,scope.groupId,scope.microfinanceId,scope.onboardingId,scope.actorId,row.upload_attempt_id]
+      );
+      if(!reconciled.rows[0])throw new Error("COMMUNITY_TONTINE_MF_UPLOAD_RECONCILIATION_FINALIZATION_FAILED");
       return {documentId,replayed:false};
     });
   }
@@ -182,12 +211,25 @@ export class CommunityTontineMfPartnerUploadService {
       return {intentId:intent.id,documentId:result.documentId,status:"FINALIZED",replayed:result.replayed};
     }
     if(claimed.status!=="UPLOADING"||!claimed.upload_attempt_id)throw new Error("COMMUNITY_TONTINE_MF_UPLOAD_LEASE_CLAIM_FAILED");
-    const verified=await this.storage.upload({
-      organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,
-      onboardingId:input.onboardingId,bytes:input.bytes,mediaType
-    });
-    if(verified.sha256!==sha256||verified.mediaType!==mediaType)throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_VERIFICATION_FAILED");
-    await this.repository.markUploaded(scope,{intentId:intent.id,attemptId:claimed.upload_attempt_id,privateObjectRef:verified.privateObjectRef,sha256:verified.sha256,size:input.bytes.byteLength});
+    let allocated=false;
+    try {
+      const verified=await this.storage.upload({
+        organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,
+        onboardingId:input.onboardingId,bytes:input.bytes,mediaType,
+        onObjectAllocated:async(privateObjectRef:string)=>{
+          await this.repository.recordAllocatedObject(scope,{
+            intentId:intent.id,attemptId:claimed.upload_attempt_id!,privateObjectRef,
+            sha256,mediaType,size:input.bytes.byteLength
+          });
+          allocated=true;
+        }
+      });
+      if(verified.sha256!==sha256||verified.mediaType!==mediaType)throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_VERIFICATION_FAILED");
+      await this.repository.markUploaded(scope,{intentId:intent.id,attemptId:claimed.upload_attempt_id,privateObjectRef:verified.privateObjectRef,sha256:verified.sha256,size:input.bytes.byteLength});
+    } catch(error) {
+      if(allocated) await this.repository.markReconciliationReviewRequired(scope,{intentId:intent.id,attemptId:claimed.upload_attempt_id}).catch(()=>undefined);
+      throw error;
+    }
     const result=await this.repository.finalize(scope,intent.id);
     return {intentId:intent.id,documentId:result.documentId,status:"FINALIZED",replayed:result.replayed};
   }
