@@ -26,10 +26,11 @@ test("creating a staff invitation inserts a time-bounded Identity Core acceptanc
  await repository.createPending({id:invitationId,...scope,role:"kyc_officer" as any,status:"pending",expiresAt:validUntil,tokenHash:Buffer.alloc(32),tenantId:scope.tenantId});
  const grant=calls.find(call=>call.sql.includes("INSERT INTO identity_permission_grants"));
  assert.ok(grant);
- assert.equal(grant?.values?.[4],"community_tontine");
- assert.equal(grant?.values?.[5],"community.tontine.invitation.accept");
- assert.equal(grant?.values?.[6],validFrom);
- assert.equal(grant?.values?.[7],validUntil);
+ assert.ok(grant?.sql.includes("'community_tontine'"));
+ assert.ok(grant?.sql.includes("'community.tontine.invitation.accept'"));
+ assert.equal(grant?.values?.[4],validFrom);
+ assert.equal(grant?.values?.[5],validUntil);
+ assert.equal(grant?.values?.[6],inviterSubjectId);
  assert.ok(calls.some(call=>call.sql.includes("INSERT INTO community_tontine_mf_invitation_permission_grants")));
  assert.ok(calls.some(call=>call.sql.includes("'permission_granted'")));
  assert.ok(calls.some(call=>call.sql.includes("set_config('tpay.tenant_id'")));
