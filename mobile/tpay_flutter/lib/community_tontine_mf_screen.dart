@@ -268,7 +268,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
 
    const SizedBox(height:14),Row(children:[
     const Expanded(child:Text('CANDIDATURES ET CONTRATS',style:TextStyle(fontWeight:FontWeight.w900,fontSize:13))),
-    OutlinedButton.icon(onPressed:_commandBusy?null:_createDraft,icon:const Icon(Icons.add,size:16),label:const Text('Nouveau dossier')),
+    OutlinedButton.icon(onPressed:_commandBusy||!_uuid.hasMatch(_group.text.trim())||!_uuid.hasMatch(_partner.text.trim())?null:_createDraft,icon:const Icon(Icons.add,size:16),label:const Text('Nouveau dossier')),
    ]),
    if(_onboarding.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(12),child:Text('Aucun dossier contractuel pour ce partenaire.',style:TextStyle(color:_mfMuted)))),
    for(final item in _onboarding)Card(child:ListTile(
