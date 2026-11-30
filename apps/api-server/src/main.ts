@@ -171,7 +171,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
       syncClient:()=>new PooledTransactionClient(pool),
       realtime,
       corsOrigins:config.webOrigins,
-      privateObjectStorage,
+      ...(privateObjectStorage ? {privateObjectStorage} : {}),
       realtimeStore:{
         append:async(event)=>{
           const client=new PooledTransactionClient(pool);

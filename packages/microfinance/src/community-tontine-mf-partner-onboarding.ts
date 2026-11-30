@@ -207,6 +207,21 @@ export class CommunityTontineMfPartnerOnboardingService {
     }, actorId);
   }
 
+  async readDocumentContent(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID},actorId:UUID):Promise<{bytes:Uint8Array;mediaType:string;documentType:string;sha256:string}>{
+    if(!this.privateObjects?.read)throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_STORAGE_READ_NOT_CONFIGURED");
+    const evidence=await this.repository.getDocumentEvidence(input,actorId);
+    if(!evidence)throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_NOT_FOUND");
+    const verified=await this.privateObjects.read({
+      ...input,
+      privateObjectRef:evidence.privateObjectRef,
+      expectedSha256:evidence.sha256,
+      expectedMediaType:evidence.mediaType
+    });
+    if(verified.mediaType!==evidence.mediaType||verified.sha256!==evidence.sha256.toLowerCase())throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_VERIFICATION_FAILED");
+    await this.repository.recordDocumentViewed({...input,sha256:verified.sha256},actorId);
+    return {bytes:verified.bytes,mediaType:verified.mediaType,documentType:evidence.documentType,sha256:verified.sha256};
+  }
+
   async reviewDocument(input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID; documentId: UUID; decision: "VERIFIED" | "REJECTED"; reason: string }, actorId: UUID): Promise<void> {
     if(input.decision!=="VERIFIED"&&input.decision!=="REJECTED")throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_REVIEW_DECISION_INVALID");
     const reason = required(input.reason, "COMMUNITY_TONTINE_MF_DOCUMENT_REVIEW_REASON_REQUIRED", 1000);
@@ -313,21 +328,6 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
     });
   }
 
-  async readDocumentContent(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID},actorId:UUID):Promise<{bytes:Uint8Array;mediaType:string;documentType:string;sha256:string}>{
-    if(!this.privateObjects?.read)throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_STORAGE_READ_NOT_CONFIGURED");
-    const evidence=await this.repository.getDocumentEvidence(input,actorId);
-    if(!evidence)throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_NOT_FOUND");
-    const verified=await this.privateObjects.read({
-      ...input,
-      privateObjectRef:evidence.privateObjectRef,
-      expectedSha256:evidence.sha256,
-      expectedMediaType:evidence.mediaType
-    });
-    if(verified.mediaType!==evidence.mediaType||verified.sha256!==evidence.sha256.toLowerCase())throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_VERIFICATION_FAILED");
-    await this.repository.recordDocumentViewed({...input,sha256:verified.sha256},actorId);
-    return {bytes:verified.bytes,mediaType:verified.mediaType,documentType:evidence.documentType,sha256:verified.sha256};
-  }
-
   async recordDocumentViewed(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID;sha256:string},actorId:UUID):Promise<void>{
     await this.db.transaction(async tx=>{
       await this.scope(tx,input.organizationId);
@@ -392,7 +392,7 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
     });
   }
 
-  async reviewDocument(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; documentId: UUID; decision: "VERIFIED" | "REJECTED"; reason: string }, actorId: UUID): Promise<void> {
+  async reviewDocument(input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID; documentId: UUID; decision: "VERIFIED" | "REJECTED"; reason: string }, actorId: UUID): Promise<void> {
     await this.db.transaction(async tx => {
       await this.scope(tx,input.organizationId);
       await this.assertCommunityDecisionRole(tx,input,actorId);

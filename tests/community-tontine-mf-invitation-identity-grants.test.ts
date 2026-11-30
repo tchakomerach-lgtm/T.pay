@@ -10,7 +10,7 @@ const validFrom=new Date(Date.now()-60_000).toISOString(),validUntil=new Date(Da
 function executor(){
  const calls:{sql:string;values?:unknown[]}[]=[];
  const tx:any={async query(sql:string,values?:unknown[]){
-  calls.push({sql,values});
+  calls.push({sql,...(values===undefined?{}:{values})});
   if(sql.includes("SELECT id FROM community_tontine_mf_access"))return {rows:[{id:uid()}],rowCount:1};
   if(sql.includes("tpay_revoke_community_tontine_mf_staff_access"))return {rows:[{revoked:true}],rowCount:1};
   if(sql.includes("UPDATE community_tontine_mf_access_identity_grants"))return {rows:[{permission_grant_id:grantId,subject_id:invitedSubjectId,tenant_id:scope.tenantId}],rowCount:1};

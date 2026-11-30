@@ -174,7 +174,9 @@ export class PostgresCommunityTontineMfProvisioningRepository implements MfStaff
         [input.accessId,input.organizationId]
       );
       if(grants.rows.length){
-        const tenantId=String(grants.rows[0].tenant_id);
+        const firstGrant=grants.rows[0];
+        if(!firstGrant)throw new Error("COMMUNITY_TONTINE_MF_IDENTITY_GRANT_MISSING");
+        const tenantId=String(firstGrant.tenant_id);
         await tx.query("SELECT set_config('tpay.tenant_id',$1,true)",[tenantId]);
         const actor=await tx.query("SELECT actor_id FROM identity_actor_links WHERE actor_id=$1 AND tenant_id=$2 AND organization_id=$3 AND domain_code='community_tontine' AND status='active' LIMIT 1",[input.managerActorId,tenantId,input.organizationId]);
         const auditActorId=actor.rows[0]?.actor_id;

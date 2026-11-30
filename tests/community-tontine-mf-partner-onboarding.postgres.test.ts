@@ -243,7 +243,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
 
     for(const row of listed.rows){
       await service.reviewDocument({
-        organizationId,groupId,onboardingId:draft.id,documentId:String(row.id) as UUID,
+        organizationId,groupId,microfinanceId:partnerId,onboardingId:draft.id,documentId:String(row.id) as UUID,
         decision:"VERIFIED",reason:"Evidence checked in PostgreSQL integration test"
       },communityAdminId);
     }
