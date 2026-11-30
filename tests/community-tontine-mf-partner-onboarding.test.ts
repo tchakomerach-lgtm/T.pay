@@ -37,7 +37,7 @@ class FakeRepository implements PartnerOnboardingRepository {
 const privateObjects:PrivateObjectVerifier={
   verify:async input=>({privateObjectRef:input.privateObjectRef,sha256:input.expectedSha256,mediaType:input.expectedMediaType})
 };
-const validInput=():Omit<PartnerOnboardingDraft,"id"|"submittedBy">=>({
+const validInput=():Omit<PartnerOnboardingDraft,"id"|"submittedBy"> & {contractVersion:string;contractSha256:string;contractDocumentRef:string;partnerSignatoryActorId:UUID;partnerSignedAt:string}=>({
   organizationId:randomUUID() as UUID,groupId:randomUUID() as UUID,microfinanceId:randomUUID() as UUID,
   legalName:"Institution de microfinance",registrationNumber:"REG-2026-01",countryCode:"TG",
   contractVersion:"v1.0",contractSha256:"a".repeat(64),contractDocumentRef:"tpay-private://contracts/contract-001",
