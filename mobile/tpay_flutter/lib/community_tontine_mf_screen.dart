@@ -176,6 +176,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
      for(final doc in _onboardingDocuments)Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Row(children:[
       Expanded(child:Text((doc['document_type']??'Document').toString(),style:const TextStyle(fontSize:11))),
       Text((doc['review_status']??'PENDING').toString(),style:const TextStyle(fontSize:10,fontWeight:FontWeight.w800,color:_mfGreen)),
+      if(_selectedOnboarding!['status']=='DRAFT'&&doc['document_type']=='CONTRACT_SIGNED')IconButton(tooltip:'Lier le contrat signé',onPressed:_commandBusy?null:()=>_attachContract((doc['id']??'').toString()),icon:const Icon(Icons.link,size:18)),
       if(_selectedOnboarding!['status']=='UNDER_REVIEW'&&doc['review_status']=='PENDING')PopupMenuButton<String>(
        tooltip:'Décision sur le justificatif',
        onSelected:(decision)=>_reviewDocument((doc['id']??'').toString(),decision),
@@ -184,7 +185,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
      ])),
      if(_selectedOnboarding!['status']=='DRAFT')...[
       const Divider(),
-      DropdownButtonFormField<String>(value:_documentType,decoration:const InputDecoration(labelText:'Type de justificatif'),items:const [
+      DropdownButtonFormField<String>(initialValue:_documentType,decoration:const InputDecoration(labelText:'Type de justificatif'),items:const [
        DropdownMenuItem(value:'LICENSE',child:Text('Licence / agrément')),
        DropdownMenuItem(value:'REGISTRATION_CERTIFICATE',child:Text('Certificat d’enregistrement')),
        DropdownMenuItem(value:'SIGNATORY_MANDATE',child:Text('Mandat du signataire')),
@@ -203,10 +204,8 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
       FilledButton.icon(onPressed:_commandBusy?null:()=>_decisionWithReason('approve'),icon:const Icon(Icons.verified),label:const Text('Approuver')),
       OutlinedButton.icon(onPressed:_commandBusy?null:()=>_decisionWithReason('reject'),icon:const Icon(Icons.cancel_outlined),label:const Text('Rejeter')),
      ]),
-     if(_selectedOnboarding!['status']=='APPROVED')Wrap(spacing:8,runSpacing:8,children:[
-      OutlinedButton.icon(onPressed:_commandBusy?null:()=>_decisionWithReason('suspend'),icon:const Icon(Icons.pause_circle_outline),label:const Text('Suspendre')),
-      OutlinedButton.icon(onPressed:_commandBusy?null:()=>_decisionWithReason('revoke'),icon:const Icon(Icons.block),label:const Text('Révoquer')),
-     ]),
+     if(_selectedOnboarding!['status']=='APPROVED')OutlinedButton.icon(onPressed:_commandBusy?null:()=>_decisionWithReason('suspend'),icon:const Icon(Icons.pause_circle_outline),label:const Text('Suspendre')),
+     if(_selectedOnboarding!['status']=='APPROVED'||_selectedOnboarding!['status']=='SUSPENDED')OutlinedButton.icon(onPressed:_commandBusy?null:()=>_decisionWithReason('revoke'),icon:const Icon(Icons.block),label:const Text('Révoquer')),
      if(_commandBusy)const LinearProgressIndicator(),
     ]))),
     const SizedBox(height:14),Text('RAPPROCHEMENTS OUVERTS (${_exceptions.length})',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:13)),
