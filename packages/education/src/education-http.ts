@@ -442,6 +442,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        );
        const grantedRole=String(grant.rows[0]?.role??"");
        if(r[0]==="community-mf-reconciliation"&&(!grant.rows[0]||!["reconciliation_officer","branch_manager"].includes(grantedRole)))throw new Error("API_AUTH_INSUFFICIENT");
+       if(r[0]==="community-mf-portfolio"&&(!grant.rows[0]||!["portfolio_manager","risk_officer","branch_manager"].includes(grantedRole)))throw new Error("API_AUTH_INSUFFICIENT");
        if(r[0].startsWith("community-mf-onboarding")&&grantedRole!=="branch_manager"){
          const communityAdmin=await client.query(
            "SELECT id FROM community_tontine_role_grants WHERE organization_id=$1 AND group_id=$2 AND actor_id=$3 AND role IN ('FOUNDER','COMMUNITY_ADMIN') AND revoked_at IS NULL AND valid_from<=now() AND expires_at>now() LIMIT 1",
