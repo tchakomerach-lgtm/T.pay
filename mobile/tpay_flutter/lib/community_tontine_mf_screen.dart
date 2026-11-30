@@ -1,7 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:file_picker/file_picker.dart';
+import 'package:open_filex/open_filex.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import 'api/tpay_api_client.dart';
 import 'api/pending_idempotency_keys.dart';
@@ -35,6 +38,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
  bool _detailLoading=false;
  bool _commandBusy=false;
  bool _consentAccepted=false;
+ Set<String> _viewedDocumentIds=<String>{};
  String? _oneTimeToken;
  String? _oneTimeInvitationId;
  String _inviteRole='kyc_officer';
@@ -363,6 +367,38 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
    if(document is! Map||document['id']==null)throw StateError('COMMUNITY_TONTINE_MF_DOCUMENT_UPLOAD_RESPONSE_INVALID');
    await _loadOnboardingDetail(id);
    if(_documentType=='CONTRACT_SIGNED')await _attachContract(document['id'].toString());
+  }catch(error){if(mounted)setState(()=>_error=error.toString());}
+  finally{if(mounted)setState(()=>_commandBusy=false);}
+ }
+ Future<void> _previewDocument(String documentId)async{
+  if(widget.apiClient==null||_selectedOnboarding==null)return;
+  setState(()=>_commandBusy=true);_error=null;
+  try{
+   final id=_selectedOnboarding!['id'].toString();
+   final path='$_onboardingPath/${Uri.encodeComponent(id)}/documents/${Uri.encodeComponent(documentId)}/content';
+   final response=await widget.apiClient!.get(path);
+   final chunks=<int>[];
+   await for(final chunk in response){chunks.addAll(chunk);}
+   if(response.statusCode<200||response.statusCode>=300){
+    String code='COMMUNITY_TONTINE_MF_DOCUMENT_CONTENT_FAILED';
+    try{final body=jsonDecode(utf8.decode(chunks));if(body is Map&&body['error'] is Map&&body['error']['code'] is String)code=body['error']['code'] as String;}catch(_){}
+    throw StateError(code);
+   }
+   final mediaType=response.headers.contentType?.mimeType.toLowerCase()??'';
+   if(!['application/pdf','image/jpeg','image/png'].contains(mediaType))throw StateError('COMMUNITY_TONTINE_MF_DOCUMENT_CONTENT_TYPE_INVALID');
+   final bytes=Uint8List.fromList(chunks);
+   if(bytes.isEmpty||bytes.length>15*1024*1024)throw StateError('COMMUNITY_TONTINE_MF_DOCUMENT_CONTENT_SIZE_INVALID');
+   if(mediaType=='application/pdf'){
+    final directory=await getTemporaryDirectory();
+    final file=File('${directory.path}/tpay-community-evidence-${DateTime.now().microsecondsSinceEpoch}.pdf');
+    await file.writeAsBytes(bytes,flush:true);
+    final result=await OpenFilex.open(file.path);
+    if(result.type!=ResultType.done)throw StateError('COMMUNITY_TONTINE_MF_PDF_VIEWER_UNAVAILABLE');
+    Future.delayed(const Duration(minutes:10),()async{if(await file.exists())await file.delete();});
+   }else{
+    await showDialog<void>(context:context,builder:(ctx)=>Dialog(child:InteractiveViewer(child:Image.memory(bytes,fit:BoxFit.contain))));
+   }
+   if(mounted)setState(()=>_viewedDocumentIds={..._viewedDocumentIds,documentId});
   }catch(error){if(mounted)setState(()=>_error=error.toString());}
   finally{if(mounted)setState(()=>_commandBusy=false);}
  }
