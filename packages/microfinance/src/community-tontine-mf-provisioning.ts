@@ -77,8 +77,16 @@ export function constantTimeTokenDigestMatches(candidate:string,stored:Buffer):b
 
 export class PostgresCommunityTontineMfProvisioningRepository implements MfStaffProvisioningRepository {
   constructor(private readonly db:TontineSqlExecutor) {}
-  async createPending(input:MfStaffInvitation & {tokenHash:Buffer}):Promise<void> {
+  private async revokeInvitationPermission(tx:TontineSqlExecutor,tenantId:string,organizationId:UUID,invitationId:UUID,actorId:UUID,reason:string):Promise<void>{
+    const revoked=await tx.query("UPDATE community_tontine_mf_invitation_permission_grants SET revoked_at=clock_timestamp() WHERE invitation_id=$1 AND tenant_id=$2 AND organization_id=$3 AND revoked_at IS NULL RETURNING permission_grant_id,subject_id",[invitationId,tenantId,organizationId]);
+    const grant=revoked.rows[0];
+    if(!grant)return;
+    await tx.query("UPDATE identity_permission_grants SET revoked_at=clock_timestamp() WHERE id=$1 AND tenant_id=$2 AND organization_id=$3 AND revoked_at IS NULL",[grant.permission_grant_id,tenantId,organizationId]);
+    await tx.query("INSERT INTO identity_audit(tenant_id,organization_id,subject_id,actor_id,action,reason_code,correlation_id,occurred_at) VALUES($1,$2,$3,$4,'permission_revoked',$5,$6,clock_timestamp())",[tenantId,organizationId,grant.subject_id,actorId,reason,invitationId]);
+  }
+  async createPending(input:MfStaffInvitation & {tokenHash:Buffer;tenantId:string}):Promise<void> {
     await this.db.transaction(async tx=>{
+      await tx.query("SELECT set_config('tpay.tenant_id',$1,true)",[input.tenantId]);
       await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[input.organizationId]);
       await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[input.microfinanceId]);
       await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[input.invitedBy]);
@@ -93,10 +101,23 @@ export class PostgresCommunityTontineMfProvisioningRepository implements MfStaff
          VALUES ($1,$2,$3,$4,$5,$6,$7,'pending',$8,now(),$9::timestamptz)`,
         [input.id,input.organizationId,input.tontineGroupId,input.microfinanceId,input.invitedActorId,input.role,input.tokenHash,input.invitedBy,input.expiresAt]
       );
+      const identity=await tx.query("SELECT invited_membership.id AS membership_id,invited_link.subject_id AS invited_subject_id,inviter_link.subject_id AS inviter_subject_id,GREATEST(invited_membership.valid_from,invited_tenant_membership.valid_from) AS valid_from,LEAST(COALESCE(invited_membership.valid_until,'infinity'::timestamptz),COALESCE(invited_tenant_membership.valid_until,'infinity'::timestamptz),$5::timestamptz) AS valid_until FROM identity_actor_links invited_link JOIN identity_organization_memberships invited_membership ON invited_membership.subject_id=invited_link.subject_id AND invited_membership.tenant_id=invited_link.tenant_id AND invited_membership.organization_id=invited_link.organization_id JOIN identity_tenant_memberships invited_tenant_membership ON invited_tenant_membership.id=invited_membership.tenant_membership_id AND invited_tenant_membership.subject_id=invited_membership.subject_id AND invited_tenant_membership.tenant_id=invited_membership.tenant_id JOIN identity_actor_links inviter_link ON inviter_link.actor_id=$4 AND inviter_link.tenant_id=invited_link.tenant_id AND inviter_link.organization_id=invited_link.organization_id AND inviter_link.domain_code='community_tontine' AND inviter_link.status='active' WHERE invited_link.actor_id=$3 AND invited_link.tenant_id=$1 AND invited_link.organization_id=$2 AND invited_link.domain_code='community_tontine' AND invited_link.status='active' AND invited_membership.status='active' AND invited_membership.revoked_at IS NULL AND invited_membership.valid_from<=clock_timestamp() AND (invited_membership.valid_until IS NULL OR invited_membership.valid_until>clock_timestamp()) AND invited_tenant_membership.status='active' AND invited_tenant_membership.revoked_at IS NULL AND invited_tenant_membership.valid_from<=clock_timestamp() AND (invited_tenant_membership.valid_until IS NULL OR invited_tenant_membership.valid_until>clock_timestamp()) FOR SHARE OF invited_link,invited_membership,invited_tenant_membership,inviter_link",
+        [input.tenantId,input.organizationId,input.invitedActorId,input.invitedBy,input.expiresAt]
+      );
+      const identityRow=identity.rows[0];
+      if(!identityRow)throw new Error("COMMUNITY_TONTINE_MF_INVITEE_IDENTITY_MEMBERSHIP_REQUIRED");
+      const validFrom=new Date(String(identityRow.valid_from));
+      const validUntil=new Date(String(identityRow.valid_until));
+      if(!Number.isFinite(validFrom.getTime())||!Number.isFinite(validUntil.getTime())||validUntil<=validFrom||validUntil<=new Date())throw new Error("COMMUNITY_TONTINE_MF_INVITATION_GRANT_WINDOW_INVALID");
+      const permissionGrantId=randomUUID();
+      await tx.query("INSERT INTO identity_permission_grants(id,membership_id,tenant_id,organization_id,domain_code,permission,valid_from,valid_until,granted_by_subject_id) VALUES($1,$2,$3,$4,'community_tontine','community.tontine.invitation.accept',$5::timestamptz,$6::timestamptz,$7)",[permissionGrantId,identityRow.membership_id,input.tenantId,input.organizationId,validFrom.toISOString(),validUntil.toISOString(),identityRow.inviter_subject_id]);
+      await tx.query("INSERT INTO community_tontine_mf_invitation_permission_grants(invitation_id,permission_grant_id,tenant_id,organization_id,membership_id,subject_id,actor_id,valid_until) VALUES($1,$2,$3,$4,$5,$6,$7,$8::timestamptz)",[input.id,permissionGrantId,input.tenantId,input.organizationId,identityRow.membership_id,identityRow.invited_subject_id,input.invitedActorId,validUntil.toISOString()]);
+      await tx.query("INSERT INTO identity_audit(tenant_id,organization_id,subject_id,actor_id,action,reason_code,correlation_id,occurred_at) VALUES($1,$2,$3,$4,'permission_granted','community_tontine_mf_invitation_acceptance_grant',$5,clock_timestamp())",[input.tenantId,input.organizationId,identityRow.invited_subject_id,input.invitedBy,input.id]);
     });
   }
-  async accept(input:{organizationId:UUID;microfinanceId:UUID;invitationId:UUID;actorId:UUID;tokenHash:Buffer;consentVersion:string}):Promise<MfStaffInvitation> {
+  async accept(input:{tenantId:string;organizationId:UUID;microfinanceId:UUID;invitationId:UUID;actorId:UUID;tokenHash:Buffer;consentVersion:string}):Promise<MfStaffInvitation> {
     return this.db.transaction(async tx=>{
+      await tx.query("SELECT set_config('tpay.tenant_id',$1,true)",[input.tenantId]);
       await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[input.organizationId]);
       await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[input.microfinanceId]);
       await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[input.actorId]);
@@ -106,6 +127,7 @@ export class PostgresCommunityTontineMfProvisioningRepository implements MfStaff
       );
       const row=result.rows[0];
       if(!row) throw new Error("COMMUNITY_TONTINE_MF_INVITATION_ACCEPTANCE_FAILED");
+      await this.revokeInvitationPermission(tx,input.tenantId,input.organizationId,input.invitationId,input.actorId,"community_tontine_mf_invitation_accepted");
       const invitation=await tx.query(
         "SELECT id,organization_id,tontine_group_id,microfinance_id,invited_actor_id,invited_role,invited_by,status,expires_at FROM community_tontine_mf_invitations WHERE id=$1",
         [input.invitationId]
@@ -118,8 +140,9 @@ export class PostgresCommunityTontineMfProvisioningRepository implements MfStaff
         status:saved.status as MfStaffInvitation["status"],expiresAt:new Date(String(saved.expires_at)).toISOString()};
     });
   }
-  async revokePending(input:{organizationId:UUID;microfinanceId:UUID;invitationId:UUID;managerActorId:UUID}):Promise<void> {
+  async revokePending(input:{tenantId:string;organizationId:UUID;microfinanceId:UUID;invitationId:UUID;managerActorId:UUID}):Promise<void> {
     await this.db.transaction(async tx=>{
+      await tx.query("SELECT set_config('tpay.tenant_id',$1,true)",[input.tenantId]);
       await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[input.organizationId]);
       await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[input.microfinanceId]);
       await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[input.managerActorId]);
@@ -128,6 +151,7 @@ export class PostgresCommunityTontineMfProvisioningRepository implements MfStaff
         [input.invitationId,input.organizationId,input.microfinanceId]
       );
       if(!result.rows[0]) throw new Error("COMMUNITY_TONTINE_MF_INVITATION_NOT_REVOCABLE");
+      await this.revokeInvitationPermission(tx,input.tenantId,input.organizationId,input.invitationId,input.managerActorId,"community_tontine_mf_invitation_revoked");
     });
   }
   async revokeAccess(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;accessId:UUID;managerActorId:UUID}):Promise<void> {
