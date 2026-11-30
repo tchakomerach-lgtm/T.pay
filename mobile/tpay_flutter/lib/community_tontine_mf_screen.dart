@@ -108,8 +108,8 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
   setState(()=>_commandBusy=true);_error=null;
   try{
    await _postJson('/v1/community-tontine-mf/invitations/${Uri.encodeComponent(invitationId)}/accept',{'microfinanceId':partner,'token':token,'consentVersion':consent});
-   _acceptInvitationId.clear();_acceptToken.clear();_consentAccepted=false;
-   if(mounted)setState(()=>_error=null);
+   _acceptInvitationId.clear();_acceptToken.clear();
+   if(mounted)setState(()=>{_consentAccepted=false;_error=null;});
    if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Invitation acceptée. Le droit temporaire d’acceptation a été révoqué.')));
   }catch(error){if(mounted)setState(()=>_error=error.toString());}
   finally{if(mounted)setState(()=>_commandBusy=false);}
