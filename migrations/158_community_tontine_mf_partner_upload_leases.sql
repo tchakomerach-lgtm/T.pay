@@ -65,7 +65,7 @@ BEGIN
       AND a.microfinance_id=NEW.microfinance_id
       AND a.actor_id=NEW.actor_id
       AND a.role='branch_manager' AND a.status='active'
-      AND (a.expires_at IS NULL OR a.expires_at>clock_timestamp())
+      AND (a.expires_at IS NULL OR a.expires_at>now())
   ) THEN
     RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED';
   END IF;
@@ -106,7 +106,7 @@ BEGIN
   END IF;
 
   IF OLD.status='RESERVED' AND NEW.status='UPLOADING' THEN
-    IF OLD.expires_at<=clock_timestamp() OR NEW.upload_attempt_id IS NULL
+    IF OLD.expires_at<=now() OR NEW.upload_attempt_id IS NULL
       OR NEW.lease_expires_at<=clock_timestamp()
       OR NEW.lease_expires_at>clock_timestamp()+interval '10 minutes' THEN
       RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_UPLOAD_LEASE_INVALID';
@@ -126,7 +126,7 @@ BEGIN
       END IF;
     END IF;
   ELSIF OLD.status='UPLOADING' AND NEW.status='UPLOADED' THEN
-    IF OLD.expires_at<=clock_timestamp() OR OLD.lease_expires_at<=clock_timestamp()
+    IF OLD.expires_at<=now() OR OLD.lease_expires_at<=clock_timestamp()
       OR NEW.upload_attempt_id IS DISTINCT FROM OLD.upload_attempt_id
       OR NEW.lease_expires_at IS NOT NULL
       OR NEW.private_object_ref IS NULL OR NEW.content_sha256 IS NULL
@@ -135,9 +135,9 @@ BEGIN
       RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_UPLOAD_INTENT_UPLOAD_INVALID';
     END IF;
   ELSIF OLD.status='RESERVED' AND NEW.status='EXPIRED' THEN
-    IF OLD.expires_at>clock_timestamp() THEN RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_UPLOAD_INTENT_NOT_EXPIRED'; END IF;
+    IF OLD.expires_at>now() THEN RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_UPLOAD_INTENT_NOT_EXPIRED'; END IF;
   ELSIF OLD.status='UPLOADING' AND NEW.status='EXPIRED' THEN
-    IF OLD.expires_at>clock_timestamp() THEN RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_UPLOAD_INTENT_NOT_EXPIRED'; END IF;
+    IF OLD.expires_at>now() THEN RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_UPLOAD_INTENT_NOT_EXPIRED'; END IF;
   ELSIF OLD.status='UPLOADED' AND NEW.status='FINALIZED' THEN
     IF NEW.private_object_ref IS DISTINCT FROM OLD.private_object_ref
       OR NEW.content_sha256 IS DISTINCT FROM OLD.content_sha256
