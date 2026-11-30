@@ -53,6 +53,8 @@ test("Community Tontine MF invitation consumes temporary Identity authority and 
   await db.query("INSERT INTO community_tontine_mf_invitations(id,organization_id,tontine_group_id,microfinance_id,invited_actor_id,invited_role,token_hash,status,invited_by,created_at,expires_at) VALUES($1,$2,$3,$4,$5,'kyc_officer',$6,'pending',$7,now(),$8)",[invitation,org,group,partner,agent,tokenHash,manager,later]);
 
   await db.query("RESET ROLE");
+  await db.query("SELECT set_config('tpay.tenant_id',$1,true)",[tenant]);
+  await db.query("SELECT set_config('tpay.organization_id',$1,true)",[org]);
   await db.query("INSERT INTO identity_permission_grants(id,membership_id,tenant_id,organization_id,domain_code,permission,valid_from,valid_until,granted_by_subject_id) VALUES($1,$2,$3,$4,'community_tontine','community.tontine.invitation.accept',$5,$6,$7)",[acceptGrant,agentOrgMembership,tenant,org,now,later,managerSubject]);
   await db.query("INSERT INTO community_tontine_mf_invitation_permission_grants(invitation_id,permission_grant_id,tenant_id,organization_id,membership_id,subject_id,actor_id,valid_until) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",[invitation,acceptGrant,tenant,org,agentOrgMembership,agentSubject,agent,later]);
 
