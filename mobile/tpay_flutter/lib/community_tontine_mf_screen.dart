@@ -256,7 +256,8 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
   try{
    final path='$_onboardingPath/${Uri.encodeComponent(id)}/documents';
    final contentDigest=crypto.sha256.convert(bytes).toString();
-   final uploadKey='tpay-$id-${crypto.sha256.convert(utf8.encode('$_documentType|$contentDigest')).toString()}';
+   final uploadFingerprint=crypto.sha256.convert(utf8.encode('$_documentType|$contentDigest')).toString();
+   final uploadKey='tpay-$id-$uploadFingerprint';
    final response=await widget.apiClient!.postBinary(path,bytes,mediaType:mediaType,documentType:_documentType,idempotencyKey:uploadKey);
    final raw=await response.transform(utf8.decoder).join();final decoded=jsonDecode(raw);
    if(response.statusCode<200||response.statusCode>=300){
