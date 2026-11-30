@@ -299,6 +299,7 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
       if(!evidence||String(evidence.private_object_ref)!==input.contractDocumentRef||String(evidence.sha256).trim().toLowerCase()!==input.contractSha256.toLowerCase()||String(evidence.media_type).toLowerCase()!=="application/pdf")throw new Error("COMMUNITY_TONTINE_MF_SIGNED_CONTRACT_EVIDENCE_CHANGED");
       const updated=await tx.query("UPDATE community_tontine_mf_partner_onboarding SET contract_version=$4,contract_sha256=$5,contract_document_ref=$6,partner_signatory_actor_id=$7,partner_signed_at=$8::timestamptz,last_actor_id=$9,last_modified_at=now(),version=version+1 WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3 AND status='DRAFT' RETURNING id",[input.organizationId,input.groupId,input.onboardingId,input.contractVersion,input.contractSha256,input.contractDocumentRef,input.partnerSignatoryActorId,input.partnerSignedAt,actorId]);
       if(!updated.rows[0])throw new Error("COMMUNITY_TONTINE_MF_SIGNED_CONTRACT_ATTACH_FAILED");
+      await tx.query("INSERT INTO community_tontine_mf_partner_onboarding_audit(organization_id,tontine_group_id,onboarding_id,actor_id,action,reason,metadata) VALUES($1,$2,$3,$4,'DOCUMENT_ADDED','Signed contract metadata attached',$5::jsonb)",[input.organizationId,input.groupId,input.onboardingId,actorId,JSON.stringify({documentId:input.documentId,contractVersion:input.contractVersion,partnerSignatoryActorId:input.partnerSignatoryActorId,contractSha256:input.contractSha256})]);
     });
   }
 
