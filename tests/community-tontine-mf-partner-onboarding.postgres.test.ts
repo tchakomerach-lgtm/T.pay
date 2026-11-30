@@ -21,6 +21,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
   if(!databaseUrl)return;
   const db=new pg.Client({connectionString:databaseUrl});
   const organizationId=randomUUID() as UUID,groupId=randomUUID() as UUID,partnerId=randomUUID() as UUID;
+  const tenantId="tenant-mf-upload-"+randomUUID().replace(/-/g,"");
   const managerId=randomUUID() as UUID,signatoryId=randomUUID() as UUID,communityAdminId=randomUUID() as UUID,grantorId=randomUUID() as UUID;
   const suffix=randomUUID().replace(/-/g,"");
   let connected=false,outerTransaction=false,savepointCounter=0,roleCreated=false;
@@ -66,9 +67,12 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     assert.ok(privilege.rows[0]?.rolsuper||privilege.rows[0]?.rolcreaterole,"PostgreSQL integration account must be able to create a constrained RLS test role");
     await db.query(`CREATE ROLE "${rlsRole}" NOLOGIN NOSUPERUSER NOBYPASSRLS`);roleCreated=true;
     await db.query(`GRANT USAGE ON SCHEMA public TO "${rlsRole}"`);
-    await db.query(`GRANT SELECT ON community_tontine_mf_access,community_tontine_role_grants,community_tontine_mf_partner_onboarding,community_tontine_mf_partner_documents,community_tontine_mf_partner_onboarding_audit TO "${rlsRole}"`);
+    await db.query(`GRANT SELECT ON community_tontine_mf_access,community_tontine_role_grants,community_tontine_mf_partner_onboarding,community_tontine_mf_partner_documents,community_tontine_mf_partner_onboarding_audit,community_tontine_mf_upload_reconciliation TO "${rlsRole}"`);
     await db.query("BEGIN");outerTransaction=true;
     await db.query("INSERT INTO organizations(id,name,status,created_at) VALUES($1,$2,'active',now())",[organizationId,"MF partner onboarding integration"]);
+    await db.query("INSERT INTO tpay_tenants(id) VALUES($1)",[tenantId]);
+    await db.query("INSERT INTO tpay_organization_tenants(tenant_id,organization_id) VALUES($1,$2)",[tenantId,organizationId]);
+    await db.query("SELECT set_config('tpay.tenant_id',$1,false)",[tenantId]);
     await db.query("SELECT set_config('tpay.organization_id',$1,false)",[organizationId]);
     await db.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerId]);
     await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[managerId]);
@@ -139,6 +143,14 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     assert.equal(reclaimed.rowCount,1,"a worker can reclaim an expired lease with a new fencing token");
 
     const objectRef="r2://integration-private/community-tontine-mf/"+organizationId+"/"+groupId+"/"+partnerId+"/"+incomplete.id+"/"+randomUUID();
+    const reconciliationId=randomUUID();
+    await db.query(
+      `INSERT INTO community_tontine_mf_upload_reconciliation
+       (id,intent_id,tenant_id,organization_id,tontine_group_id,microfinance_id,onboarding_id,actor_id,
+        upload_attempt_id,private_object_ref,expected_sha256,media_type,expected_size_bytes,state,created_at,updated_at)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'application/pdf',8,'ALLOCATED',clock_timestamp(),clock_timestamp())`,
+      [reconciliationId,intentId,tenantId,organizationId,groupId,partnerId,incomplete.id,managerId,secondAttempt,objectRef,"e".repeat(64)]
+    );
     await db.query(
       `UPDATE community_tontine_mf_partner_upload_intents
        SET status='UPLOADED',private_object_ref=$2,content_sha256=$3,actual_size_bytes=8,
@@ -146,6 +158,11 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
        WHERE id=$1 AND status='UPLOADING' AND upload_attempt_id=$4 AND lease_expires_at>clock_timestamp()`,
       [intentId,objectRef,"e".repeat(64),secondAttempt]
     );
+    const verifiedCandidate=await db.query(
+      "UPDATE community_tontine_mf_upload_reconciliation SET state='VERIFIED' WHERE id=$1 RETURNING id",
+      [reconciliationId]
+    );
+    assert.equal(verifiedCandidate.rowCount,1,"the R2 candidate is verified only after the intent stores matching verified metadata");
     await db.query(
       `INSERT INTO community_tontine_mf_partner_documents
        (id,organization_id,tontine_group_id,onboarding_id,document_type,private_object_ref,sha256,media_type,uploaded_by)
@@ -160,6 +177,11 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
       [intentId,secondAttempt]
     );
     assert.equal(finalized.rowCount,1,"the uploaded intent can be finalized once with its document metadata");
+    const finalizedCandidate=await db.query(
+      "UPDATE community_tontine_mf_upload_reconciliation SET state='FINALIZED' WHERE id=$1 RETURNING id",
+      [reconciliationId]
+    );
+    assert.equal(finalizedCandidate.rowCount,1,"the reconciliation marker is finalized atomically after document finalization");
 
     const expiryIntentId=randomUUID();
     await db.query(
@@ -265,6 +287,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
 
     // FORCE RLS: the partner manager sees only its own partner; community admins see the group.
     await db.query(`SET LOCAL ROLE "${rlsRole}"`);
+    await db.query("SELECT set_config('tpay.tenant_id',$1,true)",[tenantId]);
     await db.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);
     await db.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerId]);
     await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[managerId]);
@@ -272,6 +295,9 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     assert.equal(managerRows.rowCount,2,"partner manager sees only the two applications for its own partner");
     const managerDocuments=await db.query("SELECT id FROM community_tontine_mf_partner_documents WHERE organization_id=$1",[organizationId]);
     assert.equal(managerDocuments.rowCount,5,"partner manager sees all five documents belonging to its own partner, including the finalized upload-intent document");
+    const managerReconciliation=await db.query("SELECT state FROM community_tontine_mf_upload_reconciliation WHERE organization_id=$1",[organizationId]);
+    assert.equal(managerReconciliation.rowCount,1,"the branch manager can inspect its own private upload reconciliation metadata");
+    assert.equal(managerReconciliation.rows[0]?.state,"FINALIZED");
     const managerAudit=await db.query("SELECT id FROM community_tontine_mf_partner_onboarding_audit WHERE organization_id=$1",[organizationId]);
     assert.equal(managerAudit.rowCount,17,"partner manager sees all audit history for its own partner applications, including the finalized upload-intent document");
 
