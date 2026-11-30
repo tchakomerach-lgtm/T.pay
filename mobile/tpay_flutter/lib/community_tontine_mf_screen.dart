@@ -19,6 +19,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
  final _group=TextEditingController();
  final _partner=TextEditingController();
  final _inviteActorId=TextEditingController();
+ final _revokeInvitationId=TextEditingController();
  final _inviteExpiry=TextEditingController(text:DateTime.now().add(const Duration(days:1)).toUtc().toIso8601String());
  final _acceptInvitationId=TextEditingController();
  final _acceptToken=TextEditingController();
@@ -37,7 +38,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
  String _inviteRole='kyc_officer';
  String _documentType='LICENSE';
  late final PendingIdempotencyKeys _pendingKeys=PendingIdempotencyKeys(_idempotencyKey);
- @override void dispose(){_group.dispose();_partner.dispose();_inviteActorId.dispose();_inviteExpiry.dispose();_acceptInvitationId.dispose();_acceptToken.dispose();_consentVersion.dispose();super.dispose();}
+ @override void dispose(){_group.dispose();_partner.dispose();_inviteActorId.dispose();_revokeInvitationId.dispose();_inviteExpiry.dispose();_acceptInvitationId.dispose();_acceptToken.dispose();_consentVersion.dispose();super.dispose();}
  Future<Map<String,dynamic>> _get(String path)async{
   final response=await widget.apiClient!.get(path);
   final raw=await response.transform(utf8.decoder).join();
@@ -99,6 +100,16 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
    if(token is! String||token.isEmpty)throw StateError('COMMUNITY_TONTINE_MF_INVITATION_TOKEN_MISSING');
    if(mounted)setState(()=>_oneTimeToken=token);
    _inviteActorId.clear();
+  }catch(error){if(mounted)setState(()=>_error=error.toString());}
+  finally{if(mounted)setState(()=>_commandBusy=false);}
+ }
+ Future<void> _revokeInvitation()async{
+  final group=_group.text.trim(),partner=_partner.text.trim(),invitationId=_revokeInvitationId.text.trim();
+  if(!_uuid.hasMatch(group)||!_uuid.hasMatch(partner)||!_uuid.hasMatch(invitationId)){setState(()=>_error='COMMUNITY_TONTINE_MF_INVITATION_ID_INVALID');return;}
+  setState(()=>_commandBusy=true);_error=null;
+  try{
+   await _postJson('$_root/invitations/${Uri.encodeComponent(invitationId)}/revoke',{});
+   _revokeInvitationId.clear();
   }catch(error){if(mounted)setState(()=>_error=error.toString());}
   finally{if(mounted)setState(()=>_commandBusy=false);}
  }
@@ -224,6 +235,8 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
      ],onChanged:_commandBusy?null:(value)=>setState(()=>_inviteRole=value??'kyc_officer')),
      TextField(controller:_inviteExpiry,decoration:const InputDecoration(labelText:'Expiration ISO 8601 UTC')),
      FilledButton(onPressed:_commandBusy||!_uuid.hasMatch(_group.text.trim())||!_uuid.hasMatch(_partner.text.trim())||!_uuid.hasMatch(_inviteActorId.text.trim())?null:_inviteStaff,child:const Text('Créer l’invitation')),
+     TextField(controller:_revokeInvitationId,decoration:const InputDecoration(labelText:"UUID de l’invitation à révoquer")),
+      OutlinedButton(onPressed:_commandBusy||!_uuid.hasMatch(_revokeInvitationId.text.trim())?null:_revokeInvitation,child:const Text("Révoquer l’invitation")),
      if(_oneTimeToken!=null)Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
       const Text('Jeton à transmettre une seule fois par un canal sécurisé :',style:TextStyle(fontSize:11)),
       SelectableText(_oneTimeToken!,style:const TextStyle(fontFamily:'monospace')),
