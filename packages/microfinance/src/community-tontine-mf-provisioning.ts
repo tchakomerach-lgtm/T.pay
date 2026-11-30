@@ -90,7 +90,6 @@ export class PostgresCommunityTontineMfProvisioningRepository implements MfStaff
   async createPending(input:MfStaffInvitation & {tokenHash:Buffer;tenantId:string}):Promise<void> {
     await this.db.transaction(async tx=>{
       await tx.query("SELECT set_config('tpay.tenant_id',$1,true)",[input.tenantId]);
-      await tx.query("SELECT set_config('tpay.tenant_id',$1,true)",[input.tenantId]);
       await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[input.organizationId]);
       await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[input.microfinanceId]);
       await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[input.invitedBy]);
