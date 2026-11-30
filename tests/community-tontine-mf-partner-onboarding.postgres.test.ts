@@ -293,16 +293,16 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     await db.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerId]);
     await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[managerId]);
     const deniedIntentId=randomUUID();
-    await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[randomUUID()]);
+    await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[communityAdminId]);
     const deniedUploadError=await captureSqlError("upload_intent_branch_manager_required",()=>db.query(
       `INSERT INTO community_tontine_mf_partner_upload_intents
        (id,organization_id,tontine_group_id,microfinance_id,onboarding_id,actor_id,idempotency_key,
         request_fingerprint,document_type,media_type,declared_size_bytes,expires_at)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'OTHER','application/pdf',8,clock_timestamp()+interval '10 minutes')`,
-      [deniedIntentId,organizationId,groupId,partnerId,incomplete.id,randomUUID(),"denied-upload-"+suffix.slice(0,20),"c".repeat(64)]
+      [deniedIntentId,organizationId,groupId,partnerId,incomplete.id,communityAdminId,"denied-upload-"+suffix.slice(0,20),"c".repeat(64)]
     ));
-    assert.match(String(deniedUploadError),/row-level security|COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED/i,
-      "an actor without an active branch_manager grant cannot reserve a partner document upload");
+    assert.match(String(deniedUploadError),/COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED/i,
+      "a community administrator without a partner branch_manager grant cannot reserve a partner document upload");
     await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[managerId]);
     const managerIntentId=randomUUID();
     const managerIntent=await db.query(
