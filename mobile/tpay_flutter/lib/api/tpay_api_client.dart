@@ -11,7 +11,8 @@ class TPayApiClient{
   _valid();
   if(idempotencyKey.trim().isEmpty)throw ArgumentError('TPAY_IDEMPOTENCY_KEY_REQUIRED');
   if(bytes.isEmpty||bytes.length>15*1024*1024)throw ArgumentError('TPAY_PRIVATE_UPLOAD_SIZE_INVALID');
-  if(!const {'application/pdf','image/jpeg','image/png'}.contains(mediaType))throw ArgumentError('TPAY_PRIVATE_UPLOAD_MEDIA_TYPE_INVALID');
+  const allowedMediaTypes={'application/pdf','image/jpeg','image/png'};
+  if(!allowedMediaTypes.contains(mediaType))throw ArgumentError('TPAY_PRIVATE_UPLOAD_MEDIA_TYPE_INVALID');
   final request=await _client.postUrl(_uri(path));
   request.followRedirects=false;
   request.headers
