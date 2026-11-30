@@ -130,7 +130,7 @@ test("community reviewer receives only verified private document bytes, never th
   async verify(){return {privateObjectRef:"r2://private-bucket/key",sha256:digest,mediaType:"application/pdf"};},
   async read(){return {privateObjectRef:"r2://private-bucket/key",sha256:digest,mediaType:"application/pdf",bytes};}
  };
- const service=new CommunityTontineMfPartnerOnboardingService(repository,storage as any);
+ const service=new CommunityTontineMfPartnerOnboardingService(repository,()=>new Date(),storage as any);
  const result=await service.readDocumentContent({organizationId:randomUUID() as UUID,groupId:randomUUID() as UUID,microfinanceId:randomUUID() as UUID,onboardingId:randomUUID() as UUID,documentId:randomUUID() as UUID},randomUUID() as UUID);
  assert.deepEqual(result.bytes,bytes);
  assert.equal(result.mediaType,"application/pdf");
