@@ -42,6 +42,13 @@ export interface FinalizedCommunityTontineMfUpload {
 function digest(bytes:Uint8Array):string {
   return createHash("sha256").update(bytes).digest("hex");
 }
+function assertUploadSignature(bytes:Uint8Array,mediaType:string):void {
+  const pdf=mediaType==="application/pdf"&&bytes.byteLength>=5&&bytes[0]===0x25&&bytes[1]===0x50&&bytes[2]===0x44&&bytes[3]===0x46&&bytes[4]===0x2d;
+  const jpeg=mediaType==="image/jpeg"&&bytes.byteLength>=3&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff;
+  const pngSignature=[0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a];
+  const png=mediaType==="image/png"&&bytes.byteLength>=pngSignature.length&&pngSignature.every((value,index)=>bytes[index]===value);
+  if(!pdf&&!jpeg&&!png)throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_SIGNATURE_INVALID");
+}
 function validUuid(value:string):boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
@@ -153,6 +160,7 @@ export class CommunityTontineMfPartnerUploadService {
     const mediaType=input.mediaType.trim().toLowerCase();
     if(!MEDIA_TYPES.has(mediaType))throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_MEDIA_TYPE_DENIED");
     if(!(input.bytes instanceof Uint8Array)||input.bytes.byteLength<1||input.bytes.byteLength>MAX_UPLOAD_BYTES)throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_SIZE_INVALID");
+    assertUploadSignature(input.bytes,mediaType);
     const sha256=digest(input.bytes);
     const fingerprint=digest(new TextEncoder().encode(JSON.stringify({
       organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,
