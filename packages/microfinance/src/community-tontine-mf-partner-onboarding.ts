@@ -262,11 +262,42 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::timestamptz,$15,$16,'DRAFT')
          RETURNING *`,
         [input.id,input.organizationId,input.groupId,input.microfinanceId,input.legalName,input.registrationNumber,
-         input.countryCode,input.contactEmail ?? null,input.contactPhone ?? null,input.contractVersion,input.contractSha256,
-         input.contractDocumentRef,input.partnerSignatoryActorId,input.partnerSignedAt,input.submittedBy,actorId]
+         input.countryCode,input.contactEmail ?? null,input.contactPhone ?? null,input.contractVersion ?? null,input.contractSha256 ?? null,
+         input.contractDocumentRef ?? null,input.partnerSignatoryActorId ?? null,input.partnerSignedAt ?? null,input.submittedBy,actorId]
       );
       if (!result.rows[0]) throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_CREATE_FAILED");
       return mapRecord(result.rows[0]);
+    });
+  }
+
+  async getContractDocument(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID},actorId:UUID):Promise<{privateObjectRef:string;sha256:string;mediaType:string}|null>{
+    return this.db.transaction(async tx=>{
+      await this.scope(tx,input.organizationId);
+      await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[input.microfinanceId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[actorId]);
+      await this.assertPartnerManager(tx,input,actorId);
+      const parent=await tx.query("SELECT microfinance_id,status FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3 FOR SHARE",[input.organizationId,input.groupId,input.onboardingId]);
+      if(!parent.rows[0]||parent.rows[0].status!=="DRAFT"||parent.rows[0].microfinance_id!==input.microfinanceId)throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_EDITABLE");
+      const result=await tx.query("SELECT private_object_ref,sha256,media_type FROM community_tontine_mf_partner_documents WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3 AND id=$4 AND document_type='CONTRACT_SIGNED'",[input.organizationId,input.groupId,input.onboardingId,input.documentId]);
+      const row=result.rows[0];
+      return row?{privateObjectRef:String(row.private_object_ref),sha256:String(row.sha256).trim(),mediaType:String(row.media_type).toLowerCase()}:null;
+    });
+  }
+
+  async attachSignedContract(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID;contractVersion:string;contractSha256:string;contractDocumentRef:string;partnerSignatoryActorId:UUID;partnerSignedAt:string},actorId:UUID):Promise<void>{
+    await this.db.transaction(async tx=>{
+      await this.scope(tx,input.organizationId);
+      await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[input.microfinanceId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[actorId]);
+      const parent=await tx.query("SELECT microfinance_id,status,submitted_by FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3 FOR UPDATE",[input.organizationId,input.groupId,input.onboardingId]);
+      if(!parent.rows[0]||parent.rows[0].status!=="DRAFT"||parent.rows[0].microfinance_id!==input.microfinanceId)throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_EDITABLE");
+      if(parent.rows[0].submitted_by===input.partnerSignatoryActorId||input.partnerSignatoryActorId===actorId)throw new Error("COMMUNITY_TONTINE_MF_PARTNER_SIGNATORY_INDEPENDENCE_REQUIRED");
+      await this.assertPartnerManager(tx,input,actorId);
+      const document=await tx.query("SELECT private_object_ref,sha256,media_type FROM community_tontine_mf_partner_documents WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3 AND id=$4 AND document_type='CONTRACT_SIGNED'",[input.organizationId,input.groupId,input.onboardingId,input.documentId]);
+      const evidence=document.rows[0];
+      if(!evidence||String(evidence.private_object_ref)!==input.contractDocumentRef||String(evidence.sha256).trim().toLowerCase()!==input.contractSha256.toLowerCase()||String(evidence.media_type).toLowerCase()!=="application/pdf")throw new Error("COMMUNITY_TONTINE_MF_SIGNED_CONTRACT_EVIDENCE_CHANGED");
+      const updated=await tx.query("UPDATE community_tontine_mf_partner_onboarding SET contract_version=$4,contract_sha256=$5,contract_document_ref=$6,partner_signatory_actor_id=$7,partner_signed_at=$8::timestamptz,last_actor_id=$9,last_modified_at=now(),version=version+1 WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3 AND status='DRAFT' RETURNING id",[input.organizationId,input.groupId,input.onboardingId,input.contractVersion,input.contractSha256,input.contractDocumentRef,input.partnerSignatoryActorId,input.partnerSignedAt,actorId]);
+      if(!updated.rows[0])throw new Error("COMMUNITY_TONTINE_MF_SIGNED_CONTRACT_ATTACH_FAILED");
     });
   }
 
