@@ -101,7 +101,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     const firstClaim=await db.query(
       `UPDATE community_tontine_mf_partner_upload_intents
        SET status='UPLOADING',upload_attempt_id=$2,lease_expires_at=clock_timestamp()+interval '1 second'
-       WHERE id=$1 AND status='RESERVED' AND expires_at>now()
+       WHERE id=$1 AND status='RESERVED' AND expires_at>clock_timestamp()
        RETURNING id`,
       [intentId,firstAttempt]
     );
@@ -146,6 +146,21 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
       [intentId,secondAttempt]
     );
     assert.equal(finalized.rowCount,1,"the uploaded intent can be finalized once with its document metadata");
+
+    const expiryIntentId=randomUUID();
+    await db.query(
+      `INSERT INTO community_tontine_mf_partner_upload_intents
+       (id,organization_id,tontine_group_id,microfinance_id,onboarding_id,actor_id,idempotency_key,
+        request_fingerprint,document_type,media_type,declared_size_bytes,expires_at)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,'OTHER','application/pdf',8,clock_timestamp()+interval '1 second')`,
+      [expiryIntentId,organizationId,groupId,partnerId,incomplete.id,managerId,"expiry-upload-"+suffix.slice(0,20),"d".repeat(64)]
+    );
+    await db.query("SELECT pg_sleep(1.1)");
+    const expired=await db.query(
+      "UPDATE community_tontine_mf_partner_upload_intents SET status='EXPIRED' WHERE id=$1 AND status='RESERVED' AND expires_at<=clock_timestamp() RETURNING id",
+      [expiryIntentId]
+    );
+    assert.equal(expired.rowCount,1,"intent expiry uses wall-clock time even inside a long-running transaction");
 
     await service.submit({organizationId,groupId,microfinanceId:partnerId,onboardingId:incomplete.id},managerId);
     await service.startReview({organizationId,groupId,microfinanceId:partnerId,onboardingId:incomplete.id},communityAdminId);
