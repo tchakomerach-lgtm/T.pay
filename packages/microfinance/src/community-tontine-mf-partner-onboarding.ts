@@ -16,11 +16,11 @@ export interface PartnerOnboardingDraft {
   countryCode: string;
   contactEmail?: string;
   contactPhone?: string;
-  contractVersion: string;
-  contractSha256: string;
-  contractDocumentRef: string;
-  partnerSignatoryActorId: UUID;
-  partnerSignedAt: string;
+  contractVersion?: string;
+  contractSha256?: string;
+  contractDocumentRef?: string;
+  partnerSignatoryActorId?: UUID;
+  partnerSignedAt?: string;
   submittedBy: UUID;
 }
 export interface PartnerOnboardingDocument {
@@ -72,6 +72,8 @@ export interface PrivateObjectVerifier {
 
 export interface PartnerOnboardingRepository {
   createDraft(input: PartnerOnboardingDraft, actorId: UUID): Promise<PartnerOnboardingRecord>;
+  getContractDocument(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID},actorId:UUID):Promise<{privateObjectRef:string;sha256:string;mediaType:string}|null>;
+  attachSignedContract(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID;contractVersion:string;contractSha256:string;contractDocumentRef:string;partnerSignatoryActorId:UUID;partnerSignedAt:string},actorId:UUID):Promise<void>;
   addDocument(input: PartnerOnboardingDocument, actorId: UUID): Promise<void>;
   reviewDocument(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; documentId: UUID; decision: "VERIFIED" | "REJECTED"; reason: string }, actorId: UUID): Promise<void>;
   transition(input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID; to: PartnerOnboardingStatus; reason?: string }, actorId: UUID): Promise<PartnerOnboardingRecord>;
@@ -125,7 +127,7 @@ export class CommunityTontineMfPartnerOnboardingService {
     }
   }
 
-  async createDraft(input: Omit<PartnerOnboardingDraft, "id" | "submittedBy"> & { id?: UUID }, actorId: UUID): Promise<PartnerOnboardingRecord> {
+  async createDraft(input: Omit<PartnerOnboardingDraft, "id" | "submittedBy"> & { id?: UUID; contractVersion:string; contractSha256:string; contractDocumentRef:string; partnerSignatoryActorId:UUID; partnerSignedAt:string }, actorId: UUID): Promise<PartnerOnboardingRecord> {
     if (![actorId,input.organizationId,input.groupId,input.microfinanceId,input.partnerSignatoryActorId].every(value => UUID_PATTERN.test(value))) throw new Error("COMMUNITY_TONTINE_MF_UUID_INVALID");
     if (input.partnerSignatoryActorId === actorId) throw new Error("COMMUNITY_TONTINE_MF_PARTNER_SIGNATORY_INDEPENDENCE_REQUIRED");
     if (!/^[A-Z]{2}$/.test(input.countryCode)) throw new Error("COMMUNITY_TONTINE_MF_COUNTRY_CODE_INVALID");
@@ -148,6 +150,31 @@ export class CommunityTontineMfPartnerOnboardingService {
       contractVersion: required(input.contractVersion, "COMMUNITY_TONTINE_MF_CONTRACT_VERSION_REQUIRED", 80),
       contractSha256, contractDocumentRef
     }, actorId);
+  }
+
+  async createDraftShell(input: Omit<PartnerOnboardingDraft,"id"|"submittedBy"|"contractVersion"|"contractSha256"|"contractDocumentRef"|"partnerSignatoryActorId"|"partnerSignedAt"> & {id?:UUID},actorId:UUID):Promise<PartnerOnboardingRecord>{
+    if(!UUID_PATTERN.test(actorId)||![input.organizationId,input.groupId,input.microfinanceId].every(value=>UUID_PATTERN.test(value)))throw new Error("COMMUNITY_TONTINE_MF_UUID_INVALID");
+    if(!/^[A-Z]{2}$/.test(input.countryCode))throw new Error("COMMUNITY_TONTINE_MF_COUNTRY_CODE_INVALID");
+    const onboardingId=input.id??randomUUID() as UUID;
+    if(!UUID_PATTERN.test(onboardingId))throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_ID_INVALID");
+    return this.repository.createDraft({
+      ...input,id:onboardingId,submittedBy:actorId,
+      legalName:required(input.legalName,"COMMUNITY_TONTINE_MF_LEGAL_NAME_REQUIRED",240),
+      registrationNumber:required(input.registrationNumber,"COMMUNITY_TONTINE_MF_REGISTRATION_NUMBER_REQUIRED",120)
+    },actorId);
+  }
+
+  async attachSignedContract(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID;contractVersion:string;partnerSignatoryActorId:UUID;partnerSignedAt:string},actorId:UUID):Promise<void>{
+    if(![actorId,input.organizationId,input.groupId,input.microfinanceId,input.onboardingId,input.documentId,input.partnerSignatoryActorId].every(value=>UUID_PATTERN.test(value)))throw new Error("COMMUNITY_TONTINE_MF_UUID_INVALID");
+    if(input.partnerSignatoryActorId===actorId)throw new Error("COMMUNITY_TONTINE_MF_PARTNER_SIGNATORY_INDEPENDENCE_REQUIRED");
+    const contractVersion=required(input.contractVersion,"COMMUNITY_TONTINE_MF_CONTRACT_VERSION_REQUIRED",80);
+    const signedAt=Date.parse(input.partnerSignedAt);
+    if(!Number.isFinite(signedAt)||signedAt>this.now().getTime()+60_000)throw new Error("COMMUNITY_TONTINE_MF_PARTNER_SIGNED_AT_INVALID");
+    const evidence=await this.repository.getContractDocument({organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,onboardingId:input.onboardingId,documentId:input.documentId},actorId);
+    if(!evidence||evidence.mediaType!=="application/pdf")throw new Error("COMMUNITY_TONTINE_MF_SIGNED_CONTRACT_DOCUMENT_REQUIRED");
+    if(!HEX_SHA256.test(evidence.sha256)||!PRIVATE_REF_PATTERN.test(evidence.privateObjectRef))throw new Error("COMMUNITY_TONTINE_MF_CONTRACT_EVIDENCE_INVALID");
+    await this.verifyPrivateObject({organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,onboardingId:input.onboardingId,privateObjectRef:evidence.privateObjectRef,expectedSha256:evidence.sha256,expectedMediaType:"application/pdf"});
+    await this.repository.attachSignedContract({...input,contractVersion,contractSha256:evidence.sha256.toLowerCase(),contractDocumentRef:evidence.privateObjectRef},actorId);
   }
 
   async addDocument(input: Omit<PartnerOnboardingDocument, "id" | "uploadedBy">, actorId: UUID): Promise<void> {
