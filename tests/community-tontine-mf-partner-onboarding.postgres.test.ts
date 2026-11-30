@@ -68,6 +68,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     await db.query(`CREATE ROLE "${rlsRole}" NOLOGIN NOSUPERUSER NOBYPASSRLS`);roleCreated=true;
     await db.query(`GRANT USAGE ON SCHEMA public TO "${rlsRole}"`);
     await db.query(`GRANT SELECT ON community_tontine_mf_access,community_tontine_role_grants,community_tontine_mf_partner_onboarding,community_tontine_mf_partner_documents,community_tontine_mf_partner_onboarding_audit,community_tontine_mf_upload_reconciliation TO "${rlsRole}"`);
+    await db.query(`GRANT SELECT,INSERT ON community_tontine_mf_partner_upload_intents TO "${rlsRole}"`);
     await db.query("BEGIN");outerTransaction=true;
     await db.query("INSERT INTO organizations(id,name,status,created_at) VALUES($1,$2,'active',now())",[organizationId,"MF partner onboarding integration"]);
     await db.query("INSERT INTO tpay_tenants(id) VALUES($1)",[tenantId]);
@@ -291,6 +292,28 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     await db.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);
     await db.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerId]);
     await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[managerId]);
+    const deniedIntentId=randomUUID();
+    await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[randomUUID()]);
+    const deniedUploadError=await captureSqlError("upload_intent_branch_manager_required",()=>db.query(
+      `INSERT INTO community_tontine_mf_partner_upload_intents
+       (id,organization_id,tontine_group_id,microfinance_id,onboarding_id,actor_id,idempotency_key,
+        request_fingerprint,document_type,media_type,declared_size_bytes,expires_at)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,'OTHER','application/pdf',8,clock_timestamp()+interval '10 minutes')`,
+      [deniedIntentId,organizationId,groupId,partnerId,incomplete.id,randomUUID(),"denied-upload-"+suffix.slice(0,20),"c".repeat(64)]
+    ));
+    assert.match(String(deniedUploadError),/row-level security|COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED/i,
+      "an actor without an active branch_manager grant cannot reserve a partner document upload");
+    await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[managerId]);
+    const managerIntentId=randomUUID();
+    const managerIntent=await db.query(
+      `INSERT INTO community_tontine_mf_partner_upload_intents
+       (id,organization_id,tontine_group_id,microfinance_id,onboarding_id,actor_id,idempotency_key,
+        request_fingerprint,document_type,media_type,declared_size_bytes,expires_at)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,'OTHER','application/pdf',8,clock_timestamp()+interval '10 minutes')
+       RETURNING id`,
+      [managerIntentId,organizationId,groupId,partnerId,incomplete.id,managerId,"manager-upload-"+suffix.slice(0,20),"b".repeat(64)]
+    );
+    assert.equal(managerIntent.rowCount,1,"an active branch_manager may reserve a document upload in its own partner scope");
     const managerRows=await db.query("SELECT id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1",[organizationId]);
     assert.equal(managerRows.rowCount,2,"partner manager sees only the two applications for its own partner");
     const managerDocuments=await db.query("SELECT id FROM community_tontine_mf_partner_documents WHERE organization_id=$1",[organizationId]);
