@@ -27,7 +27,7 @@ class FakeRepository implements PartnerOnboardingRepository {
   async getDocumentEvidence():Promise<{privateObjectRef:string;sha256:string;mediaType:string;documentType:string}|null>{
     return {privateObjectRef:"r2://private-bucket/community-tontine-mf/scope/document",sha256:"c".repeat(64),mediaType:"application/pdf",documentType:"LICENSE"};
   }
-  async recordDocumentViewed():Promise<void>{this.documentViewed=true;}
+  async recordDocumentViewed():Promise<void>{}
   async attachSignedContract(input:Parameters<PartnerOnboardingRepository["attachSignedContract"]>[0]):Promise<void>{this.contractAttachment=input;}
   async addDocument(): Promise<void> {}
   async reviewDocument(input: Parameters<PartnerOnboardingRepository["reviewDocument"]>[0]): Promise<void> { this.documentReview=input; }
