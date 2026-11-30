@@ -9,15 +9,17 @@ const pdf=new TextEncoder().encode("%PDF-1.7\nprivate evidence fixture");
 const sha256=createHash("sha256").update(pdf).digest("hex");
 const verifiedRef="r2://private-bucket/community-tontine-mf/private-scope/object";
 function fixture(options:{status?:"RESERVED"|"UPLOADED"|"FINALIZED"|"EXPIRED";claimStatus?:"UPLOADING"|"UPLOADED"|"FINALIZED";replayed?:boolean;markError?:Error}={}){
- const calls:{reserved:number;storage:number;marked:any;finalized:number}={reserved:0,storage:0,marked:null,finalized:0};
+ const calls:{reserved:number;storage:number;allocated:any;reviewed:number;marked:any;finalized:number}={reserved:0,storage:0,allocated:null,reviewed:0,marked:null,finalized:0};
  const intentId=uid(),documentId=uid(),attemptId=uid();
  const repository:any={
   reserve:async()=>{calls.reserved++;return {id:intentId,status:options.status??"RESERVED"};},
   claim:async()=>{if(options.claimStatus==="UPLOADING")throw new Error("COMMUNITY_TONTINE_MF_UPLOAD_IN_PROGRESS");return {id:intentId,status:options.claimStatus??"UPLOADING",upload_attempt_id:attemptId};},
+  recordAllocatedObject:async(_scope:any,input:any)=>{calls.allocated=input;},
+  markReconciliationReviewRequired:async()=>{calls.reviewed++;},
   markUploaded:async(_scope:any,input:any)=>{calls.marked=input;if(options.markError)throw options.markError;},
   finalize:async()=>{calls.finalized++;return {documentId,replayed:options.replayed??false};}
  };
- const storage:any={upload:async(input:any)=>{calls.storage++;assert.equal(input.organizationId,scope.organizationId);return {privateObjectRef:verifiedRef,sha256,mediaType:"application/pdf"};}};
+ const storage:any={upload:async(input:any)=>{calls.storage++;assert.equal(input.organizationId,scope.organizationId);await input.onObjectAllocated?.(verifiedRef);return {privateObjectRef:verifiedRef,sha256,mediaType:"application/pdf"};}};
  return {service:new CommunityTontineMfPartnerUploadService(repository,storage),calls,intentId,documentId,attemptId};
 }
 test("private partner upload reserves, claims, verifies, marks and finalizes without exposing R2 reference",async()=>{
@@ -25,6 +27,8 @@ test("private partner upload reserves, claims, verifies, marks and finalizes wit
  const result=await service.upload({...scope,idempotencyKey:"upload-key-0001",documentType:"LICENSE",mediaType:"application/pdf",bytes:pdf});
  assert.deepEqual(result,{intentId,documentId,status:"FINALIZED",replayed:false});
  assert.equal(calls.storage,1);
+ assert.equal(calls.allocated.attemptId,attemptId);
+ assert.equal(calls.allocated.privateObjectRef,verifiedRef);
  assert.equal(calls.marked.attemptId,attemptId);
  assert.equal(calls.marked.privateObjectRef,verifiedRef);
  assert.equal(calls.finalized,1);
@@ -52,6 +56,7 @@ test("a failed fenced database acknowledgement never finalizes the uploaded obje
  const {service,calls}=fixture({markError:new Error("COMMUNITY_TONTINE_MF_UPLOAD_LEASE_LOST")});
  await assert.rejects(()=>service.upload({...scope,idempotencyKey:"upload-key-0005",documentType:"LICENSE",mediaType:"application/pdf",bytes:pdf}),/UPLOAD_LEASE_LOST/);
  assert.equal(calls.storage,1);
+ assert.equal(calls.reviewed,1,"an allocated private object is retained for reconciliation when the fenced acknowledgement fails");
  assert.equal(calls.finalized,0);
 });
 test("upload rejects invalid scope, key, document type, media type and oversize payload before reservation",async()=>{
