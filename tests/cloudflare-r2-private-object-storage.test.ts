@@ -29,9 +29,14 @@ test("Cloudflare R2 uploads with SigV4, server-generated scoped keys and verifie
   const mock=mockFetch();
   const storage=new CloudflareR2PrivateObjectStorage({...config,fetchImpl:mock.fetchImpl});
   const bytes=new TextEncoder().encode("%PDF-1.7 private evidence");
-  const uploaded=await storage.upload({...scope,bytes,mediaType:"application/pdf"});
+  let allocatedReference:string|undefined;
+  const uploaded=await storage.upload({...scope,bytes,mediaType:"application/pdf",onObjectAllocated:async(reference)=>{
+    assert.equal(mock.calls.length,0,"the private candidate must be persisted before the first R2 request");
+    allocatedReference=reference;
+  }});
   assert.match(uploaded.privateObjectRef,/^r2:\/\/tpay-private-test\/community-tontine-mf\//);
   assert.equal(uploaded.sha256,createHash("sha256").update(bytes).digest("hex"));
+  assert.equal(allocatedReference,uploaded.privateObjectRef,"the persisted candidate and verified object must use the same private reference");
   assert.equal(mock.calls.length,2);
   assert.match(mock.calls[0]!.authorization??"",/^AWS4-HMAC-SHA256 /);
   assert.equal(mock.calls[0]!.noneMatch,"*");
