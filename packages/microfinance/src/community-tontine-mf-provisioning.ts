@@ -17,13 +17,14 @@ export interface MfStaffInvitation {
   status: "pending"|"accepted"|"revoked"|"expired"; expiresAt: string;
 }
 export interface CreateMfStaffInvitation {
+  tenantId: string;
   organizationId: UUID; tontineGroupId: UUID; microfinanceId: UUID;
   invitedActorId: UUID; role: CommunityTontineMfRole; expiresAt: string;
 }
 export interface MfStaffProvisioningRepository {
-  createPending(input: MfStaffInvitation & {tokenHash:Buffer}): Promise<void>;
-  accept(input:{organizationId:UUID;microfinanceId:UUID;invitationId:UUID;actorId:UUID;tokenHash:Buffer;consentVersion:string}):Promise<MfStaffInvitation>;
-  revokePending(input:{organizationId:UUID;microfinanceId:UUID;invitationId:UUID;managerActorId:UUID}):Promise<void>;
+  createPending(input: MfStaffInvitation & {tokenHash:Buffer;tenantId:string}): Promise<void>;
+  accept(input:{tenantId:string;organizationId:UUID;microfinanceId:UUID;invitationId:UUID;actorId:UUID;tokenHash:Buffer;consentVersion:string}):Promise<MfStaffInvitation>;
+  revokePending(input:{tenantId:string;organizationId:UUID;microfinanceId:UUID;invitationId:UUID;managerActorId:UUID}):Promise<void>;
   revokeAccess(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;accessId:UUID;managerActorId:UUID}):Promise<void>;
 }
 export class CommunityTontineMfStaffProvisioningService {
@@ -43,11 +44,11 @@ export class CommunityTontineMfStaffProvisioningService {
     const expiry=Date.parse(input.expiresAt), now=this.now().getTime();
     if(!Number.isFinite(expiry)||expiry<=now||expiry>now+7*24*60*60*1000) throw new Error("COMMUNITY_TONTINE_MF_INVITATION_EXPIRY_INVALID");
     const token=randomBytes(32).toString("base64url");
-    const invitation:MfStaffInvitation={id:randomUUID() as UUID,...input,invitedBy:actorId,status:"pending"};
-    await this.invitations.createPending({...invitation,tokenHash:sha256(token)});
+    const invitation:MfStaffInvitation={id:randomUUID() as UUID,organizationId:input.organizationId,tontineGroupId:input.tontineGroupId,microfinanceId:input.microfinanceId,invitedActorId:input.invitedActorId,role:input.role,expiresAt:input.expiresAt,invitedBy:actorId,status:"pending"};
+    await this.invitations.createPending({...invitation,tokenHash:sha256(token),tenantId:input.tenantId});
     return {invitation,token};
   }
-  async accept(input:{organizationId:UUID;microfinanceId:UUID;invitationId:UUID;actorId:UUID;token:string;consentVersion:string}):Promise<MfStaffInvitation> {
+  async accept(input:{tenantId:string;organizationId:UUID;microfinanceId:UUID;invitationId:UUID;actorId:UUID;token:string;consentVersion:string}):Promise<MfStaffInvitation> {
     if(!TOKEN_PATTERN.test(input.token)) throw new Error("COMMUNITY_TONTINE_MF_INVITATION_TOKEN_INVALID");
     if(!input.actorId?.trim()) throw new Error("COMMUNITY_TONTINE_MF_ACTOR_REQUIRED");
     if(!/^[A-Za-z0-9._-]{1,64}$/.test(input.consentVersion)) throw new Error("COMMUNITY_TONTINE_MF_CONSENT_VERSION_REQUIRED");
@@ -60,7 +61,7 @@ export class CommunityTontineMfStaffProvisioningService {
     if(!persisted || persisted.id!==manager.id) throw new Error("COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED");
     await this.invitations.revokeAccess({...input,managerActorId:actorId});
   }
-  async revoke(manager:CommunityTontineMfAccess,input:{organizationId:UUID;microfinanceId:UUID;invitationId:UUID},actorId:UUID):Promise<void> {
+  async revoke(manager:CommunityTontineMfAccess,input:{tenantId:string;organizationId:UUID;microfinanceId:UUID;invitationId:UUID},actorId:UUID):Promise<void> {
     if(manager.role!=="branch_manager" || manager.status!=="active" || manager.actorId!==actorId ||
       manager.organizationId!==input.organizationId || manager.microfinanceId!==input.microfinanceId) throw new Error("COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED");
     const persisted=await this.access.getActive(input.organizationId,manager.tontineGroupId,input.microfinanceId,"branch_manager",actorId);
