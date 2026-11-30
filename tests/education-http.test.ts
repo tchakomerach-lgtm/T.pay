@@ -264,3 +264,20 @@ test("Community MF binary upload enforces the 15 MiB streaming ceiling before op
   assert.equal(databaseOpened,false);
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
+
+
+test("branch-manager member permission cannot review or approve partner evidence",async()=>{
+ const managerAuth={...auth(),principal:{...auth().principal,permissions:["community.members.manage"] as any}};
+ let databaseOpened=false;
+ const server=createSchoolApiServer({db:db() as any,authenticate:async()=>managerAuth,syncClient:()=>{databaseOpened=true;throw new Error("DATABASE_SHOULD_NOT_OPEN");}});
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/22222222-2222-4222-8222-222222222222/partners/33333333-3333-4333-8333-333333333333/onboarding/44444444-4444-4444-8444-444444444444/approve`,{
+   method:"POST",headers:{"content-type":"application/json","x-idempotency-key":"approval-denied-001"},body:JSON.stringify({reason:"Approval test"})
+  });
+  const body=await response.json() as any;
+  assert.equal(response.status,403);
+  assert.equal(body.code,"API_AUTH_INSUFFICIENT");
+  assert.equal(databaseOpened,false);
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
