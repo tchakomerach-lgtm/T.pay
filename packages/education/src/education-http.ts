@@ -112,6 +112,7 @@ function route(path:string){
      if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="contract")return ["community-mf-contract-attach",parts[3],parts[5],parts[7]] as const;
      if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="submit")return ["community-mf-onboarding-submit",parts[3],parts[5],parts[7]] as const;
      if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&["start-review","approve","reject","suspend","revoke"].includes(parts[8]??""))return ["community-mf-onboarding-"+parts[8],parts[3],parts[5],parts[7]] as const;
+     if(parts.length===11&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="documents"&&parts[9]&&parts[10]==="content")return ["community-mf-document-content",parts[3],parts[5],parts[7],parts[9]] as const;
      if(parts.length===11&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="documents"&&parts[9]&&parts[10]==="review")return ["community-mf-document-review",parts[3],parts[5],parts[7],parts[9]] as const;
      if(parts.length===8&&parts[6]==="onboarding"&&parts[7])return ["community-mf-onboarding-detail",parts[3],parts[5],parts[7]] as const;
      if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="documents")return ["community-mf-document-upload",parts[3],parts[5],parts[7]] as const;
@@ -147,6 +148,7 @@ function permissionFor(kind:string,method="POST",action=""):Permission{
    if(method!=="GET")throw new Error("COMMUNITY_TONTINE_MF_READ_METHOD_REQUIRED");
    return "community.tontine.read";
  }
+ if(kind==="community-mf-document-content"){if(method!=="GET")throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_CONTENT_METHOD_REQUIRED");return "community.admission.decide";}
  if(kind==="community-mf-document-review"){if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_COMMAND_METHOD_REQUIRED");return "community.admission.decide";}
  if(["community-mf-onboarding-start-review","community-mf-onboarding-approve","community-mf-onboarding-reject","community-mf-onboarding-suspend","community-mf-onboarding-revoke"].includes(kind)){if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_COMMAND_METHOD_REQUIRED");return "community.admission.decide";}
  if(["community-mf-invite","community-mf-invitation","community-mf-access-revoke","community-mf-document-upload","community-mf-onboarding-create","community-mf-contract-attach","community-mf-onboarding-submit"].includes(kind)){
@@ -324,6 +326,16 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        const provisioningRepository=new PostgresCommunityTontineMfProvisioningRepository(executor);
        const provisioning=new CommunityTontineMfStaffProvisioningService(accessRepository,provisioningRepository,()=>deps.now?.()??new Date());
        try{
+         if(r[0]==="community-mf-document-content"){
+           const groupId=String(r[1]??""),microfinanceId=String(r[2]??""),onboardingId=String(r[3]??""),documentId=String(r[4]??"");
+           if(![groupId,microfinanceId,onboardingId,documentId].every(value=>/^[0-9a-f-]{36}$/i.test(value)))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_ID_INVALID");
+           const onboardingService=new CommunityTontineMfPartnerOnboardingService(new PostgresCommunityTontineMfPartnerOnboardingRepository(executor),()=>deps.now?.()??new Date(),deps.privateObjectStorage);
+           const verified=await onboardingService.readDocumentContent({organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,onboardingId:onboardingId as any,documentId:documentId as any},auth.principal.userId as any);
+           const extension=verified.mediaType==="application/pdf"?"pdf":verified.mediaType==="image/png"?"png":"jpg";
+           res.writeHead(200,{"content-type":verified.mediaType,"content-length":String(verified.bytes.byteLength),"content-disposition":'inline; filename="community-evidence.'+extension+'"',"cache-control":"private, no-store, max-age=0","pragma":"no-cache","x-content-type-options":"nosniff","referrer-policy":"no-referrer","cross-origin-resource-policy":"same-origin"});
+           res.end(Buffer.from(verified.bytes));
+           return;
+         }
          if(r[0]==="community-mf-document-review"){
            const groupId=String(r[1]??""),microfinanceId=String(r[2]??""),onboardingId=String(r[3]??""),documentId=String(r[4]??"");
            if(![groupId,microfinanceId,onboardingId,documentId].every(value=>/^[0-9a-f-]{36}$/i.test(value)))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_ID_INVALID");
