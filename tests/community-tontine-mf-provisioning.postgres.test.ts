@@ -109,8 +109,17 @@ test("Community Tontine MF invitation consumes temporary Identity authority and 
   assert.equal(managerScope.rows[0]?.is_manager,true,"the current actor must retain a live branch_manager grant during revocation");
   const revoked=await db.query("SELECT tpay_revoke_community_tontine_mf_staff_access($1,$2,$3,$4,$5) AS revoked",[org,group,partner,accessId,manager]).catch((error:any)=>{throw new Error("REVOKE_FUNCTION_FAILED: "+String(error));});
   assert.equal(revoked.rows[0]?.revoked,true,"branch manager can revoke an active agent access");
-  const visibleMapping=await db.query("SELECT permission_grant_id FROM community_tontine_mf_access_identity_grants WHERE access_id=$1 AND organization_id=$2 AND revoked_at IS NULL",[accessId,org]).catch((error:any)=>{throw new Error("MAPPING_SELECT_FAILED: "+String(error));});
+  const managerScopeAfter=await db.query("SELECT public.tpay_current_tenant_id() AS tenant_id,public.tpay_current_organization_id() AS organization_id,public.tpay_current_microfinance_actor_id() AS actor_id,public.tpay_is_current_mf_branch_manager($1,$2,$3) AS is_manager",[org,group,partner]);
+  assert.equal(managerScopeAfter.rows[0]?.is_manager,true,"branch-manager authority must remain active after revoking the agent");
+  const visibleMapping=await db.query("SELECT permission_grant_id,tenant_id,organization_id,tontine_group_id,microfinance_id,actor_id,revoked_at FROM community_tontine_mf_access_identity_grants WHERE access_id=$1 AND organization_id=$2 AND revoked_at IS NULL",[accessId,org]).catch((error:any)=>{throw new Error("MAPPING_SELECT_FAILED: "+String(error));});
   assert.equal(visibleMapping.rowCount,1,"a current branch manager can inspect only active mappings in its own partner scope");
+  assert.equal(visibleMapping.rows[0]?.tenant_id,tenant);
+  assert.equal(visibleMapping.rows[0]?.organization_id,org);
+  assert.equal(visibleMapping.rows[0]?.tontine_group_id,group);
+  assert.equal(visibleMapping.rows[0]?.microfinance_id,partner);
+  assert.equal(visibleMapping.rows[0]?.actor_id,agent);
+  const policies=await db.query("SELECT cmd,qual,with_check FROM pg_policies WHERE schemaname='public' AND tablename='community_tontine_mf_access_identity_grants' AND cmd='UPDATE'");
+  assert.equal(policies.rowCount,1);
   const mapping=await db.query("UPDATE community_tontine_mf_access_identity_grants SET revoked_at=clock_timestamp() WHERE access_id=$1 AND organization_id=$2 AND revoked_at IS NULL RETURNING permission_grant_id",[accessId,org]).catch((error:any)=>{throw new Error("MAPPING_UPDATE_FAILED: "+String(error));});
   assert.equal(mapping.rowCount,1,"manager revocation invalidates the linked Identity grant");
   await db.query("UPDATE identity_permission_grants SET revoked_at=clock_timestamp() WHERE id=$1 AND tenant_id=$2 AND organization_id=$3 AND revoked_at IS NULL",[mapping.rows[0]?.permission_grant_id,tenant,org]);
