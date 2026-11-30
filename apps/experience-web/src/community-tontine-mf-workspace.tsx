@@ -1,4 +1,4 @@
-import {useCallback,useState} from "react";
+import {useCallback,useEffect,useState} from "react";
 import type {TPayApi} from "./api.js";
 
 type Portfolio={
@@ -33,6 +33,9 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  const [onboarding,setOnboarding]=useState<Onboarding[]>([]);
  const [selectedOnboarding,setSelectedOnboarding]=useState<Onboarding|null>(null);
  const [documents,setDocuments]=useState<OnboardingDocument[]>([]);
+ const [previewUrl,setPreviewUrl]=useState<string|null>(null);
+ const [previewType,setPreviewType]=useState<string|null>(null);
+ const [viewedDocumentIds,setViewedDocumentIds]=useState<Set<string>>(()=>new Set());
  const [loading,setLoading]=useState(false);
  const [detailLoading,setDetailLoading]=useState(false);
  const [busy,setBusy]=useState(false);
@@ -62,6 +65,23 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
   const response=await api.command(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
   return readEnvelope<unknown>(response,"COMMUNITY_TONTINE_MF_COMMAND_FAILED");
  },[api]);
+ useEffect(()=>()=>{if(previewUrl)URL.revokeObjectURL(previewUrl);},[previewUrl]);
+ const previewDocument=async(documentId:string)=>{
+  if(!api||!selectedOnboarding)return;
+  setBusy(true);setError(null);
+  try{
+   const path=onboardingRoot+"/"+encodeURIComponent(selectedOnboarding.id)+"/documents/"+encodeURIComponent(documentId)+"/content";
+   const response=await api.request(path);
+   if(!response.ok){const body=await response.json().catch(()=>null);throw new Error(errorCode(body,"COMMUNITY_TONTINE_MF_DOCUMENT_CONTENT_FAILED"));}
+   const type=(response.headers.get("content-type")??"").split(";")[0]!;
+   if(!["application/pdf","image/jpeg","image/png"].includes(type))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_CONTENT_TYPE_INVALID");
+   const blob=await response.blob();
+   const url=URL.createObjectURL(blob);
+   setPreviewUrl(url);setPreviewType(type);
+   setViewedDocumentIds(previous=>new Set(previous).add(documentId));
+  }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_DOCUMENT_CONTENT_FAILED");}
+  finally{setBusy(false);}
+ };
  const loadOnboardingDetail=useCallback(async(id:string)=>{
   if(!api)return;
   setDetailLoading(true);setError(null);setSelectedOnboarding(null);setDocuments([]);
@@ -283,14 +303,20 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
   </article>
   {onboarding.length===0?<article className="notice">Aucune candidature enregistrée pour ce partenaire.</article>:<div className="module-grid">{onboarding.map(item=><article className="notice" key={item.id}><b>{item.legal_name}</b><p>{item.registration_number} · {item.country_code}</p><span className="state">{item.status}</span><p>Version du dossier : {item.version}</p><button type="button" onClick={()=>void loadOnboardingDetail(item.id)} disabled={detailLoading}>Consulter le dossier</button></article>)}</div>}
   {detailLoading&&<article className="notice">Chargement du dossier…</article>}
+  {previewUrl&&<article className="notice">
+   <div className="section-title"><b>Aperçu sécurisé du justificatif</b><button type="button" onClick={()=>{URL.revokeObjectURL(previewUrl);setPreviewUrl(null);setPreviewType(null);}}>Fermer l’aperçu</button></div>
+   {previewType==="application/pdf"?<iframe title="Justificatif partenaire" src={previewUrl} style={{width:"100%",height:"70vh",border:0}}/>:<img alt="Justificatif partenaire" src={previewUrl} style={{maxWidth:"100%",maxHeight:"70vh",objectFit:"contain"}}/>}
+  </article>}
   {selectedOnboarding&&<article className="notice">
    <b>{selectedOnboarding.legal_name} · {selectedOnboarding.status}</b>
    <p>Référence : {selectedOnboarding.registration_number} · Version {selectedOnboarding.version}</p>
    <h3>Justificatifs privés</h3>
    {documents.length===0?<p>Aucun justificatif enregistré.</p>:documents.map(doc=><div key={doc.id} className="module-grid">
     <p>{doc.document_type} · <span className="state">{doc.review_status}</span>{doc.review_reason?" · "+doc.review_reason:""}</p>
+    <button type="button" disabled={busy} onClick={()=>void previewDocument(doc.id)}>Visualiser la pièce</button>
+    {selectedOnboarding.status==="UNDER_REVIEW"&&doc.review_status==="PENDING"&&!viewedDocumentIds.has(doc.id)&&<small>Ouvrir la pièce avant toute décision.</small>}
     {selectedOnboarding.status==="DRAFT"&&doc.document_type==="CONTRACT_SIGNED"&&!selectedOnboarding.contract_attached&&<button type="button" disabled={busy} onClick={()=>void attachContract(doc.id)}>Lier le contrat signé</button>}
-    {selectedOnboarding.status==="UNDER_REVIEW"&&doc.review_status==="PENDING"&&<div className="module-grid"><button type="button" disabled={busy} onClick={()=>void reviewDocument(doc.id,"VERIFIED")}>Valider</button><button type="button" disabled={busy} onClick={()=>void reviewDocument(doc.id,"REJECTED")}>Rejeter</button></div>}
+    {selectedOnboarding.status==="UNDER_REVIEW"&&doc.review_status==="PENDING"&&viewedDocumentIds.has(doc.id)&&<div className="module-grid"><button type="button" disabled={busy} onClick={()=>void reviewDocument(doc.id,"VERIFIED")}>Valider</button><button type="button" disabled={busy} onClick={()=>void reviewDocument(doc.id,"REJECTED")}>Rejeter</button></div>}
    </div>)}
    {selectedOnboarding.status==="DRAFT"&&<>
     <label>Type de justificatif<select value={documentType} onChange={event=>setDocumentType(event.target.value)}>{DOCUMENT_TYPES.map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>
