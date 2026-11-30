@@ -151,7 +151,10 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
      _metric('Éligibles','${value('eligiblePayoutMinor')} $currency'),
      _metric('Exceptions',value('unsettledExceptionCount')),
     ]),
-    const SizedBox(height:14),Text('CANDIDATURES ET CONTRATS (${_onboarding.length})',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:13)),
+    const SizedBox(height:14),Row(children:[
+     Expanded(child:Text('CANDIDATURES ET CONTRATS (${_onboarding.length})',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:13))),
+     OutlinedButton.icon(onPressed:_commandBusy?null:_createDraft,icon:const Icon(Icons.add,size:16),label:const Text('Nouveau dossier')),
+    ]),
     if(_onboarding.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(12),child:Text('Aucun dossier contractuel pour ce partenaire.',style:TextStyle(color:_mfMuted)))),
     for(final item in _onboarding)Card(child:ListTile(
      leading:const Icon(Icons.assignment_outlined,color:_mfGreen),
@@ -163,12 +166,43 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
     if(_detailLoading)const LinearProgressIndicator(),
     if(_selectedOnboarding!=null)Card(child:Padding(padding:const EdgeInsets.all(13),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
      Text('${_selectedOnboarding!['legal_name']} · ${_selectedOnboarding!['status']}',style:const TextStyle(fontWeight:FontWeight.w900)),
-     const SizedBox(height:8),const Text('Justificatifs',style:TextStyle(fontWeight:FontWeight.w800)),
+     const SizedBox(height:8),const Text('Justificatifs privés',style:TextStyle(fontWeight:FontWeight.w800)),
      if(_onboardingDocuments.isEmpty)const Text('Aucun justificatif enregistré.',style:TextStyle(color:_mfMuted)),
      for(final doc in _onboardingDocuments)Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Row(children:[
       Expanded(child:Text((doc['document_type']??'Document').toString(),style:const TextStyle(fontSize:11))),
       Text((doc['review_status']??'PENDING').toString(),style:const TextStyle(fontSize:10,fontWeight:FontWeight.w800,color:_mfGreen)),
+      if(_selectedOnboarding!['status']=='UNDER_REVIEW'&&doc['review_status']=='PENDING')PopupMenuButton<String>(
+       tooltip:'Décision sur le justificatif',
+       onSelected:(decision)=>_reviewDocument((doc['id']??'').toString(),decision),
+       itemBuilder:(context)=>const [PopupMenuItem(value:'VERIFIED',child:Text('Valider')),PopupMenuItem(value:'REJECTED',child:Text('Rejeter'))],
+      ),
      ])),
+     if(_selectedOnboarding!['status']=='DRAFT')...[
+      const Divider(),
+      DropdownButtonFormField<String>(value:_documentType,decoration:const InputDecoration(labelText:'Type de justificatif'),items:const [
+       DropdownMenuItem(value:'LICENSE',child:Text('Licence / agrément')),
+       DropdownMenuItem(value:'REGISTRATION_CERTIFICATE',child:Text('Certificat d’enregistrement')),
+       DropdownMenuItem(value:'SIGNATORY_MANDATE',child:Text('Mandat du signataire')),
+       DropdownMenuItem(value:'CONTRACT_SIGNED',child:Text('Contrat signé')),
+       DropdownMenuItem(value:'TAX_DOCUMENT',child:Text('Document fiscal')),
+       DropdownMenuItem(value:'OTHER',child:Text('Autre')),
+      ],onChanged:_commandBusy?null:(value)=>setState(()=>_documentType=value??'LICENSE')),
+      const SizedBox(height:8),
+      Wrap(spacing:8,runSpacing:8,children:[
+       OutlinedButton.icon(onPressed:_commandBusy?null:_uploadDocument,icon:const Icon(Icons.upload_file),label:const Text('Téléverser · PDF/JPEG/PNG')),
+       FilledButton.icon(onPressed:_commandBusy?null:()=>_onboardingAction('submit'),icon:const Icon(Icons.send),label:const Text('Soumettre le dossier')),
+      ]),
+     ],
+     if(_selectedOnboarding!['status']=='SUBMITTED')FilledButton.icon(onPressed:_commandBusy?null:()=>_onboardingAction('start-review'),icon:const Icon(Icons.fact_check),label:const Text('Démarrer l’examen communautaire')),
+     if(_selectedOnboarding!['status']=='UNDER_REVIEW')Wrap(spacing:8,runSpacing:8,children:[
+      FilledButton.icon(onPressed:_commandBusy?null:()=>_decisionWithReason('approve'),icon:const Icon(Icons.verified),label:const Text('Approuver')),
+      OutlinedButton.icon(onPressed:_commandBusy?null:()=>_decisionWithReason('reject'),icon:const Icon(Icons.cancel_outlined),label:const Text('Rejeter')),
+     ]),
+     if(_selectedOnboarding!['status']=='APPROVED')Wrap(spacing:8,runSpacing:8,children:[
+      OutlinedButton.icon(onPressed:_commandBusy?null:()=>_decisionWithReason('suspend'),icon:const Icon(Icons.pause_circle_outline),label:const Text('Suspendre')),
+      OutlinedButton.icon(onPressed:_commandBusy?null:()=>_decisionWithReason('revoke'),icon:const Icon(Icons.block),label:const Text('Révoquer')),
+     ]),
+     if(_commandBusy)const LinearProgressIndicator(),
     ]))),
     const SizedBox(height:14),Text('RAPPROCHEMENTS OUVERTS (${_exceptions.length})',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:13)),
     if(_exceptions.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(12),child:Text('Aucun écart ouvert pour ce partenaire.',style:TextStyle(color:_mfMuted)))),
@@ -179,7 +213,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
     )),
    ],
    const SizedBox(height:12),
-   const Card(child:Padding(padding:EdgeInsets.all(13),child:Text('Parcours livré ici : consultation sécurisée du portefeuille et des rapprochements. Collecte, KYC, décaissement, callbacks opérateur et écritures financières restent indisponibles tant que les routes de commande et preuves Financial Core ne sont pas intégrées.',style:TextStyle(fontSize:10,color:_mfMuted)))),
+   const Card(child:Padding(padding:EdgeInsets.all(13),child:Text('Parcours livré ici : création du dossier, téléversement privé des justificatifs, rattachement du contrat signé, soumission et décisions communautaires avec séparation des rôles. KYC opérationnel, collectes, paiements, décaissements, callbacks TMoney/Flooz et écritures financières restent désactivés jusqu’aux intégrations et preuves Financial Core.',style:TextStyle(fontSize:10,color:_mfMuted)))),
   ]);
  }
 }
