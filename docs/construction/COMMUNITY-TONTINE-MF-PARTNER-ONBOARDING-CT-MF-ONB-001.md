@@ -88,3 +88,30 @@ Core, invokes this adapter server-side, persists metadata through the onboarding
 service in one idempotent workflow, and never returns the opaque object reference
 to the browser. Configure the R2 bucket with public access disabled and restrict
 the token to the single bucket with only the required object read/write permissions.
+
+
+## Private partner-document upload contract — implementation increment
+
+The binary document command is scoped to one organization, tontine group, microfinance partner and onboarding record:
+
+`POST /v1/community-tontine-mf/groups/{groupId}/partners/{microfinanceId}/onboarding/{onboardingId}/documents`
+
+Required request headers:
+- `Authorization: Bearer <session>`
+- `Content-Type: application/pdf | image/jpeg | image/png`
+- `X-Idempotency-Key: 12–128 characters`
+- `X-Tpay-Document-Type: LICENSE | REGISTRATION_CERTIFICATE | SIGNATORY_MANDATE | CONTRACT_SIGNED | TAX_DOCUMENT | OTHER`
+
+The body is the raw binary file, not JSON or base64. The server enforces a 15 MiB ceiling while streaming, validates the media signature before reserving an intent, derives the SHA-256 and request fingerprint server-side, and never accepts an object reference, digest, URL or storage key from the client.
+
+The command requires the Identity Core `community.members.manage` permission and a live PostgreSQL `branch_manager` grant in the exact group/partner scope. PostgreSQL reserves the idempotency key for 30 minutes and grants a five-minute upload lease. A worker must claim or reclaim an expired lease with a new fencing token before writing to storage. The R2 adapter uses server-generated scoped keys, conditional `If-None-Match: *`, private S3-compatible access, readback, media-signature validation and SHA-256 recomputation.
+
+After readback verification, PostgreSQL records the verified object metadata and finalizes the partner document and upload intent in one transaction. The API returns only the document ID, final status and replay flag; the private R2 reference is never returned or logged. A lost lease, idempotency mismatch, invalid signature, oversized payload or unavailable storage fails closed. The runtime may start without R2 configured for read-only use; document uploads return HTTP 503 until all required server-side R2 variables are configured.
+
+### Explicitly not certified by this increment
+
+- No live Cloudflare R2 bucket or credentials have been supplied or exercised.
+- No orphan-object deletion is implemented; the adapter intentionally has no delete operation. A later reconciliation process must identify inaccessible objects without exposing references and must not delete automatically.
+- No scheduled expired-intent cleanup, operational reconciliation dashboard or alerting is certified yet.
+- No full browser/Flutter upload UX or end-to-end upload on physical Android device is certified yet.
+- This API increment does not activate TMoney/Flooz or add any Ledger write path.
