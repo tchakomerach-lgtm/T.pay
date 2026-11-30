@@ -7,10 +7,12 @@ type Portfolio={
  missedContributionCount:number;scheduledPayoutMinor:string;eligiblePayoutMinor:string;unsettledExceptionCount:number;
 };
 type Reconciliation=Record<string,unknown>;
-type Onboarding={id:string;legal_name:string;registration_number:string;country_code:string;status:string;submitted_at?:string;created_at:string;version:number};
+type Onboarding={id:string;legal_name:string;registration_number:string;country_code:string;status:string;submitted_at?:string;created_at:string;version:number;contract_attached?:boolean;contractAttached?:boolean};
 type OnboardingDocument={id:string;document_type:string;review_status:string;uploaded_at:string;reviewed_at?:string;review_reason?:string|null};
-type Envelope<T>={data?:{portfolio?:T;items?:T[];onboarding?:T;documents?:OnboardingDocument[]};error?:{code?:string;message?:string}};
+type Envelope<T>={data?:{portfolio?:T;items?:T[];onboarding?:T;documents?:OnboardingDocument[];document?:{id:string}};error?:{code?:string;message?:string}};
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const DOCUMENT_TYPES=[["LICENSE","Licence / agrément"],["REGISTRATION_CERTIFICATE","Certificat d’enregistrement"],["SIGNATORY_MANDATE","Mandat du signataire"],["CONTRACT_SIGNED","Contrat signé"],["TAX_DOCUMENT","Document fiscal"],["OTHER","Autre"]] as const;
+const errorCode=(body:unknown,fallback:string)=>body&&typeof body==="object"&&"error" in body&&body.error&&typeof body.error==="object"&&"code" in body.error&&typeof body.error.code==="string"?body.error.code:fallback;
 
 export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  const [groupId,setGroupId]=useState("");
@@ -22,44 +24,137 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  const [documents,setDocuments]=useState<OnboardingDocument[]>([]);
  const [loading,setLoading]=useState(false);
  const [detailLoading,setDetailLoading]=useState(false);
+ const [busy,setBusy]=useState(false);
  const [error,setError]=useState<string|null>(null);
+ const [legalName,setLegalName]=useState("");
+ const [registrationNumber,setRegistrationNumber]=useState("");
+ const [countryCode,setCountryCode]=useState("TG");
+ const [contactEmail,setContactEmail]=useState("");
+ const [contactPhone,setContactPhone]=useState("");
+ const [documentType,setDocumentType]=useState<string>("LICENSE");
+
+ const root="/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/partners/"+encodeURIComponent(microfinanceId);
+ const onboardingRoot=root+"/onboarding";
+ const readEnvelope=async<T,>(response:Response,fallback:string):Promise<Envelope<T>>=>{
+  const body=await response.json() as Envelope<T>;
+  if(!response.ok)throw new Error(errorCode(body,fallback));
+  return body;
+ };
+ const command=useCallback(async(path:string,payload:Record<string,unknown>)=>{
+  if(!api)throw new Error("SESSION_AUTHENTIFIEE_REQUISE");
+  const response=await api.command(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
+  return readEnvelope<unknown>(response,"COMMUNITY_TONTINE_MF_COMMAND_FAILED");
+ },[api]);
+ const loadOnboardingDetail=useCallback(async(id:string)=>{
+  if(!api)return;
+  setDetailLoading(true);setError(null);setSelectedOnboarding(null);setDocuments([]);
+  try{
+   const path=onboardingRoot+"/"+encodeURIComponent(id);
+   const body=await readEnvelope<Onboarding>(await api.request(path),"COMMUNITY_TONTINE_MF_ONBOARDING_DETAIL_UNAVAILABLE");
+   if(!body.data?.onboarding)throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_DETAIL_INVALID");
+   setSelectedOnboarding(body.data.onboarding);
+   setDocuments(Array.isArray(body.data.documents)?body.data.documents:[]);
+  }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_ONBOARDING_DETAIL_FAILED");}
+  finally{setDetailLoading(false);}
+ },[api,onboardingRoot]);
  const load=useCallback(async()=>{
   if(!api){setError("SESSION_AUTHENTIFIEE_REQUISE");return;}
   if(!UUID.test(groupId)||!UUID.test(microfinanceId)){setError("Identifiants de groupe et de microfinance au format UUID requis.");return;}
   setLoading(true);setError(null);setPortfolio(null);setExceptions([]);setOnboarding([]);setSelectedOnboarding(null);setDocuments([]);
   try{
-   const root="/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/partners/"+encodeURIComponent(microfinanceId);
-   const query="?microfinanceId="+encodeURIComponent(microfinanceId);
-   const [portfolioResponse,reconciliationResponse,onboardingResponse]=await Promise.all([
-    api.request("/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/portfolio"+query),
-    api.request("/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/reconciliation"+query),
-    api.request(root+"/onboarding")
-   ]);
-   const portfolioBody=await portfolioResponse.json() as Envelope<Portfolio>;
-   if(!portfolioResponse.ok||!portfolioBody.data?.portfolio)throw new Error(portfolioBody.error?.code??"COMMUNITY_TONTINE_MF_PORTFOLIO_UNAVAILABLE");
-   const reconciliationBody=await reconciliationResponse.json() as Envelope<Reconciliation>;
-   if(!reconciliationResponse.ok)throw new Error(reconciliationBody.error?.code??"COMMUNITY_TONTINE_MF_RECONCILIATION_UNAVAILABLE");
-   const onboardingBody=await onboardingResponse.json() as Envelope<Onboarding>;
-   if(!onboardingResponse.ok)throw new Error(onboardingBody.error?.code??"COMMUNITY_TONTINE_MF_ONBOARDING_UNAVAILABLE");
-   setPortfolio(portfolioBody.data.portfolio);
-   setExceptions(Array.isArray(reconciliationBody.data?.items)?reconciliationBody.data.items:[]);
+   const onboardingBody=await readEnvelope<Onboarding>(await api.request(onboardingRoot),"COMMUNITY_TONTINE_MF_ONBOARDING_UNAVAILABLE");
    setOnboarding(Array.isArray(onboardingBody.data?.items)?onboardingBody.data.items:[]);
+   const query="?microfinanceId="+encodeURIComponent(microfinanceId);
+   try{
+    const portfolioBody=await readEnvelope<Portfolio>(await api.request("/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/portfolio"+query),"COMMUNITY_TONTINE_MF_PORTFOLIO_UNAVAILABLE");
+    setPortfolio(portfolioBody.data?.portfolio??null);
+   }catch{setPortfolio(null);}
+   try{
+    const reconciliationBody=await readEnvelope<Reconciliation>(await api.request("/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/reconciliation"+query),"COMMUNITY_TONTINE_MF_RECONCILIATION_UNAVAILABLE");
+    setExceptions(Array.isArray(reconciliationBody.data?.items)?reconciliationBody.data.items:[]);
+   }catch{setExceptions([]);}
   }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_LOAD_FAILED");}
   finally{setLoading(false);}
- },[api,groupId,microfinanceId]);
- const loadOnboardingDetail=useCallback(async(id:string)=>{
-  if(!api)return;
-  setDetailLoading(true);setError(null);setSelectedOnboarding(null);setDocuments([]);
+ },[api,groupId,microfinanceId,onboardingRoot]);
+ const createDraft=async()=>{
+  setBusy(true);setError(null);
   try{
-   const path="/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/partners/"+encodeURIComponent(microfinanceId)+"/onboarding/"+encodeURIComponent(id);
-   const response=await api.request(path);
-   const body=await response.json() as Envelope<Onboarding>;
-   if(!response.ok||!body.data?.onboarding)throw new Error(body.error?.code??"COMMUNITY_TONTINE_MF_ONBOARDING_DETAIL_UNAVAILABLE");
-   setSelectedOnboarding(body.data.onboarding);
-   setDocuments(Array.isArray(body.data.documents)?body.data.documents:[]);
-  }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_ONBOARDING_DETAIL_FAILED");}
-  finally{setDetailLoading(false);}
- },[api,groupId,microfinanceId]);
+   const body=await command(onboardingRoot+"/drafts",{legalName,registrationNumber,countryCode:countryCode.trim().toUpperCase(),contactEmail,contactPhone});
+   const item=body.data?.onboarding as Onboarding|undefined;
+   if(!item?.id)throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_CREATE_INVALID");
+   setLegalName("");setRegistrationNumber("");setContactEmail("");setContactPhone("");
+   await load();await loadOnboardingDetail(item.id);
+  }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_ONBOARDING_CREATE_FAILED");}
+  finally{setBusy(false);}
+ };
+ const uploadDocument=async(file:File|null)=>{
+  if(!api||!selectedOnboarding||!file)return;
+  if(file.size<1||file.size>15*1024*1024){setError("FICHIER_SUPERIEUR_A_15_MIO_OU_VIDE");return;}
+  const ext=file.name.split(".").pop()?.toLowerCase()??"";
+  const mediaType=ext==="pdf"?"application/pdf":(ext==="png"?"image/png":(ext==="jpg"||ext==="jpeg"?"image/jpeg":""));
+  if(!mediaType){setError("TYPE_DOCUMENT_NON_AUTORISE");return;}
+  setBusy(true);setError(null);
+  try{
+   const bytes=new Uint8Array(await file.arrayBuffer());
+   const prefix=new TextEncoder().encode(documentType+"|");
+   const fingerprintBytes=new Uint8Array(prefix.length+bytes.length);
+   fingerprintBytes.set(prefix);fingerprintBytes.set(bytes,prefix.length);
+   const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",fingerprintBytes));
+   const digestHex=Array.from(digest).map(value=>value.toString(16).padStart(2,"0")).join("");
+   const key="tpay-"+selectedOnboarding.id+"-"+digestHex;
+   const path=onboardingRoot+"/"+encodeURIComponent(selectedOnboarding.id)+"/documents";
+   const response=await api.uploadBinary(path,bytes,mediaType,documentType,key);
+   const body=await readEnvelope<unknown>(response,"COMMUNITY_TONTINE_MF_DOCUMENT_UPLOAD_FAILED");
+   const documentId=body.data?.document?.id;
+   if(!documentId)throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_UPLOAD_RESPONSE_INVALID");
+   await loadOnboardingDetail(selectedOnboarding.id);
+   if(documentType==="CONTRACT_SIGNED")await attachContract(documentId);
+  }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_DOCUMENT_UPLOAD_FAILED");}
+  finally{setBusy(false);}
+ };
+ const attachContract=async(documentId:string)=>{
+  if(!selectedOnboarding)return;
+  const version=window.prompt("Version du contrat signé","v1");
+  if(version===null)return;
+  const signatory=window.prompt("UUID du signataire partenaire","");
+  if(signatory===null)return;
+  const signedAt=window.prompt("Date de signature ISO 8601 UTC",new Date().toISOString());
+  if(signedAt===null)return;
+  if(!UUID.test(signatory.trim())||!Number.isFinite(Date.parse(signedAt))){setError("COMMUNITY_TONTINE_MF_CONTRACT_EVIDENCE_INVALID");return;}
+  setBusy(true);setError(null);
+  try{
+   await command(onboardingRoot+"/"+encodeURIComponent(selectedOnboarding.id)+"/contract",{documentId,contractVersion:version.trim(),partnerSignatoryActorId:signatory.trim(),partnerSignedAt:new Date(signedAt).toISOString()});
+   await loadOnboardingDetail(selectedOnboarding.id);
+  }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_CONTRACT_ATTACH_FAILED");}
+  finally{setBusy(false);}
+ };
+ const transition=async(action:string,reason?:string)=>{
+  if(!selectedOnboarding)return;
+  setBusy(true);setError(null);
+  try{
+   await command(onboardingRoot+"/"+encodeURIComponent(selectedOnboarding.id)+"/"+action,reason===undefined?{}:{reason});
+   await loadOnboardingDetail(selectedOnboarding.id);await load();
+  }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_TRANSITION_FAILED");}
+  finally{setBusy(false);}
+ };
+ const decision=async(action:string)=>{
+  const reason=window.prompt("Motif obligatoire pour "+action,"");
+  if(reason===null)return;
+  if(!reason.trim()){setError("MOTIF_OBLIGATOIRE");return;}
+  await transition(action,reason.trim());
+ };
+ const reviewDocument=async(documentId:string,decisionValue:"VERIFIED"|"REJECTED")=>{
+  if(!selectedOnboarding)return;
+  const reason=window.prompt(decisionValue==="VERIFIED"?"Motif de validation":"Motif du rejet",decisionValue==="VERIFIED"?"Pièce contrôlée et conforme":"Pièce non conforme");
+  if(reason===null)return;
+  if(!reason.trim()){setError("MOTIF_OBLIGATOIRE");return;}
+  setBusy(true);setError(null);
+  try{
+   await command(onboardingRoot+"/"+encodeURIComponent(selectedOnboarding.id)+"/documents/"+encodeURIComponent(documentId)+"/review",{decision:decisionValue,reason:reason.trim()});
+   await loadOnboardingDetail(selectedOnboarding.id);
+  }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_DOCUMENT_REVIEW_FAILED");}
+  finally{setBusy(false);}
+ };
  const metric=(label:string,value:string|number)=><article className="notice"><small>{label}</small><h2>{value}</h2></article>;
  return <div className="content">
   <div className="heading"><div><small>MICROFINANCE · PARTENARIATS COMMUNAUTAIRES</small><h1>Tontines communautaires indépendantes liées</h1><p>Suivi du portefeuille choisi par les membres, sans transfert de gouvernance à la microfinance.</p></div></div>
@@ -83,13 +178,43 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
     {metric("Décaissements éligibles",portfolio.eligiblePayoutMinor+" "+portfolio.currency)}
     {metric("Exceptions non réglées",portfolio.unsettledExceptionCount)}
    </div>
-   <div className="section-title"><div><small>PARTENARIAT</small><h2>Candidatures et contractualisation</h2><p>{onboarding.length} dossier(s) pour ce partenaire</p></div></div>
-   {onboarding.length===0?<article className="notice">Aucune candidature enregistrée pour ce partenaire.</article>:<div className="module-grid">{onboarding.map(item=><article className="notice" key={item.id}><b>{item.legal_name}</b><p>{item.registration_number} · {item.country_code}</p><span className="state">{item.status}</span><p>Version du dossier : {item.version}</p><button type="button" onClick={()=>void loadOnboardingDetail(item.id)} disabled={detailLoading}>Consulter le dossier</button></article>)}</div>}
-   {detailLoading&&<article className="notice">Chargement du dossier…</article>}
-   {selectedOnboarding&&<article className="notice"><b>{selectedOnboarding.legal_name} · {selectedOnboarding.status}</b><p>Référence : {selectedOnboarding.registration_number} · Version {selectedOnboarding.version}</p><h3>Justificatifs et revue</h3>{documents.length===0?<p>Aucun justificatif enregistré.</p>:documents.map(doc=><p key={doc.id}>{doc.document_type} · <span className="state">{doc.review_status}</span>{doc.review_reason?" · "+doc.review_reason:""}</p>)}</article>}
    <div className="section-title"><div><small>CONTRÔLE</small><h2>Rapprochements ouverts</h2></div></div>
    {exceptions.length===0?<article className="notice">Aucun rapprochement ouvert pour ce périmètre.</article>:<div className="module-grid">{exceptions.map((item,index)=><article className="notice" key={String(item.id??index)}><b>{String(item.external_reference??item.id??"Écart")}</b><p>{String(item.state)} · attendu {String(item.expected_minor)} {String(item.currency)} · observé {String(item.observed_minor)} {String(item.currency)}</p></article>)}</div>}
   </>}
-  <article className="notice"><b>Opérations financières</b><p>Cette vue est en lecture seule. La création de candidature, le dépôt des pièces, les décisions communautaires, KYC, collecte et décaissement restent verrouillés jusqu'à l'intégration du stockage privé et des commandes métier sécurisées.</p></article>
+  <div className="section-title"><div><small>PARTENARIAT</small><h2>Candidatures et contractualisation</h2><p>{onboarding.length} dossier(s) pour ce partenaire</p></div></div>
+  <article className="notice">
+   <b>Créer un dossier partenaire</b>
+   <div className="module-grid">
+    <label>Raison sociale<input value={legalName} onChange={event=>setLegalName(event.target.value)} maxLength={240}/></label>
+    <label>Numéro d’enregistrement<input value={registrationNumber} onChange={event=>setRegistrationNumber(event.target.value)} maxLength={120}/></label>
+    <label>Pays ISO-3166<input value={countryCode} onChange={event=>setCountryCode(event.target.value.toUpperCase())} maxLength={2}/></label>
+    <label>Email (facultatif)<input value={contactEmail} onChange={event=>setContactEmail(event.target.value)}/></label>
+    <label>Téléphone (facultatif)<input value={contactPhone} onChange={event=>setContactPhone(event.target.value)}/></label>
+   </div>
+   <button type="button" disabled={!api||busy||!UUID.test(groupId)||!UUID.test(microfinanceId)||!legalName.trim()||!registrationNumber.trim()||!/^[A-Z]{2}$/.test(countryCode.trim())} onClick={()=>void createDraft()}>{busy?"Traitement…":"Créer le brouillon"}</button>
+  </article>
+  {onboarding.length===0?<article className="notice">Aucune candidature enregistrée pour ce partenaire.</article>:<div className="module-grid">{onboarding.map(item=><article className="notice" key={item.id}><b>{item.legal_name}</b><p>{item.registration_number} · {item.country_code}</p><span className="state">{item.status}</span><p>Version du dossier : {item.version}</p><button type="button" onClick={()=>void loadOnboardingDetail(item.id)} disabled={detailLoading}>Consulter le dossier</button></article>)}</div>}
+  {detailLoading&&<article className="notice">Chargement du dossier…</article>}
+  {selectedOnboarding&&<article className="notice">
+   <b>{selectedOnboarding.legal_name} · {selectedOnboarding.status}</b>
+   <p>Référence : {selectedOnboarding.registration_number} · Version {selectedOnboarding.version}</p>
+   <h3>Justificatifs privés</h3>
+   {documents.length===0?<p>Aucun justificatif enregistré.</p>:documents.map(doc=><div key={doc.id} className="module-grid">
+    <p>{doc.document_type} · <span className="state">{doc.review_status}</span>{doc.review_reason?" · "+doc.review_reason:""}</p>
+    {selectedOnboarding.status==="DRAFT"&&doc.document_type==="CONTRACT_SIGNED"&&!selectedOnboarding.contract_attached&&<button type="button" disabled={busy} onClick={()=>void attachContract(doc.id)}>Lier le contrat signé</button>}
+    {selectedOnboarding.status==="UNDER_REVIEW"&&doc.review_status==="PENDING"&&<div className="module-grid"><button type="button" disabled={busy} onClick={()=>void reviewDocument(doc.id,"VERIFIED")}>Valider</button><button type="button" disabled={busy} onClick={()=>void reviewDocument(doc.id,"REJECTED")}>Rejeter</button></div>}
+   </div>)}
+   {selectedOnboarding.status==="DRAFT"&&<>
+    <label>Type de justificatif<select value={documentType} onChange={event=>setDocumentType(event.target.value)}>{DOCUMENT_TYPES.map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>
+    <label>Choisir un PDF, JPEG ou PNG (15 Mio maximum)<input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={busy} onChange={event=>{const file=event.currentTarget.files?.[0]??null;void uploadDocument(file);event.currentTarget.value="";}}/></label>
+    <button type="button" disabled={busy} onClick={()=>void transition("submit")}>Soumettre le dossier</button>
+   </>}
+   {selectedOnboarding.status==="SUBMITTED"&&<button type="button" disabled={busy} onClick={()=>void transition("start-review")}>Démarrer l’examen communautaire</button>}
+   {selectedOnboarding.status==="UNDER_REVIEW"&&<div className="module-grid"><button type="button" disabled={busy} onClick={()=>void decision("approve")}>Approuver</button><button type="button" disabled={busy} onClick={()=>void decision("reject")}>Rejeter</button></div>}
+   {selectedOnboarding.status==="APPROVED"&&<button type="button" disabled={busy} onClick={()=>void decision("suspend")}>Suspendre</button>}
+   {(selectedOnboarding.status==="APPROVED"||selectedOnboarding.status==="SUSPENDED")&&<button type="button" disabled={busy} onClick={()=>void decision("revoke")}>Révoquer</button>}
+   {busy&&<p aria-live="polite">Commande sécurisée en cours…</p>}
+  </article>}
+  <article className="notice"><b>Opérations financières</b><p>Cette version expose le dossier partenaire, le dépôt privé de justificatifs, le contrat signé et les décisions de revue. KYC opérationnel, collecte, paiement, décaissement et activation TMoney/Flooz restent désactivés jusqu'aux contrats opérateur et aux preuves Financial Core correspondantes.</p></article>
  </div>;
 }
