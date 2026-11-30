@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:file_picker/file_picker.dart';
 import 'package:open_filex/open_filex.dart';
@@ -61,7 +62,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
   if(widget.apiClient==null)return;
   final group=_group.text.trim(),partner=_partner.text.trim();
   if(!_uuid.hasMatch(group)||!_uuid.hasMatch(partner))return;
-  setState((){_detailLoading=true;_selectedOnboarding=null;_onboardingDocuments=[];_error=null;});
+  setState((){_detailLoading=true;_selectedOnboarding=null;_onboardingDocuments=[];_viewedDocumentIds={};_error=null;});
   try{
    final path='/v1/community-tontine-mf/groups/${Uri.encodeComponent(group)}/partners/${Uri.encodeComponent(partner)}/onboarding/${Uri.encodeComponent(id)}';
    final body=await _get(path);
@@ -283,7 +284,9 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
       Expanded(child:Text((doc['document_type']??'Document').toString(),style:const TextStyle(fontSize:11))),
       Text((doc['review_status']??'PENDING').toString(),style:const TextStyle(fontSize:10,fontWeight:FontWeight.w800,color:_mfGreen)),
       if(_selectedOnboarding!['status']=='DRAFT'&&_selectedOnboarding!['contract_attached']!=true&&_selectedOnboarding!['contractAttached']!=true&&doc['document_type']=='CONTRACT_SIGNED')IconButton(tooltip:'Lier le contrat signé',onPressed:_commandBusy?null:()=>_attachContract((doc['id']??'').toString()),icon:const Icon(Icons.link,size:18)),
-      if(_selectedOnboarding!['status']=='UNDER_REVIEW'&&doc['review_status']=='PENDING')PopupMenuButton<String>(
+      IconButton(tooltip:'Visualiser le justificatif',onPressed:_commandBusy?null:()=>_previewDocument((doc['id']??'').toString()),icon:const Icon(Icons.visibility_outlined,size:18)),
+      if(_selectedOnboarding!['status']=='UNDER_REVIEW'&&doc['review_status']=='PENDING'&&!_viewedDocumentIds.contains((doc['id']??'').toString()))const Text('Ouvrir avant décision',style:TextStyle(fontSize:9,color:_mfMuted)),
+      if(_selectedOnboarding!['status']=='UNDER_REVIEW'&&doc['review_status']=='PENDING'&&_viewedDocumentIds.contains((doc['id']??'').toString()))PopupMenuButton<String>(
        tooltip:'Décision sur le justificatif',
        onSelected:(decision)=>_reviewDocument((doc['id']??'').toString(),decision),
        itemBuilder:(context)=>const [PopupMenuItem(value:'VERIFIED',child:Text('Valider')),PopupMenuItem(value:'REJECTED',child:Text('Rejeter'))],
