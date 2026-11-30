@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
 import { createSchoolApiServer } from "../packages/education/src/education-http.js";
 
 function auth(){
@@ -379,6 +380,97 @@ test("Community MF document upload rejects unauthorized actors before opening Po
   assert.equal(body.code,"API_AUTH_INSUFFICIENT");
   assert.equal(databaseOpened,false,"authorization must run before opening the PostgreSQL workflow");
   assert.equal(storageTouched,false,"unauthorized uploads must never reach private object storage");
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
+
+test("Community MF document upload completes through HTTP, private storage and fenced PostgreSQL finalization",async()=>{
+ const group="22222222-2222-4222-8222-222222222222";
+ const partner="33333333-3333-4333-8333-333333333333";
+ const onboarding="44444444-4444-4444-8444-444444444444";
+ const organization="org-1",actor="teacher-1",tenant="tenant-1";
+ const intentId="55555555-5555-4555-8555-555555555555";
+ const attemptId="66666666-6666-4666-8666-666666666666";
+ const documentId="77777777-7777-4777-8777-777777777777";
+ const privateRef="r2://private-test/community-tontine-mf/private-scope/object";
+ const bytes=new TextEncoder().encode("%PDF-1.7 private evidence fixture");
+ const sha256=createHash("sha256").update(bytes).digest("hex");
+ const intent:any={id:intentId,status:"RESERVED",request_fingerprint:"",upload_attempt_id:null,lease_expires_at:null,private_object_ref:null,content_sha256:null,actual_size_bytes:null,media_type:"application/pdf"};
+ const reconciliation:any={state:"ALLOCATED"};
+ const calls:string[]=[];
+ let storageUploads=0,releases=0;
+ const client:any={
+  async query(sql:string,values:any[]=[]){
+   calls.push(sql);
+   if(sql==="BEGIN"||sql==="COMMIT"||sql==="ROLLBACK"||sql.startsWith("SELECT set_config("))return {rows:[],rowCount:0};
+   if(sql.includes("INSERT INTO community_tontine_mf_partner_upload_intents")){
+    intent.request_fingerprint=values[7];intent.media_type=values[9];intent.actual_size_bytes=values[10];return {rows:[],rowCount:1};
+   }
+   if(sql.includes("SELECT id,status,request_fingerprint")&&sql.includes("idempotency_key=$3")){
+    return {rows:[{...intent}],rowCount:1};
+   }
+   if(sql.includes("SET status='EXPIRED'"))return {rows:[],rowCount:0};
+   if(sql.includes("SET status='UPLOADING'")){
+    intent.status="UPLOADING";intent.upload_attempt_id=values[5];intent.lease_expires_at=new Date(Date.now()+300000);
+    return {rows:[{...intent}],rowCount:1};
+   }
+   if(sql.includes("INSERT INTO community_tontine_mf_upload_reconciliation")){
+    reconciliation.state="ALLOCATED";return {rows:[{id:"88888888-8888-4888-8888-888888888888"}],rowCount:1};
+   }
+   if(sql.includes("SET status='UPLOADED'")){
+    intent.status="UPLOADED";intent.private_object_ref=values[6];intent.content_sha256=values[7];intent.actual_size_bytes=values[8];
+    return {rows:[{id:intentId}],rowCount:1};
+   }
+   if(sql.includes("SET state='VERIFIED'")){
+    reconciliation.state="VERIFIED";return {rows:[{id:"88888888-8888-4888-8888-888888888888"}],rowCount:1};
+   }
+   if(sql.includes("SELECT id,status,request_fingerprint")&&sql.includes("FOR UPDATE")){
+    return {rows:[{...intent}],rowCount:1};
+   }
+   if(sql.includes("INSERT INTO community_tontine_mf_partner_documents")){
+    return {rows:[{id:documentId}],rowCount:1};
+   }
+   if(sql.includes("SET status='FINALIZED'")){
+    intent.status="FINALIZED";return {rows:[{id:intentId}],rowCount:1};
+   }
+   if(sql.includes("SET state='FINALIZED'")){
+    reconciliation.state="FINALIZED";return {rows:[{id:"88888888-8888-4888-8888-888888888888"}],rowCount:1};
+   }
+   throw new Error("UNEXPECTED_UPLOAD_SQL: "+sql);
+  },
+  release(){releases++;}
+ };
+ const server=createSchoolApiServer({
+  db:db() as any,
+  authenticate:async()=>({...auth(),tenantId:tenant,principal:{...auth().principal,organizationId:organization,userId:actor,permissions:["community.members.manage"] as any}}),
+  syncClient:()=>client,
+  privateObjectStorage:{async upload(input:any){
+   storageUploads++;
+   await input.onObjectAllocated?.(privateRef);
+   return {privateObjectRef:privateRef,sha256,mediaType:"application/pdf"};
+  }} as any
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve));
+ const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/${group}/partners/${partner}/onboarding/${onboarding}/documents`,{
+   method:"POST",
+   headers:{"content-type":"application/pdf","x-idempotency-key":"http-upload-happy-path-01","x-tpay-document-type":"LICENSE"},
+   body:bytes
+  });
+  const textBody=await response.text();
+  const body=JSON.parse(textBody) as any;
+  assert.equal(response.status,201,textBody);
+  assert.equal(body.ok,true);
+  assert.equal(body.data.document.id,documentId);
+  assert.equal(body.data.document.status,"FINALIZED");
+  assert.equal(body.data.document.replayed,false);
+  assert.doesNotMatch(textBody,/r2:\/\/|private-test|private_object_ref|upload_attempt_id/i);
+  assert.equal(storageUploads,1);
+  assert.equal(releases,1);
+  assert.equal(intent.status,"FINALIZED");
+  assert.equal(reconciliation.state,"FINALIZED");
+  assert.ok(calls.some(sql=>sql.includes("INSERT INTO community_tontine_mf_upload_reconciliation")));
+  assert.ok(calls.some(sql=>sql.includes("INSERT INTO community_tontine_mf_partner_documents")));
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
 
