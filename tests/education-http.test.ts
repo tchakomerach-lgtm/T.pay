@@ -246,3 +246,21 @@ test("Community MF document upload fails closed when private R2 storage is not c
   assert.equal(body.code,"COMMUNITY_TONTINE_MF_PRIVATE_STORAGE_NOT_CONFIGURED");
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
+
+
+test("Community MF binary upload enforces the 15 MiB streaming ceiling before opening PostgreSQL",async()=>{
+ const managerAuth={...auth(),principal:{...auth().principal,permissions:["community.members.manage"] as any}};
+ let databaseOpened=false;
+ const server=createSchoolApiServer({db:db() as any,authenticate:async()=>managerAuth,syncClient:()=>{databaseOpened=true;throw new Error("DATABASE_SHOULD_NOT_OPEN_FOR_OVERSIZE_BODY");},privateObjectStorage:{} as any});
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const oversized=new Uint8Array(15*1024*1024+1);
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/22222222-2222-4222-8222-222222222222/partners/33333333-3333-4333-8333-333333333333/onboarding/44444444-4444-4444-8444-444444444444/documents`,{
+   method:"POST",headers:{"content-type":"application/pdf","x-idempotency-key":"private-upload-key-02","x-tpay-document-type":"LICENSE"},body:oversized
+  });
+  const body=await response.json() as any;
+  assert.equal(response.status,413);
+  assert.equal(body.code,"PAYLOAD_TOO_LARGE");
+  assert.equal(databaseOpened,false);
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
