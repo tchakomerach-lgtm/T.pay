@@ -161,8 +161,8 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
     await pool.query("SELECT 1");
     const r2Required=["TPAY_R2_ACCOUNT_ID","TPAY_R2_ACCESS_KEY_ID","TPAY_R2_SECRET_ACCESS_KEY","TPAY_R2_BUCKET"] as const;
     const r2Configured=r2Required.filter(name=>Boolean(process.env[name]?.trim())).length;
-    if(r2Configured!==0&&r2Configured!==r2Required.length)throw new Error("TPAY_R2_CONFIGURATION_INCOMPLETE");
     const privateObjectStorage=r2Configured===r2Required.length?CloudflareR2PrivateObjectStorage.fromEnv():undefined;
+    if(r2Configured>0&&r2Configured<r2Required.length)console.warn("TPAY_R2_CONFIGURATION_INCOMPLETE; private document uploads disabled");
     const authenticate=await authenticateFactory(pool);
     const realtime=new SchoolRealtimeHub(Number(process.env.TPAY_REALTIME_QUEUE_LIMIT??"100"));
     const server=createSchoolApiServer({
