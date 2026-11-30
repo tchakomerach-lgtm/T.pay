@@ -25,7 +25,7 @@ export interface MfStaffProvisioningRepository {
   createPending(input: MfStaffInvitation & {tokenHash:Buffer;tenantId:string}): Promise<void>;
   accept(input:{tenantId:string;organizationId:UUID;microfinanceId:UUID;invitationId:UUID;actorId:UUID;tokenHash:Buffer;consentVersion:string}):Promise<MfStaffInvitation>;
   revokePending(input:{tenantId:string;organizationId:UUID;microfinanceId:UUID;invitationId:UUID;managerActorId:UUID}):Promise<void>;
-  revokeAccess(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;accessId:UUID;managerActorId:UUID}):Promise<void>;
+  revokeAccess(input:{tenantId:string;organizationId:UUID;groupId:UUID;microfinanceId:UUID;accessId:UUID;managerActorId:UUID}):Promise<void>;
 }
 export class CommunityTontineMfStaffProvisioningService {
   constructor(
@@ -54,7 +54,7 @@ export class CommunityTontineMfStaffProvisioningService {
     if(!/^[A-Za-z0-9._-]{1,64}$/.test(input.consentVersion)) throw new Error("COMMUNITY_TONTINE_MF_CONSENT_VERSION_REQUIRED");
     return this.invitations.accept({...input,tokenHash:sha256(input.token)});
   }
-  async revokeAgentAccess(manager:CommunityTontineMfAccess,input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;accessId:UUID},actorId:UUID):Promise<void> {
+  async revokeAgentAccess(manager:CommunityTontineMfAccess,input:{tenantId:string;organizationId:UUID;groupId:UUID;microfinanceId:UUID;accessId:UUID},actorId:UUID):Promise<void> {
     if(manager.role!=="branch_manager" || manager.status!=="active" || manager.actorId!==actorId ||
       manager.organizationId!==input.organizationId || manager.tontineGroupId!==input.groupId || manager.microfinanceId!==input.microfinanceId) throw new Error("COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED");
     const persisted=await this.access.getActive(input.organizationId,input.groupId,input.microfinanceId,"branch_manager",actorId);
@@ -89,6 +89,7 @@ export class PostgresCommunityTontineMfProvisioningRepository implements MfStaff
   }
   async createPending(input:MfStaffInvitation & {tokenHash:Buffer;tenantId:string}):Promise<void> {
     await this.db.transaction(async tx=>{
+      await tx.query("SELECT set_config('tpay.tenant_id',$1,true)",[input.tenantId]);
       await tx.query("SELECT set_config('tpay.tenant_id',$1,true)",[input.tenantId]);
       await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[input.organizationId]);
       await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[input.microfinanceId]);
@@ -157,7 +158,7 @@ export class PostgresCommunityTontineMfProvisioningRepository implements MfStaff
       await this.revokeInvitationPermission(tx,input.tenantId,input.organizationId,input.invitationId,input.managerActorId,"community_tontine_mf_invitation_revoked");
     });
   }
-  async revokeAccess(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;accessId:UUID;managerActorId:UUID}):Promise<void> {
+  async revokeAccess(input:{tenantId:string;organizationId:UUID;groupId:UUID;microfinanceId:UUID;accessId:UUID;managerActorId:UUID}):Promise<void> {
     await this.db.transaction(async tx=>{
       await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[input.organizationId]);
       await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[input.microfinanceId]);
