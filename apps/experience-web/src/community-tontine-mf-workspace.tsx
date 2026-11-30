@@ -44,6 +44,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  const [contactPhone,setContactPhone]=useState("");
  const [documentType,setDocumentType]=useState<string>("LICENSE");
  const [inviteActorId,setInviteActorId]=useState("");
+ const [revokeInvitationId,setRevokeInvitationId]=useState("");
  const [inviteRole,setInviteRole]=useState("kyc_officer");
  const [inviteExpiry,setInviteExpiry]=useState(()=>new Date(Date.now()+24*60*60*1000).toISOString().slice(0,16));
  const [oneTimeToken,setOneTimeToken]=useState<string|null>(null);
@@ -111,6 +112,15 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
    setOneTimeToken(token);
    setInviteActorId("");
   }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_INVITATION_CREATE_FAILED");}
+  finally{setBusy(false);}
+ };
+ const revokeInvitation=async()=>{
+  if(!UUID.test(revokeInvitationId.trim())){setError("COMMUNITY_TONTINE_MF_INVITATION_ID_INVALID");return;}
+  setBusy(true);setError(null);
+  try{
+   await command(partnerRoot+"/invitations/"+encodeURIComponent(revokeInvitationId.trim())+"/revoke",{});
+   setRevokeInvitationId("");
+  }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_INVITATION_REVOKE_FAILED");}
   finally{setBusy(false);}
  };
  const acceptInvitation=async()=>{
@@ -224,6 +234,8 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
     <label>Expiration de l’invitation<input type="datetime-local" value={inviteExpiry} onChange={event=>setInviteExpiry(event.target.value)}/></label>
     <button type="button" disabled={!api||busy||!UUID.test(inviteActorId.trim())} onClick={()=>void inviteStaff()}>Créer l’invitation</button>
     {oneTimeToken&&<div><p>Jeton affiché une seule fois. Transmets-le uniquement par un canal sécurisé.</p><code>{oneTimeToken}</code><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(oneTimeToken);setOneTimeToken(null);}catch{setError("COPIE_PRESSE_PAPIER_REFUSEE");}}}>Copier puis masquer le jeton</button></div>}
+    <label>UUID de l’invitation à révoquer<input value={revokeInvitationId} onChange={event=>setRevokeInvitationId(event.target.value)}/></label>
+    <button type="button" disabled={!api||busy||!UUID.test(revokeInvitationId.trim())} onClick={()=>void revokeInvitation()}>Révoquer l’invitation</button>
    </article>}
   </div>
   {error&&<article className="notice" role="alert"><b>Accès ou chargement refusé</b><p>{error}</p></article>}
