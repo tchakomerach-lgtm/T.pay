@@ -119,3 +119,20 @@ test("signed contract attachment resolves document metadata server-side and veri
   assert.equal(repository.contractAttachment?.contractSha256,"b".repeat(64));
   assert.equal(repository.contractAttachment?.contractDocumentRef,"r2://private-bucket/community-tontine-mf/scope/contract");
 });
+
+
+test("community reviewer receives only verified private document bytes, never the storage reference",async()=>{
+ const repository=new FakeRepository();
+ const bytes=new TextEncoder().encode("%PDF-1.7 reviewer evidence");
+ const digest=createHash("sha256").update(bytes).digest("hex");
+ const storage={
+  async verify(){return {privateObjectRef:"r2://private-bucket/key",sha256:digest,mediaType:"application/pdf"};},
+  async read(){return {privateObjectRef:"r2://private-bucket/key",sha256:digest,mediaType:"application/pdf",bytes};}
+ };
+ const service=new CommunityTontineMfPartnerOnboardingService(repository,storage as any);
+ const result=await service.readDocumentContent({organizationId:randomUUID() as UUID,groupId:randomUUID() as UUID,microfinanceId:randomUUID() as UUID,onboardingId:randomUUID() as UUID,documentId:randomUUID() as UUID},randomUUID() as UUID);
+ assert.deepEqual(result.bytes,bytes);
+ assert.equal(result.mediaType,"application/pdf");
+ assert.equal(result.documentType,"LICENSE");
+ assert.equal("privateObjectRef" in result,false);
+});
