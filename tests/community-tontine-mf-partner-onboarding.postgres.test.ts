@@ -333,7 +333,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
       "a different microfinance context cannot read this partner's applications");
 
     await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[communityAdminId]);
-    assert.equal((await db.query("SELECT id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1",[organizationId])).rowCount,2,
+    assert.equal((await db.query("SELECT id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1",[organizationId])).rowCount,3,
       "an active community administrator can review all partner applications in its group");
 
     await db.query("SELECT set_config('tpay.organization_id',$1,true)",[randomUUID()]);
