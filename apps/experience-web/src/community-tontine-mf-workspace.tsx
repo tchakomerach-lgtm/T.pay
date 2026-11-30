@@ -51,7 +51,8 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  const [acceptToken,setAcceptToken]=useState("");
  const [consentVersion,setConsentVersion]=useState("community-tontine-mf-v1");
 
- const onboardingRoot="/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/partners/"+encodeURIComponent(microfinanceId)+"/onboarding";
+ const partnerRoot="/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/partners/"+encodeURIComponent(microfinanceId);
+ const onboardingRoot=partnerRoot+"/onboarding";
  const command=useCallback(async(path:string,payload:Record<string,unknown>)=>{
   if(!api)throw new Error("SESSION_AUTHENTIFIEE_REQUISE");
   const response=await api.command(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
@@ -103,7 +104,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
   if(!UUID.test(inviteActorId.trim())||!inviteExpiry) {setError("COMMUNITY_TONTINE_MF_INVITED_ACTOR_INVALID");return;}
   setBusy(true);setError(null);setOneTimeToken(null);
   try{
-   const body=await command(root+"/invitations",{actorId:inviteActorId.trim(),role:inviteRole,expiresAt:new Date(inviteExpiry).toISOString()});
+   const body=await command(partnerRoot+"/invitations",{actorId:inviteActorId.trim(),role:inviteRole,expiresAt:new Date(inviteExpiry).toISOString()});
    const token=body.data?.oneTimeToken;
    if(typeof token!=="string"||!token)throw new Error("COMMUNITY_TONTINE_MF_INVITATION_TOKEN_MISSING");
    setOneTimeToken(token);
