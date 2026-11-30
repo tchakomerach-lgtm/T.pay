@@ -12,9 +12,7 @@ CREATE TABLE community_tontine_mf_access_identity_grants (
   valid_until timestamptz NOT NULL,
   revoked_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  PRIMARY KEY(access_id,permission),
-  FOREIGN KEY (organization_id,tontine_group_id,microfinance_id)
-    REFERENCES community_tontine_mf_access(organization_id,tontine_group_id,microfinance_id) ON DELETE RESTRICT
+  PRIMARY KEY(access_id,permission)
 );
 CREATE INDEX ix_community_tontine_mf_access_identity_grants_subject
   ON community_tontine_mf_access_identity_grants(tenant_id,organization_id,subject_id,valid_until)
