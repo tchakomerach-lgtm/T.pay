@@ -49,8 +49,8 @@ test("invitation cancellation requires the persisted branch manager grant",async
 test("branch manager revokes an active agent grant only inside the same partner and group",async()=>{
  const {service,persisted}=fixture();
  const accessId=uid();
- await service.revokeAgentAccess(manager,{organizationId:org,groupId:group,microfinanceId:partner,accessId},managerId);
+ await service.revokeAgentAccess(manager,{tenantId,organizationId:org,groupId:group,microfinanceId:partner,accessId},managerId);
  assert.equal(persisted[0].accessRevoked,accessId);
- await assert.rejects(()=>service.revokeAgentAccess({...manager,role:"portfolio_manager"},{organizationId:org,groupId:group,microfinanceId:partner,accessId},managerId),/BRANCH_MANAGER_REQUIRED/);
- await assert.rejects(()=>service.revokeAgentAccess(manager,{organizationId:org,groupId:uid(),microfinanceId:partner,accessId},managerId),/BRANCH_MANAGER_REQUIRED/);
+ await assert.rejects(()=>service.revokeAgentAccess({...manager,role:"portfolio_manager"},{tenantId,organizationId:org,groupId:group,microfinanceId:partner,accessId},managerId),/BRANCH_MANAGER_REQUIRED/);
+ await assert.rejects(()=>service.revokeAgentAccess(manager,{tenantId,organizationId:org,groupId:uid(),microfinanceId:partner,accessId},managerId),/BRANCH_MANAGER_REQUIRED/);
 });
