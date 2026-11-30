@@ -133,3 +133,15 @@ The partner then uploads the signed contract as a `CONTRACT_SIGNED` document thr
 The branch manager submits through `POST .../{id}/submit`. A separate founder/community administrator starts review, reviews each document as VERIFIED or REJECTED, then approves or rejects the onboarding. Suspension and revocation are separate decisions with mandatory reasons. Identity Core permissions separate `community.members.manage` from `community.admission.decide`; PostgreSQL independently checks branch-manager or community-admin role grants and maker/checker separation.
 
 Approval remains blocked until LICENSE, REGISTRATION_CERTIFICATE, SIGNATORY_MANDATE and the attached CONTRACT_SIGNED document are all independently reviewed as VERIFIED. No onboarding decision creates a wallet entry, ledger posting, payment instruction or operator activation.
+
+
+## Agent provisioning Web / Flutter command surface
+
+The Web and Flutter partner workspaces now expose:
+- staff invitation creation for the allowed roles only, with a maximum seven-day expiry;
+- one-time token display and copy, with the invitation ID shown for traceability;
+- invitee acceptance with invitation ID, one-time token, partner scope and an explicit consent checkbox/version;
+- pending invitation revocation and immediate active-agent access revocation;
+- no token retrieval endpoint and no token persistence in application logs.
+
+The invite token must be delivered through a separately approved secure channel by the inviting manager. The interface does not send the token by email, SMS or an unapproved messaging provider. The one-time token is shown only in the creation response and must be copied before leaving the page. The invitee's temporary Identity Core acceptance grant is revoked in the same PostgreSQL transaction that accepts the invitation.
