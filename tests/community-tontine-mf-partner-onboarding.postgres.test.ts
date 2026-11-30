@@ -48,6 +48,20 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
   try{
     await db.connect();connected=true;
     await applyMigrations(db,pathToFileURL(join(process.cwd(),"migrations")+"/"));
+    const reconciliationSchema=await db.query(
+      "SELECT c.relrowsecurity,c.relforcerowsecurity,to_regprocedure('public.community_tontine_mf_upload_reconciliation_guard()') AS guard FROM pg_class c WHERE c.oid='public.community_tontine_mf_upload_reconciliation'::regclass"
+    );
+    assert.equal(reconciliationSchema.rows[0]?.relrowsecurity,true,"private upload reconciliation metadata must enable RLS");
+    assert.equal(reconciliationSchema.rows[0]?.relforcerowsecurity,true,"private upload reconciliation metadata must force RLS");
+    assert.ok(reconciliationSchema.rows[0]?.guard,"private upload reconciliation must have immutable transition guards");
+    const reconciliationPolicies=await db.query(
+      "SELECT policyname FROM pg_policies WHERE schemaname='public' AND tablename='community_tontine_mf_upload_reconciliation' ORDER BY policyname"
+    );
+    assert.deepEqual(reconciliationPolicies.rows.map(row=>String(row.policyname)),[
+      "community_tontine_mf_upload_reconciliation_insert",
+      "community_tontine_mf_upload_reconciliation_select",
+      "community_tontine_mf_upload_reconciliation_update"
+    ]);
     const privilege=await db.query<{rolsuper:boolean;rolcreaterole:boolean}>("SELECT rolsuper,rolcreaterole FROM pg_roles WHERE rolname=current_user");
     assert.ok(privilege.rows[0]?.rolsuper||privilege.rows[0]?.rolcreaterole,"PostgreSQL integration account must be able to create a constrained RLS test role");
     await db.query(`CREATE ROLE "${rlsRole}" NOLOGIN NOSUPERUSER NOBYPASSRLS`);roleCreated=true;
