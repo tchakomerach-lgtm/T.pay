@@ -122,3 +122,14 @@ After readback verification, PostgreSQL records the verified object metadata and
 When a branch manager creates a staff invitation, the provisioning transaction now requires an active invitee Identity Core membership in the same tenant and organization. It creates a domain-scoped `community.tontine.invitation.accept` grant whose validity is capped by the invitation expiry and both membership validity windows. The invitation-to-grant relation is stored in `community_tontine_mf_invitation_permission_grants` under tenant/organization RLS.
 
 Acceptance and manager cancellation revoke the linked permission grant and append an immutable Identity Core `permission_revoked` audit event in the same PostgreSQL transaction. Expired grants stop resolving because Identity Core filters grants by `valid_until > now()`; an operational expiry-audit sweep is still outstanding. The acceptance permission is not a general member-management permission and does not grant access to partner documents or financial operations.
+
+
+## Onboarding draft and evidence-review API sequence
+
+The onboarding lifecycle no longer requires a contract object before an onboarding row exists. A branch manager first creates a `DRAFT` shell using `POST .../onboarding/drafts`. The server generates the onboarding UUID and returns it; that UUID scopes subsequent private document uploads. This removes the former circular dependency between the onboarding foreign key and contract upload.
+
+The partner then uploads the signed contract as a `CONTRACT_SIGNED` document through the binary upload command. The branch manager attaches it through `POST .../onboarding/{id}/contract`, supplying only the document ID, contract version, partner signatory actor ID and signed timestamp. The server resolves the private reference and digest from PostgreSQL, rereads the object from private R2, recomputes SHA-256, checks PDF media type and persists the evidence. The client cannot provide or override a storage reference or digest.
+
+The branch manager submits through `POST .../{id}/submit`. A separate founder/community administrator starts review, reviews each document as VERIFIED or REJECTED, then approves or rejects the onboarding. Suspension and revocation are separate decisions with mandatory reasons. Identity Core permissions separate `community.members.manage` from `community.admission.decide`; PostgreSQL independently checks branch-manager or community-admin role grants and maker/checker separation.
+
+Approval remains blocked until LICENSE, REGISTRATION_CERTIFICATE, SIGNATORY_MANDATE and the attached CONTRACT_SIGNED document are all independently reviewed as VERIFIED. No onboarding decision creates a wallet entry, ledger posting, payment instruction or operator activation.
