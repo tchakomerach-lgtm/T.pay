@@ -51,6 +51,7 @@ export interface PartnerOnboardingRecord {
   approvedBy?: UUID;
   approvedAt?: string;
   decisionReason?: string;
+  contractAttached: boolean;
 }
 export interface VerifiedPrivateObject {
   privateObjectRef: string;
@@ -95,6 +96,7 @@ function mapRecord(row: Record<string, unknown>): PartnerOnboardingRecord {
     registrationNumber: String(row.registration_number), countryCode: String(row.country_code),
     status: row.status as PartnerOnboardingStatus, submittedBy: row.submitted_by as UUID,
     version: Number(row.version), createdAt: new Date(String(row.created_at)).toISOString(),
+    contractAttached: row.contract_document_ref != null,
     ...(row.submitted_at != null ? { submittedAt: new Date(String(row.submitted_at)).toISOString() } : {}),
     ...(row.community_approved_by != null ? { approvedBy: row.community_approved_by as UUID } : {}),
     ...(row.community_approved_at != null ? { approvedAt: new Date(String(row.community_approved_at)).toISOString() } : {}),
