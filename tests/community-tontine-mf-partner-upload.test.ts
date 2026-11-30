@@ -13,7 +13,7 @@ function fixture(options:{status?:"RESERVED"|"UPLOADED"|"FINALIZED"|"EXPIRED";cl
  const intentId=uid(),documentId=uid(),attemptId=uid();
  const repository:any={
   reserve:async()=>({id:intentId,status:options.status??"RESERVED"}),
-  claim:async()=>({id:intentId,status:options.claimStatus??"UPLOADING",upload_attempt_id:attemptId}),
+  claim:async()=>{if(options.claimStatus==="UPLOADING")throw new Error("COMMUNITY_TONTINE_MF_UPLOAD_IN_PROGRESS");return {id:intentId,status:options.claimStatus??"UPLOADING",upload_attempt_id:attemptId};},
   markUploaded:async(_scope:any,input:any)=>{calls.marked=input;if(options.markError)throw options.markError;},
   finalize:async()=>{calls.finalized++;return {documentId,replayed:options.replayed??false};}
  };
@@ -45,7 +45,7 @@ test("a finalized intent returns an idempotent replay without storage access",as
 });
 test("an active upload lease is not stolen by a concurrent worker",async()=>{
  const {service,calls}=fixture({claimStatus:"UPLOADING"});
- await assert.rejects(()=>service.upload({...scope,idempotencyKey:"upload-key-0004",documentType:"LICENSE",mediaType:"application/pdf",bytes:pdf}),/UPLOAD_LEASE_CLAIM_FAILED/);
+ await assert.rejects(()=>service.upload({...scope,idempotencyKey:"upload-key-0004",documentType:"LICENSE",mediaType:"application/pdf",bytes:pdf}),/UPLOAD_IN_PROGRESS/);
  assert.equal(calls.storage,0);
 });
 test("a failed fenced database acknowledgement never finalizes the uploaded object",async()=>{
