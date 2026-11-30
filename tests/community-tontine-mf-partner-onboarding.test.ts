@@ -19,7 +19,7 @@ class FakeRepository implements PartnerOnboardingRepository {
     this.draft=input;
     return {id:input.id,organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,
       legalName:input.legalName,registrationNumber:input.registrationNumber,countryCode:input.countryCode,
-      status:"DRAFT",submittedBy:input.submittedBy,version:1,createdAt:new Date().toISOString()};
+      status:"DRAFT",submittedBy:input.submittedBy,version:1,createdAt:new Date().toISOString(),contractAttached:input.contractDocumentRef!=null};
   }
   async getContractDocument():Promise<{privateObjectRef:string;sha256:string;mediaType:string}|null>{
     return {privateObjectRef:"r2://private-bucket/community-tontine-mf/scope/contract",sha256:"b".repeat(64),mediaType:"application/pdf"};
@@ -31,7 +31,7 @@ class FakeRepository implements PartnerOnboardingRepository {
     this.transitionInput=input;
     return {id:input.onboardingId,organizationId:input.organizationId,groupId:input.groupId,microfinanceId:randomUUID() as UUID,
       legalName:"Institution test",registrationNumber:"REG-001",countryCode:"TG",status:input.to,
-      submittedBy:randomUUID() as UUID,version:2,createdAt:new Date().toISOString()};
+      submittedBy:randomUUID() as UUID,version:2,createdAt:new Date().toISOString(),contractAttached:true};
   }
 }
 const privateObjects:PrivateObjectVerifier={
