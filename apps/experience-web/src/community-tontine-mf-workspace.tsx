@@ -50,6 +50,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  const [acceptInvitationId,setAcceptInvitationId]=useState("");
  const [acceptToken,setAcceptToken]=useState("");
  const [consentVersion,setConsentVersion]=useState("community-tontine-mf-v1");
+ const [consentAccepted,setConsentAccepted]=useState(false);
 
  const partnerRoot="/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/partners/"+encodeURIComponent(microfinanceId);
  const onboardingRoot=partnerRoot+"/onboarding";
@@ -113,11 +114,11 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
   finally{setBusy(false);}
  };
  const acceptInvitation=async()=>{
-  if(!UUID.test(acceptInvitationId.trim())||!UUID.test(microfinanceId)||!acceptToken.trim()||!consentVersion.trim()){setError("COMMUNITY_TONTINE_MF_INVITATION_ACCEPT_INPUT_INVALID");return;}
+  if(!UUID.test(acceptInvitationId.trim())||!UUID.test(microfinanceId)||!acceptToken.trim()||!consentVersion.trim()||!consentAccepted){setError("COMMUNITY_TONTINE_MF_INVITATION_ACCEPT_INPUT_INVALID");return;}
   setBusy(true);setError(null);
   try{
    await command("/v1/community-tontine-mf/invitations/"+encodeURIComponent(acceptInvitationId.trim())+"/accept",{microfinanceId,token:acceptToken.trim(),consentVersion:consentVersion.trim()});
-   setAcceptToken("");setAcceptInvitationId("");
+   setAcceptToken("");setAcceptInvitationId("");setConsentAccepted(false);
    setError(null);
   }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_INVITATION_ACCEPT_FAILED");}
   finally{setBusy(false);}
@@ -205,7 +206,8 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
     <label>Identifiant de l’invitation<input value={acceptInvitationId} onChange={event=>setAcceptInvitationId(event.target.value)} autoComplete="off"/></label>
     <label>Jeton à usage unique<input value={acceptToken} onChange={event=>setAcceptToken(event.target.value)} autoComplete="off"/></label>
     <label>Version du consentement<input value={consentVersion} onChange={event=>setConsentVersion(event.target.value)}/></label>
-    <button type="button" disabled={!api||busy} onClick={()=>void acceptInvitation()}>Accepter et enregistrer mon consentement</button>
+    <label><input type="checkbox" checked={consentAccepted} onChange={event=>setConsentAccepted(event.target.checked)}/> J’ai lu et j’accepte les conditions de participation et le traitement de mes données pour ce partenariat.</label>
+    <button type="button" disabled={!api||busy||!consentAccepted} onClick={()=>void acceptInvitation()}>Accepter et enregistrer mon consentement</button>
    </article>
    {UUID.test(groupId)&&UUID.test(microfinanceId)&&<article className="notice">
     <b>Inviter un agent partenaire</b>
