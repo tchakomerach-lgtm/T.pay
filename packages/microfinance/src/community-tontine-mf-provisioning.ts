@@ -167,6 +167,22 @@ export class PostgresCommunityTontineMfProvisioningRepository implements MfStaff
         [input.organizationId,input.groupId,input.microfinanceId,input.accessId,input.managerActorId]
       );
       if(result.rows[0]?.revoked!==true) throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_REVOCABLE");
+      const grants=await tx.query(
+        "UPDATE community_tontine_mf_access_identity_grants SET revoked_at=clock_timestamp() WHERE access_id=$1 AND organization_id=$2 AND revoked_at IS NULL RETURNING permission_grant_id,subject_id,tenant_id",
+        [input.accessId,input.organizationId]
+      );
+      if(grants.rows.length){
+        const tenantId=String(grants.rows[0].tenant_id);
+        await tx.query("SELECT set_config('tpay.tenant_id',$1,true)",[tenantId]);
+        const actor=await tx.query("SELECT actor_id FROM identity_actor_links WHERE subject_id=$1 AND tenant_id=$2 AND organization_id=$3 AND domain_code='community_tontine' AND status='active' LIMIT 1",[input.managerActorId,tenantId,input.organizationId]);
+        const auditActorId=actor.rows[0]?.actor_id;
+        if(!auditActorId)throw new Error("COMMUNITY_TONTINE_MF_IDENTITY_AUDIT_ACTOR_REQUIRED");
+        const grantIds=grants.rows.map((row:any)=>row.permission_grant_id);
+        await tx.query("UPDATE identity_permission_grants SET revoked_at=clock_timestamp() WHERE id=ANY($1::uuid[]) AND tenant_id=$2 AND organization_id=$3 AND revoked_at IS NULL",[grantIds,tenantId,input.organizationId]);
+        for(const grant of grants.rows){
+          await tx.query("INSERT INTO identity_audit(tenant_id,organization_id,subject_id,actor_id,action,reason_code,correlation_id,occurred_at) VALUES($1,$2,$3,$4,'permission_revoked','community_tontine_mf_agent_access_revoked',$5,clock_timestamp())",[tenantId,input.organizationId,grant.subject_id,auditActorId,input.accessId]);
+        }
+      }
     });
   }
 }
