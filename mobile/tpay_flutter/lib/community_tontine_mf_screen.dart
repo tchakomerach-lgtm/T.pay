@@ -32,7 +32,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
  final _acceptToken=TextEditingController();
  final _consentVersion=TextEditingController(text:'community-tontine-mf-v1');
  bool _loading=false,_detailLoading=false,_commandBusy=false,_consentAccepted=false;
- String? _error,_reconciliationError,_oneTimeToken,_oneTimeInvitationId;
+ String? _error,_onboardingError,_portfolioError,_reconciliationError,_oneTimeToken,_oneTimeInvitationId;
  String _inviteRole='kyc_officer',_documentType='LICENSE';
  Map<String,dynamic>? _portfolio,_selectedOnboarding;
  List<Map<String,dynamic>> _exceptions=[],_onboarding=[],_onboardingDocuments=[];
@@ -73,7 +73,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
  Future<void> _load()async{
   if(widget.apiClient==null){setState(()=>_error='SESSION_AUTHENTIFIEE_REQUISE');return;}
   if(!_scopeValid){setState(()=>_error='UUID_GROUPE_ET_MICROFINANCE_REQUIS');return;}
-  setState((){_loading=true;_error=null;_reconciliationError=null;_portfolio=null;_exceptions=[];_onboarding=[];_selectedOnboarding=null;_onboardingDocuments=[];_viewedDocumentIds.clear();});
+  setState((){_loading=true;_error=null;_onboardingError=null;_portfolioError=null;_reconciliationError=null;_portfolio=null;_exceptions=[];_onboarding=[];_selectedOnboarding=null;_onboardingDocuments=[];_viewedDocumentIds.clear();});
   final group=_group.text.trim(),partner=_partner.text.trim();
   final query='?microfinanceId=' + Uri.encodeQueryComponent(partner);
   final failures=<String>[];
@@ -84,12 +84,12 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
     final body=await _get('/v1/community-tontine-mf/groups/' + Uri.encodeComponent(group) + '/partners/' + Uri.encodeComponent(partner) + '/onboarding');
     final data=body['data'];final items=data is Map?data['items']:null;
     onboarding=items is List?items.whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList():[];
-   }catch(error){failures.add(error.toString());}
+   }catch(error){_onboardingError=error.toString();failures.add(error.toString());}
    try{
     final body=await _get('/v1/community-tontine-mf/groups/' + Uri.encodeComponent(group) + '/portfolio' + query);
     final data=body['data'];final item=data is Map?data['portfolio']:null;
     if(item is Map)portfolio=Map<String,dynamic>.from(item);
-   }catch(error){failures.add(error.toString());}
+   }catch(error){_portfolioError=error.toString();failures.add(error.toString());}
    try{
     final body=await _get('/v1/community-tontine-mf/groups/' + Uri.encodeComponent(group) + '/reconciliation' + query);
     final data=body['data'];final items=data is Map?data['items']:null;
@@ -312,7 +312,8 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
    if(_loading)const LinearProgressIndicator(),
    if(_error!=null)Card(color:const Color(0xffffefed),child:Padding(padding:const EdgeInsets.all(12),child:Text(_error!,style:const TextStyle(color:Color(0xffa33327))))),
    if(portfolio!=null)...[
-    const SizedBox(height:14),Text('PORTEFEUILLE AUTORISÉ · ' + currency,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:14)),
+    if(_portfolioError!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(_portfolioError!,style:const TextStyle(color:Color(0xffa33327),fontSize:10))),
+   const SizedBox(height:14),Text('PORTEFEUILLE AUTORISÉ · ' + currency,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:14)),
     const SizedBox(height:8),
     GridView.count(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisCount:2,childAspectRatio:1.8,crossAxisSpacing:8,mainAxisSpacing:8,children:[
      _metric('Membres actifs',metric('activeMembers')),
@@ -327,7 +328,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
    ],
    const SizedBox(height:14),Text('RAPPROCHEMENTS OUVERTS (' + _exceptions.length.toString() + ')',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:13)),
    if(_reconciliationError!=null)Text(_reconciliationError!,style:const TextStyle(color:Color(0xffa33327),fontSize:10)),
-   if(_exceptions.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(12),child:Text('Aucun écart ouvert pour ce partenaire ou accès non accordé.',style:TextStyle(color:_mfMuted)))),
+   if(_exceptions.isEmpty&&_reconciliationError==null)const Card(child:Padding(padding:EdgeInsets.all(12),child:Text('Aucun écart ouvert pour ce partenaire.',style:TextStyle(color:_mfMuted)))),
    for(final item in _exceptions)Card(child:ListTile(leading:const Icon(Icons.compare_arrows,color:_mfGreen),title:Text((item['external_reference']??item['id']??'Écart').toString()),subtitle:Text((item['state']??'').toString() + ' · attendu ' + (item['expected_minor']??'—').toString() + ' ' + (item['currency']??currency).toString() + ' · observé ' + (item['observed_minor']??'—').toString()))),
    const SizedBox(height:14),
    Card(child:Padding(padding:const EdgeInsets.all(13),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -369,7 +370,8 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
     const Expanded(child:Text('CANDIDATURES ET CONTRATS',style:TextStyle(fontWeight:FontWeight.w900,fontSize:13))),
     OutlinedButton.icon(onPressed:_commandBusy||!_scopeValid?null:_createDraft,icon:const Icon(Icons.add,size:16),label:const Text('Nouveau dossier')),
    ]),
-   if(_onboarding.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(12),child:Text('Aucun dossier contractuel ou accès non accordé.',style:TextStyle(color:_mfMuted)))),
+   if(_onboardingError!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(_onboardingError!,style:const TextStyle(color:Color(0xffa33327),fontSize:10))),
+   if(_onboarding.isEmpty&&_onboardingError==null)const Card(child:Padding(padding:EdgeInsets.all(12),child:Text('Aucun dossier contractuel.',style:TextStyle(color:_mfMuted)))),
    for(final item in _onboarding)Card(child:ListTile(leading:const Icon(Icons.assignment_outlined,color:_mfGreen),title:Text((item['legal_name']??'Partenaire').toString()),subtitle:Text((item['registration_number']??'').toString() + ' · ' + (item['country_code']??'').toString() + ' · ' + (item['status']??'').toString()),trailing:const Icon(Icons.chevron_right),onTap:_detailLoading?null:()=>_loadOnboardingDetail((item['id']??'').toString()))),
    if(_detailLoading)const LinearProgressIndicator(),
    if(_selectedOnboarding!=null)Card(child:Padding(padding:const EdgeInsets.all(13),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
