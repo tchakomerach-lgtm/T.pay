@@ -7,5 +7,22 @@ class TPayApiClient{
  Future<HttpClientResponse> put(String path,Object body,String idempotencyKey) async{_valid();if(idempotencyKey.trim().isEmpty)throw ArgumentError('TPAY_IDEMPOTENCY_KEY_REQUIRED');final request=await _client.putUrl(_uri(path));request.followRedirects=false;request.headers..set(HttpHeaders.authorizationHeader,'Bearer $accessToken')..set(HttpHeaders.acceptHeader,'application/json')..contentType=ContentType.json..set('x-idempotency-key',idempotencyKey);request.write(jsonEncode(body));return request.close();}
  Future<HttpClientResponse> patch(String path,Object body,String idempotencyKey) async{_valid();if(idempotencyKey.trim().isEmpty)throw ArgumentError("TPAY_IDEMPOTENCY_KEY_REQUIRED");final request=await _client.patchUrl(_uri(path));request.followRedirects=false;request.headers..set(HttpHeaders.authorizationHeader,"Bearer $accessToken")..set(HttpHeaders.acceptHeader,"application/json")..contentType=ContentType.json..set("x-idempotency-key",idempotencyKey);request.write(jsonEncode(body));return request.close();}
  Future<HttpClientResponse> post(String path,Object body,String idempotencyKey) async{_valid();if(idempotencyKey.trim().isEmpty)throw ArgumentError('TPAY_IDEMPOTENCY_KEY_REQUIRED');final request=await _client.postUrl(_uri(path));request.followRedirects=false;request.headers..set(HttpHeaders.authorizationHeader,'Bearer $accessToken')..set(HttpHeaders.acceptHeader,'application/json')..contentType=ContentType.json..set('x-idempotency-key',idempotencyKey);request.write(jsonEncode(body));return request.close();}
+ Future<HttpClientResponse> postBinary(String path,List<int> bytes,{required String mediaType,required String documentType,required String idempotencyKey}) async{
+  _valid();
+  if(idempotencyKey.trim().isEmpty)throw ArgumentError('TPAY_IDEMPOTENCY_KEY_REQUIRED');
+  if(bytes.isEmpty||bytes.length>15*1024*1024)throw ArgumentError('TPAY_PRIVATE_UPLOAD_SIZE_INVALID');
+  if(!const {'application/pdf','image/jpeg','image/png'}.contains(mediaType))throw ArgumentError('TPAY_PRIVATE_UPLOAD_MEDIA_TYPE_INVALID');
+  final request=await _client.postUrl(_uri(path));
+  request.followRedirects=false;
+  request.headers
+   ..set(HttpHeaders.authorizationHeader,'Bearer $accessToken')
+   ..set(HttpHeaders.acceptHeader,'application/json')
+   ..contentType=ContentType.parse(mediaType)
+   ..contentLength=bytes.length
+   ..set('x-idempotency-key',idempotencyKey)
+   ..set('x-tpay-document-type',documentType);
+  request.add(bytes);
+  return request.close();
+ }
  void _valid(){if(!expiresAt.isAfter(DateTime.now()))throw StateError('TPAY_SESSION_EXPIRED');}void close()=>_client.close(force:true);
 }
