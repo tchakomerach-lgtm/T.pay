@@ -34,5 +34,37 @@ CREATE POLICY community_tontine_mf_invitation_permission_scope
   WITH CHECK (tenant_id=public.tpay_current_tenant_id()
     AND organization_id=public.tpay_current_organization_id());
 
+
+CREATE OR REPLACE FUNCTION public.community_tontine_mf_invitation_permission_grant_guard()
+RETURNS trigger LANGUAGE plpgsql AS $
+BEGIN
+  IF TG_OP='DELETE' THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_INVITATION_PERMISSION_GRANT_DELETE_FORBIDDEN';
+  END IF;
+  IF NEW.invitation_id IS DISTINCT FROM OLD.invitation_id
+    OR NEW.permission_grant_id IS DISTINCT FROM OLD.permission_grant_id
+    OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+    OR NEW.organization_id IS DISTINCT FROM OLD.organization_id
+    OR NEW.membership_id IS DISTINCT FROM OLD.membership_id
+    OR NEW.subject_id IS DISTINCT FROM OLD.subject_id
+    OR NEW.actor_id IS DISTINCT FROM OLD.actor_id
+    OR NEW.valid_until IS DISTINCT FROM OLD.valid_until
+    OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_INVITATION_PERMISSION_GRANT_IDENTITY_IMMUTABLE';
+  END IF;
+  IF OLD.revoked_at IS NOT NULL AND NEW.revoked_at IS DISTINCT FROM OLD.revoked_at THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_INVITATION_PERMISSION_GRANT_REVOCATION_IMMUTABLE';
+  END IF;
+  IF OLD.revoked_at IS NULL AND NEW.revoked_at IS NULL THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_INVITATION_PERMISSION_GRANT_UPDATE_DENIED';
+  END IF;
+  RETURN NEW;
+END $;
+DROP TRIGGER IF EXISTS community_tontine_mf_invitation_permission_grant_guard
+  ON community_tontine_mf_invitation_permission_grants;
+CREATE TRIGGER community_tontine_mf_invitation_permission_grant_guard
+BEFORE UPDATE OR DELETE ON community_tontine_mf_invitation_permission_grants
+FOR EACH ROW EXECUTE FUNCTION public.community_tontine_mf_invitation_permission_grant_guard();
+
 COMMENT ON TABLE community_tontine_mf_invitation_permission_grants IS
   'One-to-one link between a pending partner invitation and its short-lived Identity Core acceptance permission. Permission expiry is capped by invitation and membership expiry; acceptance or cancellation revokes it immediately.';
