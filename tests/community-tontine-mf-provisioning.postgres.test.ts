@@ -27,6 +27,9 @@ test("Community Tontine MF invitation consumes temporary Identity authority and 
   assert.ok(invitationGuards.rows[0]?.link_guard&&invitationGuards.rows[0]?.identity_guard,"migration 159 protects temporary invitation grants");
   const accessGuards=await db.query("SELECT to_regclass('public.community_tontine_mf_access_identity_grants') AS mapping,to_regprocedure('public.community_tontine_mf_access_identity_grant_guard()') AS guard");
   assert.ok(accessGuards.rows[0]?.mapping&&accessGuards.rows[0]?.guard,"migration 162 installs immutable agent access permission mapping");
+  const accessRls=await db.query("SELECT relrowsecurity,relforcerowsecurity FROM pg_class WHERE oid='public.community_tontine_mf_access_identity_grants'::regclass");
+  assert.equal(accessRls.rows[0]?.relrowsecurity,true,"agent access grants must enable RLS");
+  assert.equal(accessRls.rows[0]?.relforcerowsecurity,true,"agent access grants must force RLS");
 
   const privilege=await db.query("SELECT rolsuper,rolcreaterole FROM pg_roles WHERE rolname=current_user");
   assert.ok(privilege.rows[0]?.rolsuper||privilege.rows[0]?.rolcreaterole,"PostgreSQL integration account must create a constrained RLS role");
