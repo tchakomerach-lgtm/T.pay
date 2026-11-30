@@ -114,10 +114,10 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
     exceptions=rawItems is List?rawItems.whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList():[];
    }catch(_){}
    if(!mounted)return;
-   setState(()=>{
-    _portfolio=portfolio,
-    _exceptions=exceptions,
-    _onboarding=rawOnboarding is List?rawOnboarding.whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList():[],
+   setState((){
+    _portfolio=portfolio;
+    _exceptions=exceptions;
+    _onboarding=rawOnboarding is List?rawOnboarding.whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList():[];
    });  }catch(error){if(mounted)setState(()=>_error=error.toString());}
   finally{if(mounted)setState(()=>_loading=false);}
  }
