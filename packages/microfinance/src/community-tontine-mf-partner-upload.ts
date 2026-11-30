@@ -78,6 +78,10 @@ export class PostgresCommunityTontineMfPartnerUploadRepository {
   async claim(scope:UploadIntentScope,intentId:UUID):Promise<UploadIntentRow> {
     return this.db.transaction(async tx=>{
       await this.setScope(tx,scope);
+      await tx.query(
+        "UPDATE community_tontine_mf_partner_upload_intents SET status='EXPIRED',upload_attempt_id=NULL,lease_expires_at=NULL WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3 AND onboarding_id=$4 AND actor_id=$5 AND id=$6 AND status IN ('RESERVED','UPLOADING') AND expires_at<=clock_timestamp()",
+        [...scopeValues(scope),intentId]
+      );
       const attemptId=randomUUID() as UUID;
       const claimed=await tx.query<UploadIntentRow>(
         "UPDATE community_tontine_mf_partner_upload_intents SET status='UPLOADING',upload_attempt_id=$6,lease_expires_at=clock_timestamp()+interval '5 minutes' WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3 AND onboarding_id=$4 AND actor_id=$5 AND id=$7 AND expires_at>clock_timestamp() AND (status='RESERVED' OR (status='UPLOADING' AND lease_expires_at<=clock_timestamp())) RETURNING id,status,request_fingerprint,upload_attempt_id,lease_expires_at,private_object_ref,content_sha256,actual_size_bytes",
