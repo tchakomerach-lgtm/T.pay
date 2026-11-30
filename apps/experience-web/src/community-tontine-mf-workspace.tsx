@@ -216,7 +216,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
     <label>Identifiant de l’invitation<input value={acceptInvitationId} onChange={event=>setAcceptInvitationId(event.target.value)} autoComplete="off"/></label>
     <label>Jeton à usage unique<input value={acceptToken} onChange={event=>setAcceptToken(event.target.value)} autoComplete="off"/></label>
     <label>Version du consentement<input value={consentVersion} onChange={event=>setConsentVersion(event.target.value)}/></label>
-    <label><input type="checkbox" checked={consentAccepted} onChange={event=>setConsentAccepted(event.target.checked)}/> J’ai lu et j’accepte les conditions de participation et le traitement de mes données pour ce partenariat.</label>
+    <label><input type="checkbox" checked={consentAccepted} onChange={event=>setConsentAccepted(event.target.checked)}/> Je consens à rejoindre ce partenariat, à l’accès limité aux données nécessaires à mon rôle et à l’audit de mes actions. Les votes communautaires et les écritures Ledger restent hors de mon périmètre.</label>
     <button type="button" disabled={!api||busy||!consentAccepted} onClick={()=>void acceptInvitation()}>Accepter et enregistrer mon consentement</button>
    </article>
    {UUID.test(groupId)&&UUID.test(microfinanceId)&&<article className="notice">
