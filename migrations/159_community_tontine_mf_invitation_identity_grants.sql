@@ -70,10 +70,13 @@ FOR EACH ROW EXECUTE FUNCTION public.community_tontine_mf_invitation_permission_
 CREATE OR REPLACE FUNCTION public.community_tontine_mf_invitation_permission_identity_grant_guard()
 RETURNS trigger LANGUAGE plpgsql AS $
 BEGIN
-  IF OLD.domain_code='community_tontine' AND OLD.permission='community.tontine.invitation.accept' THEN
-    IF TG_OP='DELETE' THEN
+  IF TG_OP='DELETE' THEN
+    IF OLD.domain_code='community_tontine' AND OLD.permission='community.tontine.invitation.accept' THEN
       RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_IDENTITY_PERMISSION_GRANT_DELETE_FORBIDDEN';
     END IF;
+    RETURN OLD;
+  END IF;
+  IF OLD.domain_code='community_tontine' AND OLD.permission='community.tontine.invitation.accept' THEN
     IF NEW.id IS DISTINCT FROM OLD.id
       OR NEW.membership_id IS DISTINCT FROM OLD.membership_id
       OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
@@ -93,7 +96,7 @@ BEGIN
       RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_IDENTITY_PERMISSION_GRANT_UPDATE_DENIED';
     END IF;
   END IF;
-  RETURN CASE WHEN TG_OP='DELETE' THEN OLD ELSE NEW END;
+  RETURN NEW;
 END $;
 DROP TRIGGER IF EXISTS community_tontine_mf_invitation_permission_identity_grant_guard
   ON identity_permission_grants;
