@@ -125,6 +125,7 @@ test("community reviewer receives only verified private document bytes, never th
  const repository=new FakeRepository();
  const bytes=new TextEncoder().encode("%PDF-1.7 reviewer evidence");
  const digest=createHash("sha256").update(bytes).digest("hex");
+ repository.getDocumentEvidence=async()=>({privateObjectRef:"r2://private-bucket/key",sha256:digest,mediaType:"application/pdf",documentType:"LICENSE"});
  const storage={
   async verify(){return {privateObjectRef:"r2://private-bucket/key",sha256:digest,mediaType:"application/pdf"};},
   async read(){return {privateObjectRef:"r2://private-bucket/key",sha256:digest,mediaType:"application/pdf",bytes};}
