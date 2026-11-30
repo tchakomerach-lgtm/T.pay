@@ -281,3 +281,21 @@ test("branch-manager member permission cannot review or approve partner evidence
   assert.equal(databaseOpened,false);
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
+
+
+test("community admission decision makers can read onboarding evidence without branch-manager access",async()=>{
+ const reviewerAuth={...auth(),principal:{...auth().principal,permissions:["community.admission.decide"] as any}};
+ const client:any={async query(sql:string){
+  if(sql.includes("FROM community_tontine_role_grants"))return {rows:[{id:"community-admin-grant"}],rowCount:1};
+  if(sql.includes("FROM community_tontine_mf_partner_onboarding"))return {rows:[],rowCount:0};
+  return {rows:[],rowCount:0};
+ },release(){}};
+ const server=createSchoolApiServer({db:db() as any,authenticate:async()=>reviewerAuth,syncClient:()=>client});
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/22222222-2222-4222-8222-222222222222/partners/33333333-3333-4333-8333-333333333333/onboarding`);
+  const body=await response.json() as any;
+  assert.equal(response.status,200,JSON.stringify(body));
+  assert.deepEqual(body.data.items,[]);
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
