@@ -411,10 +411,16 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
                    created_at DESC LIMIT 1 FOR SHARE`,
          [organizationId,groupId,microfinanceId,auth.principal.userId,r[0].startsWith("community-mf-onboarding"),r[0]==="community-mf-reconciliation"]
        );
-       if(!grant.rows[0])throw new Error("API_AUTH_INSUFFICIENT");
-       const grantedRole=String(grant.rows[0].role??"");
-       if(r[0]==="community-mf-reconciliation"&&!["reconciliation_officer","branch_manager"].includes(grantedRole))throw new Error("API_AUTH_INSUFFICIENT");
-       if(r[0].startsWith("community-mf-onboarding")&&grantedRole!=="branch_manager")throw new Error("API_AUTH_INSUFFICIENT");
+       const grantedRole=String(grant.rows[0]?.role??"");
+       if(r[0]==="community-mf-reconciliation"&&(!grant.rows[0]||!["reconciliation_officer","branch_manager"].includes(grantedRole)))throw new Error("API_AUTH_INSUFFICIENT");
+       if(r[0].startsWith("community-mf-onboarding")&&grantedRole!=="branch_manager"){
+         const communityAdmin=await client.query(
+           "SELECT id FROM community_tontine_role_grants WHERE organization_id=$1 AND group_id=$2 AND actor_id=$3 AND role IN ('FOUNDER','COMMUNITY_ADMIN') AND revoked_at IS NULL AND valid_from<=now() AND expires_at>now() LIMIT 1",
+           [organizationId,groupId,auth.principal.userId]
+         );
+         if(!communityAdmin.rows[0])throw new Error("API_AUTH_INSUFFICIENT");
+       }
+       if(!grant.rows[0]&&!r[0].startsWith("community-mf-onboarding"))throw new Error("API_AUTH_INSUFFICIENT");
        if(r[0]==="community-mf-onboarding-list"){
          const result=await client.query(
            `SELECT id,legal_name,registration_number,country_code,status,submitted_at,created_at,last_modified_at,version
