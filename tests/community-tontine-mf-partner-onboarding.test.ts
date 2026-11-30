@@ -14,12 +14,17 @@ class FakeRepository implements PartnerOnboardingRepository {
   draft?: PartnerOnboardingDraft;
   transitionInput?: Parameters<PartnerOnboardingRepository["transition"]>[0];
   documentReview?: Parameters<PartnerOnboardingRepository["reviewDocument"]>[0];
+  contractAttachment?: Parameters<PartnerOnboardingRepository["attachSignedContract"]>[0];
   async createDraft(input: PartnerOnboardingDraft): Promise<PartnerOnboardingRecord> {
     this.draft=input;
     return {id:input.id,organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,
       legalName:input.legalName,registrationNumber:input.registrationNumber,countryCode:input.countryCode,
       status:"DRAFT",submittedBy:input.submittedBy,version:1,createdAt:new Date().toISOString()};
   }
+  async getContractDocument():Promise<{privateObjectRef:string;sha256:string;mediaType:string}|null>{
+    return {privateObjectRef:"r2://private-bucket/community-tontine-mf/scope/contract",sha256:"b".repeat(64),mediaType:"application/pdf"};
+  }
+  async attachSignedContract(input:Parameters<PartnerOnboardingRepository["attachSignedContract"]>[0]):Promise<void>{this.contractAttachment=input;}
   async addDocument(): Promise<void> {}
   async reviewDocument(input: Parameters<PartnerOnboardingRepository["reviewDocument"]>[0]): Promise<void> { this.documentReview=input; }
   async transition(input: Parameters<PartnerOnboardingRepository["transition"]>[0]): Promise<PartnerOnboardingRecord> {
@@ -83,4 +88,31 @@ test("partner onboarding requires a reason for community approval",async()=>{
   await assert.rejects(()=>service.approve({...scope,reason:" "},randomUUID() as UUID),
     /COMMUNITY_TONTINE_MF_APPROVAL_REASON_REQUIRED/);
   assert.equal(repository.transitionInput,undefined);
+});
+
+
+test("partner onboarding can create an empty DRAFT shell before the signed contract is uploaded",async()=>{
+  const repository=new FakeRepository();
+  const service=new CommunityTontineMfPartnerOnboardingService(repository);
+  const actor=randomUUID() as UUID;
+  const result=await service.createDraftShell({
+    organizationId:randomUUID() as UUID,groupId:randomUUID() as UUID,microfinanceId:randomUUID() as UUID,
+    legalName:"Institution de microfinance",registrationNumber:"REG-2026-02",countryCode:"TG"
+  },actor);
+  assert.equal(result.status,"DRAFT");
+  assert.equal(repository.draft?.contractDocumentRef,undefined);
+  assert.equal(repository.draft?.partnerSignatoryActorId,undefined);
+});
+
+test("signed contract attachment resolves document metadata server-side and verifies R2 before persisting",async()=>{
+  const repository=new FakeRepository();
+  const service=new CommunityTontineMfPartnerOnboardingService(repository,()=>new Date("2026-11-29T10:00:00.000Z"),privateObjects);
+  const actor=randomUUID() as UUID,signatory=randomUUID() as UUID;
+  await service.attachSignedContract({
+    organizationId:randomUUID() as UUID,groupId:randomUUID() as UUID,microfinanceId:randomUUID() as UUID,
+    onboardingId:randomUUID() as UUID,documentId:randomUUID() as UUID,contractVersion:"v1.0",
+    partnerSignatoryActorId:signatory,partnerSignedAt:"2026-11-28T10:00:00.000Z"
+  },actor);
+  assert.equal(repository.contractAttachment?.contractSha256,"b".repeat(64));
+  assert.equal(repository.contractAttachment?.contractDocumentRef,"r2://private-bucket/community-tontine-mf/scope/contract");
 });
