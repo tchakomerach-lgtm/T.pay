@@ -9,7 +9,7 @@ type Portfolio={
 type Reconciliation=Record<string,unknown>;
 type Onboarding={id:string;legal_name:string;registration_number:string;country_code:string;status:string;submitted_at?:string;created_at:string;version:number;contract_attached?:boolean;contractAttached?:boolean};
 type OnboardingDocument={id:string;document_type:string;review_status:string;uploaded_at:string;reviewed_at?:string;review_reason?:string|null};
-type Envelope<T>={data?:{portfolio?:T;items?:T[];onboarding?:T;documents?:OnboardingDocument[];document?:{id:string}};error?:{code?:string;message?:string}};
+type Envelope<T>={data?:{portfolio?:T;items?:T[];onboarding?:T;documents?:OnboardingDocument[];document?:{id:string};invitation?:{id:string};oneTimeToken?:string;accepted?:boolean};error?:{code?:string;message?:string}};
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DOCUMENT_TYPES=[["LICENSE","Licence / agrément"],["REGISTRATION_CERTIFICATE","Certificat d’enregistrement"],["SIGNATORY_MANDATE","Mandat du signataire"],["CONTRACT_SIGNED","Contrat signé"],["TAX_DOCUMENT","Document fiscal"],["OTHER","Autre"]] as const;
 const errorCode=(body:unknown,fallback:string):string=>{
@@ -43,6 +43,13 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  const [contactEmail,setContactEmail]=useState("");
  const [contactPhone,setContactPhone]=useState("");
  const [documentType,setDocumentType]=useState<string>("LICENSE");
+ const [inviteActorId,setInviteActorId]=useState("");
+ const [inviteRole,setInviteRole]=useState("kyc_officer");
+ const [inviteExpiry,setInviteExpiry]=useState(()=>new Date(Date.now()+24*60*60*1000).toISOString().slice(0,16));
+ const [oneTimeToken,setOneTimeToken]=useState<string|null>(null);
+ const [acceptInvitationId,setAcceptInvitationId]=useState("");
+ const [acceptToken,setAcceptToken]=useState("");
+ const [consentVersion,setConsentVersion]=useState("community-tontine-mf-v1");
 
  const onboardingRoot="/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/partners/"+encodeURIComponent(microfinanceId)+"/onboarding";
  const command=useCallback(async(path:string,payload:Record<string,unknown>)=>{
@@ -90,6 +97,28 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
    setLegalName("");setRegistrationNumber("");setContactEmail("");setContactPhone("");
    await load();await loadOnboardingDetail(item.id);
   }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_ONBOARDING_CREATE_FAILED");}
+  finally{setBusy(false);}
+ };
+ const inviteStaff=async()=>{
+  if(!UUID.test(inviteActorId.trim())||!inviteExpiry) {setError("COMMUNITY_TONTINE_MF_INVITED_ACTOR_INVALID");return;}
+  setBusy(true);setError(null);setOneTimeToken(null);
+  try{
+   const body=await command(root+"/invitations",{actorId:inviteActorId.trim(),role:inviteRole,expiresAt:new Date(inviteExpiry).toISOString()});
+   const token=body.data?.oneTimeToken;
+   if(typeof token!=="string"||!token)throw new Error("COMMUNITY_TONTINE_MF_INVITATION_TOKEN_MISSING");
+   setOneTimeToken(token);
+   setInviteActorId("");
+  }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_INVITATION_CREATE_FAILED");}
+  finally{setBusy(false);}
+ };
+ const acceptInvitation=async()=>{
+  if(!UUID.test(acceptInvitationId.trim())||!UUID.test(microfinanceId)||!acceptToken.trim()||!consentVersion.trim()){setError("COMMUNITY_TONTINE_MF_INVITATION_ACCEPT_INPUT_INVALID");return;}
+  setBusy(true);setError(null);
+  try{
+   await command("/v1/community-tontine-mf/invitations/"+encodeURIComponent(acceptInvitationId.trim())+"/accept",{microfinanceId,token:acceptToken.trim(),consentVersion:consentVersion.trim()});
+   setAcceptToken("");setAcceptInvitationId("");
+   setError(null);
+  }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_INVITATION_ACCEPT_FAILED");}
   finally{setBusy(false);}
  };
  const uploadDocument=async(file:File|null)=>{
