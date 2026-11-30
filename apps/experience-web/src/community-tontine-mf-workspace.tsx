@@ -221,7 +221,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
     </select></label>
     <label>Expiration de l’invitation<input type="datetime-local" value={inviteExpiry} onChange={event=>setInviteExpiry(event.target.value)}/></label>
     <button type="button" disabled={!api||busy||!UUID.test(inviteActorId.trim())} onClick={()=>void inviteStaff()}>Créer l’invitation</button>
-    {oneTimeToken&&<div><p>Jeton affiché une seule fois. Transmets-le uniquement par un canal sécurisé.</p><code>{oneTimeToken}</code><button type="button" onClick={()=>{void navigator.clipboard.writeText(oneTimeToken);setOneTimeToken(null);}}>Copier puis masquer le jeton</button></div>}
+    {oneTimeToken&&<div><p>Jeton affiché une seule fois. Transmets-le uniquement par un canal sécurisé.</p><code>{oneTimeToken}</code><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(oneTimeToken);setOneTimeToken(null);}catch{setError("COPIE_PRESSE_PAPIER_REFUSEE");}}}>Copier puis masquer le jeton</button></div>}
    </article>}
   </div>
   {error&&<article className="notice" role="alert"><b>Accès ou chargement refusé</b><p>{error}</p></article>}
