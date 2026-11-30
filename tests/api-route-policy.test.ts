@@ -41,3 +41,12 @@ test("CT-042 verification, approval, and activation require separate explicit pe
  const activator={...base,permissions:["community.protection.activate"]} as const;
  assert.doesNotThrow(()=>assertAuthorized(activator,{organizationId:base.organizationId,requestedPermission:"community.protection.activate"}));
 });
+
+
+test("private partner document upload route is explicitly allowlisted as a non-financial member command",()=>{
+ const route="/v1/community-tontine-mf/groups/11111111-1111-4111-8111-111111111111/partners/22222222-2222-4222-8222-222222222222/onboarding/33333333-3333-4333-8333-333333333333/documents";
+ const allowed=authorizeRoute({method:"POST",route,authClass:"member"});
+ assert.equal(allowed.allowed,true);
+ assert.equal(allowed.policy?.financial,false);
+ assert.equal(authorizeRoute({method:"GET",route,authClass:"member"}).allowed,false);
+});
