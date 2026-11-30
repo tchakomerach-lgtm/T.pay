@@ -160,6 +160,14 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
      _metric('Éligibles','${value('eligiblePayoutMinor')} $currency'),
      _metric('Exceptions',value('unsettledExceptionCount')),
     ]),
+    const SizedBox(height:14),Text('RAPPROCHEMENTS OUVERTS (${_exceptions.length})',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:13)),
+    if(_exceptions.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(12),child:Text('Aucun écart ouvert pour ce partenaire.',style:TextStyle(color:_mfMuted)))),
+    for(final item in _exceptions)Card(child:ListTile(
+     leading:const Icon(Icons.compare_arrows,color:_mfGreen),
+     title:Text((item['external_reference']??item['id']??'Écart').toString()),
+     subtitle:Text('${item['state']} · attendu ${item['expected_minor']} ${item['currency']} · observé ${item['observed_minor']} ${item['currency']}'),
+    )),
+   ],
     const SizedBox(height:14),Row(children:[
      Expanded(child:Text('CANDIDATURES ET CONTRATS (${_onboarding.length})',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:13))),
      OutlinedButton.icon(onPressed:_commandBusy?null:_createDraft,icon:const Icon(Icons.add,size:16),label:const Text('Nouveau dossier')),
@@ -212,14 +220,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
      if(_selectedOnboarding!['status']=='APPROVED'||_selectedOnboarding!['status']=='SUSPENDED')OutlinedButton.icon(onPressed:_commandBusy?null:()=>_decisionWithReason('revoke'),icon:const Icon(Icons.block),label:const Text('Révoquer')),
      if(_commandBusy)const LinearProgressIndicator(),
     ]))),
-    const SizedBox(height:14),Text('RAPPROCHEMENTS OUVERTS (${_exceptions.length})',style:const TextStyle(fontWeight:FontWeight.w900,fontSize:13)),
-    if(_exceptions.isEmpty)const Card(child:Padding(padding:EdgeInsets.all(12),child:Text('Aucun écart ouvert pour ce partenaire.',style:TextStyle(color:_mfMuted)))),
-    for(final item in _exceptions)Card(child:ListTile(
-     leading:const Icon(Icons.compare_arrows,color:_mfGreen),
-     title:Text((item['external_reference']??item['id']??'Écart').toString()),
-     subtitle:Text('${item['state']} · attendu ${item['expected_minor']} ${item['currency']} · observé ${item['observed_minor']} ${item['currency']}'),
-    )),
-   ],
+
    const SizedBox(height:12),
    const Card(child:Padding(padding:EdgeInsets.all(13),child:Text('Parcours livré ici : création du dossier, téléversement privé des justificatifs, rattachement du contrat signé, soumission et décisions communautaires avec séparation des rôles. KYC opérationnel, collectes, paiements, décaissements, callbacks TMoney/Flooz et écritures financières restent désactivés jusqu’aux intégrations et preuves Financial Core.',style:TextStyle(fontSize:10,color:_mfMuted)))),
   ]);
