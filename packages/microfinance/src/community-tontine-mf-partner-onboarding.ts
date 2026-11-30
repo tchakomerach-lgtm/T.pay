@@ -324,6 +324,7 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
       expectedMediaType:evidence.mediaType
     });
     if(verified.mediaType!==evidence.mediaType||verified.sha256!==evidence.sha256.toLowerCase())throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_VERIFICATION_FAILED");
+    await this.repository.recordDocumentViewed({...input,sha256:verified.sha256},actorId);
     return {bytes:verified.bytes,mediaType:verified.mediaType,documentType:evidence.documentType,sha256:verified.sha256};
   }
 
