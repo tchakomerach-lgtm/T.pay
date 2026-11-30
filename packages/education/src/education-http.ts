@@ -111,6 +111,7 @@ function route(path:string){
      if(parts.length===8&&parts[6]==="onboarding"&&parts[7]==="drafts")return ["community-mf-onboarding-create",parts[3],parts[5]] as const;
      if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="contract")return ["community-mf-contract-attach",parts[3],parts[5],parts[7]] as const;
      if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="submit")return ["community-mf-onboarding-submit",parts[3],parts[5],parts[7]] as const;
+     if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&["start-review","approve","reject","suspend","revoke"].includes(parts[8]??""))return ["community-mf-onboarding-"+parts[8],parts[3],parts[5],parts[7]] as const;
      if(parts.length===11&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="documents"&&parts[9]&&parts[10]==="review")return ["community-mf-document-review",parts[3],parts[5],parts[7],parts[9]] as const;
      if(parts.length===8&&parts[6]==="onboarding"&&parts[7])return ["community-mf-onboarding-detail",parts[3],parts[5],parts[7]] as const;
      if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="documents")return ["community-mf-document-upload",parts[3],parts[5],parts[7]] as const;
@@ -147,6 +148,7 @@ function permissionFor(kind:string,method="POST",action=""):Permission{
    return "community.tontine.read";
  }
  if(kind==="community-mf-document-review"){if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_COMMAND_METHOD_REQUIRED");return "community.admission.decide";}
+ if(["community-mf-onboarding-start-review","community-mf-onboarding-approve","community-mf-onboarding-reject","community-mf-onboarding-suspend","community-mf-onboarding-revoke"].includes(kind)){if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_COMMAND_METHOD_REQUIRED");return "community.admission.decide";}
  if(["community-mf-invite","community-mf-invitation","community-mf-access-revoke","community-mf-document-upload","community-mf-onboarding-create","community-mf-contract-attach","community-mf-onboarding-submit"].includes(kind)){
    if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_COMMAND_METHOD_REQUIRED");
    return "community.members.manage";
