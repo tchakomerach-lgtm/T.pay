@@ -191,8 +191,8 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
           cert:tlsCert,
           minVersion:"TLSv1.3"
         },handler);
-        server.requestTimeout=30000;
-        server.headersTimeout=10000;
+        server.requestTimeout=120000;
+        server.headersTimeout=15000;
         server.keepAliveTimeout=5000;
         server.maxHeadersCount=100;
         server.maxRequestsPerSocket=100;
