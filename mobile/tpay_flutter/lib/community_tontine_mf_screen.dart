@@ -380,10 +380,13 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
    ]))),
    actions:[
     TextButton(onPressed:()=>Navigator.pop(dialogContext),child:const Text('Annuler')),
-    FilledButton(onPressed:()=>Navigator.pop(dialogContext,formKey.currentState?.validate()==true?{
-     'legalName':legalName.text.trim(),'registrationNumber':registration.text.trim(),'countryCode':country.text.trim().toUpperCase(),
-     'contactEmail':email.text.trim(),'contactPhone':phone.text.trim()
-    }:null),child:const Text('Créer le brouillon')),
+    FilledButton(onPressed:(){
+     if(formKey.currentState?.validate()!=true)return;
+     Navigator.pop(dialogContext,{
+      'legalName':legalName.text.trim(),'registrationNumber':registration.text.trim(),'countryCode':country.text.trim().toUpperCase(),
+      'contactEmail':email.text.trim(),'contactPhone':phone.text.trim()
+     });
+    },child:const Text('Créer le brouillon')),
    ],
   ));
   legalName.dispose();registration.dispose();country.dispose();email.dispose();phone.dispose();
