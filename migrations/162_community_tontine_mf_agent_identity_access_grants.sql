@@ -18,7 +18,8 @@ CREATE TABLE community_tontine_mf_access_identity_grants (
     REFERENCES identity_organization_memberships(id,tenant_id,organization_id) ON DELETE RESTRICT,
   FOREIGN KEY (tenant_id,organization_id)
     REFERENCES tpay_organization_tenants(tenant_id,organization_id) ON DELETE RESTRICT,
-  CHECK (revoked_at IS NULL OR revoked_at>=created_at)
+  CHECK (revoked_at IS NULL OR revoked_at>=created_at),
+  CHECK (valid_until>created_at)
 );
 CREATE INDEX ix_community_tontine_mf_access_identity_grants_subject
   ON community_tontine_mf_access_identity_grants(tenant_id,organization_id,subject_id,valid_until)
@@ -31,6 +32,7 @@ CREATE POLICY community_tontine_mf_access_identity_grants_select
   USING (
     tenant_id=public.tpay_current_tenant_id()
     AND organization_id=public.tpay_current_organization_id()
+    AND revoked_at IS NULL AND valid_until>clock_timestamp()
     AND (
       actor_id=public.tpay_current_microfinance_actor_id()
       OR public.tpay_is_current_mf_branch_manager(organization_id,tontine_group_id,microfinance_id)
@@ -42,6 +44,7 @@ CREATE POLICY community_tontine_mf_access_identity_grants_insert
     tenant_id=public.tpay_current_tenant_id()
     AND organization_id=public.tpay_current_organization_id()
     AND actor_id=public.tpay_current_microfinance_actor_id()
+    AND revoked_at IS NULL AND valid_until>clock_timestamp()
     AND EXISTS (
       SELECT 1 FROM community_tontine_mf_access a
       WHERE a.id=community_tontine_mf_access_identity_grants.access_id
