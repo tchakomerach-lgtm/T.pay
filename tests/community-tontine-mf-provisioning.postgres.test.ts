@@ -104,6 +104,8 @@ test("Community Tontine MF invitation consumes temporary Identity authority and 
   assert.equal(cancelled.rowCount,1,"branch manager can cancel a pending invitation in its partner scope");
   const revoked=await db.query("SELECT tpay_revoke_community_tontine_mf_staff_access($1,$2,$3,$4,$5) AS revoked",[org,group,partner,accessId,manager]);
   assert.equal(revoked.rows[0]?.revoked,true,"branch manager can revoke an active agent access");
+  const visibleMapping=await db.query("SELECT permission_grant_id FROM community_tontine_mf_access_identity_grants WHERE access_id=$1 AND organization_id=$2 AND revoked_at IS NULL",[accessId,org]);
+  assert.equal(visibleMapping.rowCount,1,"a current branch manager can inspect only active mappings in its own partner scope");
   const mapping=await db.query("UPDATE community_tontine_mf_access_identity_grants SET revoked_at=clock_timestamp() WHERE access_id=$1 AND organization_id=$2 AND revoked_at IS NULL RETURNING permission_grant_id",[accessId,org]);
   assert.equal(mapping.rowCount,1,"manager revocation invalidates the linked Identity grant");
   await db.query("UPDATE identity_permission_grants SET revoked_at=clock_timestamp() WHERE id=$1 AND tenant_id=$2 AND organization_id=$3 AND revoked_at IS NULL",[mapping.rows[0]?.permission_grant_id,tenant,org]);
