@@ -346,7 +346,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
    Card(child:Padding(padding:const EdgeInsets.all(13),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
     const Text('PROVISIONNER UN AGENT PARTENAIRE',style:TextStyle(fontWeight:FontWeight.w900)),
     TextField(controller:_inviteActorId,decoration:const InputDecoration(labelText:'UUID du sujet invité')),
-    DropdownButtonFormField<String>(value:_inviteRole,decoration:const InputDecoration(labelText:'Rôle à attribuer'),items:const [
+    DropdownButtonFormField<String>(initialValue:_inviteRole,decoration:const InputDecoration(labelText:'Rôle à attribuer'),items:const [
      DropdownMenuItem(value:'portfolio_manager',child:Text('Gestionnaire de portefeuille')),
      DropdownMenuItem(value:'kyc_officer',child:Text('Agent KYC')),
      DropdownMenuItem(value:'collection_supervisor',child:Text('Superviseur de collecte')),
@@ -392,7 +392,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
     ])),
     if(_selectedOnboarding!['status']=='DRAFT')...[
      const Divider(),
-     DropdownButtonFormField<String>(value:_documentType,decoration:const InputDecoration(labelText:'Type de justificatif'),items:const [
+     DropdownButtonFormField<String>(initialValue:_documentType,decoration:const InputDecoration(labelText:'Type de justificatif'),items:const [
       DropdownMenuItem(value:'LICENSE',child:Text('Licence / agrément')),
       DropdownMenuItem(value:'REGISTRATION_CERTIFICATE',child:Text('Certificat d’enregistrement')),
       DropdownMenuItem(value:'SIGNATORY_MANDATE',child:Text('Mandat du signataire')),
