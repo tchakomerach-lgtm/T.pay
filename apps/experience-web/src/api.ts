@@ -7,7 +7,7 @@ async uploadBinary(path:string,bytes:Uint8Array,mediaType:string,documentType:st
  if(!/^[A-Za-z0-9._:-]{12,128}$/.test(idempotencyKey))throw new Error("TPAY_IDEMPOTENCY_KEY_INVALID");
  if(!["LICENSE","REGISTRATION_CERTIFICATE","SIGNATORY_MANDATE","CONTRACT_SIGNED","TAX_DOCUMENT","OTHER"].includes(documentType))throw new Error("TPAY_PRIVATE_UPLOAD_DOCUMENT_TYPE_INVALID");
  const headers=new Headers({"content-type":mediaType,"x-idempotency-key":idempotencyKey,"x-tpay-document-type":documentType});
- return this.request(path,{method:"POST",headers,body:bytes});
+ return this.request(path,{method:"POST",headers,body:bytes as BodyInit});
 }
 async request(path:string,init:RequestInit={}){const url=new URL(path.replace(/^\//,""),this.base.toString().replace(/\/$/,"")+"/");if(url.protocol!=="https:"||url.origin!==this.base.origin)throw new Error("TPAY_ORIGIN_INVALID");const h=new Headers(init.headers);h.set("authorization",`Bearer ${this.c.accessToken}`);h.set("accept","application/json");return fetch(url,{...init,headers:h,redirect:"error",credentials:"omit",referrerPolicy:"no-referrer"})}}
 export function hasRuntime(){const c=window.__TPAY_RUNTIME__;return !!c?.apiBaseUrl&&!!c.accessToken&&Date.parse(c.expiresAt)>Date.now()}
