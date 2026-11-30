@@ -12,7 +12,18 @@ type OnboardingDocument={id:string;document_type:string;review_status:string;upl
 type Envelope<T>={data?:{portfolio?:T;items?:T[];onboarding?:T;documents?:OnboardingDocument[];document?:{id:string}};error?:{code?:string;message?:string}};
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DOCUMENT_TYPES=[["LICENSE","Licence / agrément"],["REGISTRATION_CERTIFICATE","Certificat d’enregistrement"],["SIGNATORY_MANDATE","Mandat du signataire"],["CONTRACT_SIGNED","Contrat signé"],["TAX_DOCUMENT","Document fiscal"],["OTHER","Autre"]] as const;
-const errorCode=(body:unknown,fallback:string)=>body&&typeof body==="object"&&"error" in body&&body.error&&typeof body.error==="object"&&"code" in body.error&&typeof body.error.code==="string"?body.error.code:fallback;
+const errorCode=(body:unknown,fallback:string):string=>{
+ if(!body||typeof body!=="object")return fallback;
+ const error=(body as {error?:unknown}).error;
+ if(!error||typeof error!=="object")return fallback;
+ const code=(error as {code?:unknown}).code;
+ return typeof code==="string"?code:fallback;
+};
+async function readEnvelope<T>(response:Response,fallback:string):Promise<Envelope<T>>{
+ const body=await response.json() as Envelope<T>;
+ if(!response.ok)throw new Error(errorCode(body,fallback));
+ return body;
+}
 
 export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  const [groupId,setGroupId]=useState("");
@@ -34,11 +45,6 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  const [documentType,setDocumentType]=useState<string>("LICENSE");
 
  const onboardingRoot="/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/partners/"+encodeURIComponent(microfinanceId)+"/onboarding";
- const readEnvelope=async<T,>(response:Response,fallback:string):Promise<Envelope<T>>=>{
-  const body=await response.json() as Envelope<T>;
-  if(!response.ok)throw new Error(errorCode(body,fallback));
-  return body;
- };
  const command=useCallback(async(path:string,payload:Record<string,unknown>)=>{
   if(!api)throw new Error("SESSION_AUTHENTIFIEE_REQUISE");
   const response=await api.command(path,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});
@@ -98,7 +104,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
    const prefix=new TextEncoder().encode(documentType+"|");
    const fingerprintBytes=new Uint8Array(prefix.length+bytes.length);
    fingerprintBytes.set(prefix);fingerprintBytes.set(bytes,prefix.length);
-   const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",fingerprintBytes));
+   const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",fingerprintBytes.buffer as ArrayBuffer));
    const digestHex=Array.from(digest).map(value=>value.toString(16).padStart(2,"0")).join("");
    const key="tpay-"+selectedOnboarding.id+"-"+digestHex;
    const path=onboardingRoot+"/"+encodeURIComponent(selectedOnboarding.id)+"/documents";
