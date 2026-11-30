@@ -76,7 +76,7 @@ export interface PartnerOnboardingRepository {
   getContractDocument(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID},actorId:UUID):Promise<{privateObjectRef:string;sha256:string;mediaType:string}|null>;
   attachSignedContract(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID;contractVersion:string;contractSha256:string;contractDocumentRef:string;partnerSignatoryActorId:UUID;partnerSignedAt:string},actorId:UUID):Promise<void>;
   addDocument(input: PartnerOnboardingDocument, actorId: UUID): Promise<void>;
-  reviewDocument(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; documentId: UUID; decision: "VERIFIED" | "REJECTED"; reason: string }, actorId: UUID): Promise<void>;
+  reviewDocument(input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID; documentId: UUID; decision: "VERIFIED" | "REJECTED"; reason: string }, actorId: UUID): Promise<void>;
   transition(input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID; to: PartnerOnboardingStatus; reason?: string }, actorId: UUID): Promise<PartnerOnboardingRecord>;
 }
 
@@ -196,7 +196,7 @@ export class CommunityTontineMfPartnerOnboardingService {
     }, actorId);
   }
 
-  async reviewDocument(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; documentId: UUID; decision: "VERIFIED" | "REJECTED"; reason: string }, actorId: UUID): Promise<void> {
+  async reviewDocument(input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID; documentId: UUID; decision: "VERIFIED" | "REJECTED"; reason: string }, actorId: UUID): Promise<void> {
     if(input.decision!=="VERIFIED"&&input.decision!=="REJECTED")throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_REVIEW_DECISION_INVALID");
     const reason = required(input.reason, "COMMUNITY_TONTINE_MF_DOCUMENT_REVIEW_REASON_REQUIRED", 1000);
     await this.repository.reviewDocument({ ...input, reason }, actorId);
@@ -339,11 +339,12 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
       await this.scope(tx,input.organizationId);
       await this.assertCommunityDecisionRole(tx,input,actorId);
       const parent = await tx.query(
-        "SELECT status,submitted_by,partner_signatory_actor_id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3 FOR UPDATE",
+        "SELECT microfinance_id,status,submitted_by,partner_signatory_actor_id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3 FOR UPDATE",
         [input.organizationId,input.groupId,input.onboardingId]
       );
       const row = parent.rows[0];
-      if (!row || row.status !== "UNDER_REVIEW") throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_UNDER_REVIEW");
+      if (!row || row.microfinance_id!==input.microfinanceId) throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_FOUND");
+      if (row.status !== "UNDER_REVIEW") throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_UNDER_REVIEW");
       if (row.submitted_by === actorId || row.partner_signatory_actor_id === actorId) throw new Error("COMMUNITY_TONTINE_MF_REVIEWER_INDEPENDENCE_REQUIRED");
       const updated = await tx.query(
         `UPDATE community_tontine_mf_partner_documents SET review_status=$5,reviewed_by=$6,reviewed_at=now(),review_reason=$7
