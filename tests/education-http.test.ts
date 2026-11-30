@@ -387,7 +387,7 @@ test("Community MF document upload completes through HTTP, private storage and f
  const group="22222222-2222-4222-8222-222222222222";
  const partner="33333333-3333-4333-8333-333333333333";
  const onboarding="44444444-4444-4444-8444-444444444444";
- const organization="org-1",actor="teacher-1",tenant="tenant-1";
+ const organization="11111111-1111-4111-8111-111111111111",actor="99999999-9999-4999-8999-999999999999",tenant="tenant-1";
  const intentId="55555555-5555-4555-8555-555555555555";
  const attemptId="66666666-6666-4666-8666-666666666666";
  const documentId="77777777-7777-4777-8777-777777777777";
@@ -441,7 +441,7 @@ test("Community MF document upload completes through HTTP, private storage and f
  };
  const server=createSchoolApiServer({
   db:db() as any,
-  authenticate:async()=>({...auth(),tenantId:tenant,principal:{...auth().principal,organizationId:organization,userId:actor,permissions:["community.members.manage"] as any}}),
+  authenticate:async()=>{const base=auth();return {...base,tenantId:tenant,principal:{...base.principal,organizationId:organization,userId:actor,permissions:["community.members.manage"] as any},session:{...base.session,organizationId:organization,userId:actor}};},
   syncClient:()=>client,
   privateObjectStorage:{async upload(input:any){
    storageUploads++;
