@@ -48,6 +48,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  const [inviteRole,setInviteRole]=useState("kyc_officer");
  const [inviteExpiry,setInviteExpiry]=useState(()=>new Date(Date.now()+24*60*60*1000).toISOString().slice(0,16));
  const [oneTimeToken,setOneTimeToken]=useState<string|null>(null);
+ const [oneTimeInvitationId,setOneTimeInvitationId]=useState<string|null>(null);
  const [acceptInvitationId,setAcceptInvitationId]=useState("");
  const [acceptToken,setAcceptToken]=useState("");
  const [consentVersion,setConsentVersion]=useState("community-tontine-mf-v1");
@@ -108,8 +109,9 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
   try{
    const body=await command(partnerRoot+"/invitations",{actorId:inviteActorId.trim(),role:inviteRole,expiresAt:new Date(inviteExpiry).toISOString()});
    const token=body.data?.oneTimeToken;
-   if(typeof token!=="string"||!token)throw new Error("COMMUNITY_TONTINE_MF_INVITATION_TOKEN_MISSING");
-   setOneTimeToken(token);
+   const invitationId=body.data?.invitation?.id;
+   if(typeof token!=="string"||!token||typeof invitationId!=="string")throw new Error("COMMUNITY_TONTINE_MF_INVITATION_TOKEN_MISSING");
+   setOneTimeToken(token);setOneTimeInvitationId(invitationId);setRevokeInvitationId(invitationId);
    setInviteActorId("");
   }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_INVITATION_CREATE_FAILED");}
   finally{setBusy(false);}
@@ -233,7 +235,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
     </select></label>
     <label>Expiration de l’invitation<input type="datetime-local" value={inviteExpiry} onChange={event=>setInviteExpiry(event.target.value)}/></label>
     <button type="button" disabled={!api||busy||!UUID.test(inviteActorId.trim())} onClick={()=>void inviteStaff()}>Créer l’invitation</button>
-    {oneTimeToken&&<div><p>Jeton affiché une seule fois. Transmets-le uniquement par un canal sécurisé.</p><code>{oneTimeToken}</code><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(oneTimeToken);setOneTimeToken(null);}catch{setError("COPIE_PRESSE_PAPIER_REFUSEE");}}}>Copier puis masquer le jeton</button></div>}
+    {oneTimeToken&&<div><p>Invitation : <code>{oneTimeInvitationId}</code></p><p>Jeton affiché une seule fois. Transmets-le uniquement par un canal sécurisé.</p><code>{oneTimeToken}</code><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(oneTimeToken);setOneTimeToken(null);}catch{setError("COPIE_PRESSE_PAPIER_REFUSEE");}}}>Copier puis masquer le jeton</button></div>}
     <label>UUID de l’invitation à révoquer<input value={revokeInvitationId} onChange={event=>setRevokeInvitationId(event.target.value)}/></label>
     <button type="button" disabled={!api||busy||!UUID.test(revokeInvitationId.trim())} onClick={()=>void revokeInvitation()}>Révoquer l’invitation</button>
    </article>}
