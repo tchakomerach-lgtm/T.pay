@@ -79,6 +79,43 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
   finally{if(mounted)setState(()=>_detailLoading=false);}
  }
 
+ Future<void> _load()async{
+  if(widget.apiClient==null){setState(()=>_error='SESSION_AUTHENTIFIEE_REQUISE');return;}
+  final group=_group.text.trim(),partner=_partner.text.trim();
+  if(!_uuid.hasMatch(group)||!_uuid.hasMatch(partner)){setState(()=>_error='Identifiants UUID du groupe et du partenaire requis.');return;}
+  setState((){_loading=true;_error=null;_portfolio=null;_exceptions=[];_onboarding=[];_selectedOnboarding=null;_onboardingDocuments=[];_viewedDocumentIds={};});
+  final query='?microfinanceId=${Uri.encodeQueryComponent(partner)}';
+  final root='/v1/community-tontine-mf/groups/${Uri.encodeComponent(group)}/partners/${Uri.encodeComponent(partner)}';
+  final failures=<String>[];
+  Map<String,dynamic>? portfolio;
+  List<Map<String,dynamic>> exceptions=[];
+  List<Map<String,dynamic>> onboarding=[];
+  try{
+   try{
+    final body=await _get('$root/onboarding');
+    final data=body['data'];final items=data is Map?data['items']:null;
+    onboarding=items is List?items.whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList():[];
+   }catch(error){failures.add(error.toString());}
+   try{
+    final body=await _get('/v1/community-tontine-mf/groups/${Uri.encodeComponent(group)}/portfolio$query');
+    final data=body['data'];final item=data is Map?data['portfolio']:null;
+    if(item is Map)portfolio=Map<String,dynamic>.from(item);
+   }catch(error){failures.add(error.toString());}
+   try{
+    final body=await _get('/v1/community-tontine-mf/groups/${Uri.encodeComponent(group)}/reconciliation$query');
+    final data=body['data'];final items=data is Map?data['items']:null;
+    exceptions=items is List?items.whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList():[];
+   }catch(error){failures.add(error.toString());}
+   if(!mounted)return;
+   setState((){
+    _portfolio=portfolio;
+    _exceptions=exceptions;
+    _onboarding=onboarding;
+    if(failures.length==3)_error=failures.first;
+   });
+  }finally{if(mounted)setState(()=>_loading=false);}
+ }
+
  String _idempotencyKey()=> 'tpay-mf-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1<<32)}';
  String get _root=>'/v1/community-tontine-mf/groups/${Uri.encodeComponent(_group.text.trim())}/partners/${Uri.encodeComponent(_partner.text.trim())}';
  String get _onboardingPath=>'$_root/onboarding';
