@@ -314,7 +314,26 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    }
    let data:unknown;
    if(r[0].startsWith("community-mf-")){
-     if(["community-mf-invite","community-mf-accept","community-mf-invitation","community-mf-access-revoke"].includes(r[0])){
+     if(r[0]==="community-mf-document-content"){
+       if(method!=="GET")throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_CONTENT_METHOD_REQUIRED");
+       const groupId=String(r[1]??""),microfinanceId=String(r[2]??""),onboardingId=String(r[3]??""),documentId=String(r[4]??"");
+       if(![groupId,microfinanceId,onboardingId,documentId].every(value=>/^[0-9a-f-]{36}$/i.test(value)))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_ID_INVALID");
+       const client=await deps.syncClient();
+       try{
+         const executor:any={query:client.query.bind(client),transaction:async(work:(tx:any)=>Promise<unknown>)=>{
+           await client.query("BEGIN");
+           try{const result=await work(executor);await client.query("COMMIT");return result;}
+           catch(error){try{await client.query("ROLLBACK");}catch{};throw error;}
+         }};
+         const onboardingService=new CommunityTontineMfPartnerOnboardingService(new PostgresCommunityTontineMfPartnerOnboardingRepository(executor),()=>deps.now?.()??new Date(),deps.privateObjectStorage);
+         const verified=await onboardingService.readDocumentContent({organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,onboardingId:onboardingId as any,documentId:documentId as any},auth.principal.userId as any);
+         const extension=verified.mediaType==="application/pdf"?"pdf":verified.mediaType==="image/png"?"png":"jpg";
+         res.writeHead(200,{"content-type":verified.mediaType,"content-length":String(verified.bytes.byteLength),"content-disposition":'inline; filename="community-evidence.'+extension+'"',"cache-control":"private, no-store, max-age=0","pragma":"no-cache","x-content-type-options":"nosniff","referrer-policy":"no-referrer","cross-origin-resource-policy":"same-origin"});
+         res.end(Buffer.from(verified.bytes));
+         return;
+       }finally{client.release?.();}
+     }
+     if(["community-mf-invite","community-mf-accept","community-mf-invitation","community-mf-access-revoke","community-mf-document-review","community-mf-onboarding-start-review","community-mf-onboarding-approve","community-mf-onboarding-reject","community-mf-onboarding-suspend","community-mf-onboarding-revoke","community-mf-onboarding-create","community-mf-contract-attach","community-mf-onboarding-submit"].includes(r[0])){
        if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_METHOD_NOT_ALLOWED");
        const client=await deps.syncClient();
        const executor:any={query:client.query.bind(client),transaction:async(work:(tx:any)=>Promise<unknown>)=>{
@@ -326,16 +345,6 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        const provisioningRepository=new PostgresCommunityTontineMfProvisioningRepository(executor);
        const provisioning=new CommunityTontineMfStaffProvisioningService(accessRepository,provisioningRepository,()=>deps.now?.()??new Date());
        try{
-         if(r[0]==="community-mf-document-content"){
-           const groupId=String(r[1]??""),microfinanceId=String(r[2]??""),onboardingId=String(r[3]??""),documentId=String(r[4]??"");
-           if(![groupId,microfinanceId,onboardingId,documentId].every(value=>/^[0-9a-f-]{36}$/i.test(value)))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_ID_INVALID");
-           const onboardingService=new CommunityTontineMfPartnerOnboardingService(new PostgresCommunityTontineMfPartnerOnboardingRepository(executor),()=>deps.now?.()??new Date(),deps.privateObjectStorage);
-           const verified=await onboardingService.readDocumentContent({organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,onboardingId:onboardingId as any,documentId:documentId as any},auth.principal.userId as any);
-           const extension=verified.mediaType==="application/pdf"?"pdf":verified.mediaType==="image/png"?"png":"jpg";
-           res.writeHead(200,{"content-type":verified.mediaType,"content-length":String(verified.bytes.byteLength),"content-disposition":'inline; filename="community-evidence.'+extension+'"',"cache-control":"private, no-store, max-age=0","pragma":"no-cache","x-content-type-options":"nosniff","referrer-policy":"no-referrer","cross-origin-resource-policy":"same-origin"});
-           res.end(Buffer.from(verified.bytes));
-           return;
-         }
          if(r[0]==="community-mf-document-review"){
            const groupId=String(r[1]??""),microfinanceId=String(r[2]??""),onboardingId=String(r[3]??""),documentId=String(r[4]??"");
            if(![groupId,microfinanceId,onboardingId,documentId].every(value=>/^[0-9a-f-]{36}$/i.test(value)))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_ID_INVALID");
