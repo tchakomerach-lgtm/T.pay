@@ -1,0 +1,142 @@
+-- Bind the accepted agent's narrowly scoped read permission to the active partner-access record.
+CREATE TABLE community_tontine_mf_access_identity_grants (
+  access_id uuid NOT NULL REFERENCES community_tontine_mf_access(id) ON DELETE RESTRICT,
+  permission_grant_id uuid NOT NULL UNIQUE REFERENCES identity_permission_grants(id) ON DELETE RESTRICT,
+  tenant_id uuid NOT NULL,
+  organization_id uuid NOT NULL,
+  tontine_group_id uuid NOT NULL,
+  microfinance_id uuid NOT NULL,
+  membership_id uuid NOT NULL REFERENCES identity_organization_memberships(id) ON DELETE RESTRICT,
+  subject_id uuid NOT NULL REFERENCES identity_subjects(id) ON DELETE RESTRICT,
+  permission text NOT NULL CHECK (permission='community.tontine.read'),
+  valid_until timestamptz NOT NULL,
+  revoked_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+  PRIMARY KEY(access_id,permission),
+  FOREIGN KEY (organization_id,tontine_group_id,microfinance_id)
+    REFERENCES community_tontine_mf_access(organization_id,tontine_group_id,microfinance_id) ON DELETE RESTRICT
+);
+CREATE INDEX ix_community_tontine_mf_access_identity_grants_subject
+  ON community_tontine_mf_access_identity_grants(tenant_id,organization_id,subject_id,valid_until)
+  WHERE revoked_at IS NULL;
+
+ALTER TABLE community_tontine_mf_access_identity_grants ENABLE ROW LEVEL SECURITY;
+CREATE POLICY community_tontine_mf_access_identity_grants_select
+  ON community_tontine_mf_access_identity_grants FOR SELECT
+  USING (
+    organization_id=public.tpay_current_organization_id()
+    AND (
+      subject_id=public.tpay_current_microfinance_actor_id()
+      OR public.tpay_is_current_mf_branch_manager(organization_id,tontine_group_id,microfinance_id)
+    )
+  );
+CREATE POLICY community_tontine_mf_access_identity_grants_insert
+  ON community_tontine_mf_access_identity_grants FOR INSERT
+  WITH CHECK (
+    organization_id=public.tpay_current_organization_id()
+    AND subject_id=public.tpay_current_microfinance_actor_id()
+    AND EXISTS (
+      SELECT 1 FROM community_tontine_mf_access a
+      WHERE a.id=access_id AND a.organization_id=organization_id
+        AND a.tontine_group_id=tontine_group_id AND a.microfinance_id=microfinance_id
+        AND a.actor_id=subject_id AND a.status='active'
+        AND (a.expires_at IS NULL OR a.expires_at>clock_timestamp())
+    )
+  );
+CREATE POLICY community_tontine_mf_access_identity_grants_revoke
+  ON community_tontine_mf_access_identity_grants FOR UPDATE
+  USING (
+    organization_id=public.tpay_current_organization_id()
+    AND public.tpay_is_current_mf_branch_manager(organization_id,tontine_group_id,microfinance_id)
+    AND revoked_at IS NULL
+  )
+  WITH CHECK (
+    organization_id=public.tpay_current_organization_id()
+    AND public.tpay_is_current_mf_branch_manager(organization_id,tontine_group_id,microfinance_id)
+    AND revoked_at IS NOT NULL
+  );
+
+CREATE OR REPLACE FUNCTION public.tpay_accept_community_tontine_mf_invitation(
+  p_organization_id uuid, p_microfinance_id uuid, p_invitation_id uuid,
+  p_actor_id uuid, p_token_hash bytea, p_consent_version text
+) RETURNS TABLE(invitation_id uuid, access_id uuid, granted_role text)
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+  v_inv public.community_tontine_mf_invitations%ROWTYPE;
+  v_access_id uuid;
+  v_membership_id uuid;
+  v_subject_id uuid;
+  v_domain_actor_id uuid;
+  v_tenant_id uuid;
+  v_valid_from timestamptz;
+  v_valid_until timestamptz;
+  v_permission_grant_id uuid;
+BEGIN
+  IF p_organization_id IS DISTINCT FROM public.tpay_current_organization_id()
+     OR p_microfinance_id IS DISTINCT FROM public.tpay_current_microfinance_id()
+     OR p_actor_id IS DISTINCT FROM public.tpay_current_microfinance_actor_id() THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_SCOPE_DENIED';
+  END IF;
+  SELECT * INTO v_inv FROM public.community_tontine_mf_invitations i
+   WHERE i.id=p_invitation_id AND i.organization_id=p_organization_id
+     AND i.microfinance_id=p_microfinance_id AND i.invited_actor_id=p_actor_id
+     AND i.token_hash=p_token_hash AND i.status='pending' AND i.expires_at>clock_timestamp()
+   FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_INVITATION_INVALID_OR_EXPIRED'; END IF;
+
+  SELECT g.membership_id,g.subject_id,g.actor_id,g.tenant_id
+    INTO v_membership_id,v_subject_id,v_domain_actor_id,v_tenant_id
+    FROM public.community_tontine_mf_invitation_permission_grants g
+   WHERE g.invitation_id=v_inv.id AND g.organization_id=p_organization_id
+     AND g.revoked_at IS NULL
+   FOR UPDATE;
+  IF v_membership_id IS NULL OR v_subject_id IS DISTINCT FROM p_actor_id THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_INVITATION_IDENTITY_GRANT_REQUIRED';
+  END IF;
+
+  SELECT GREATEST(m.valid_from,tm.valid_from,clock_timestamp()),
+         LEAST(COALESCE(m.valid_until,'infinity'::timestamptz),
+               COALESCE(tm.valid_until,'infinity'::timestamptz),v_inv.expires_at)
+    INTO v_valid_from,v_valid_until
+    FROM public.identity_organization_memberships m
+    JOIN public.identity_tenant_memberships tm
+      ON tm.id=m.tenant_membership_id AND tm.subject_id=m.subject_id AND tm.tenant_id=m.tenant_id
+   WHERE m.id=v_membership_id AND m.subject_id=v_subject_id
+     AND m.tenant_id=v_tenant_id AND m.organization_id=p_organization_id
+     AND m.status='active' AND m.revoked_at IS NULL
+     AND tm.status='active' AND tm.revoked_at IS NULL;
+  IF v_valid_from IS NULL OR v_valid_until IS NULL OR v_valid_until<=v_valid_from THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ACCESS_PERMISSION_WINDOW_INVALID';
+  END IF;
+
+  UPDATE public.community_tontine_mf_invitations
+    SET status='accepted',accepted_at=clock_timestamp(),consent_version=p_consent_version
+    WHERE id=v_inv.id;
+  INSERT INTO public.community_tontine_mf_access
+    (id,organization_id,tontine_group_id,microfinance_id,role,status,granted_by,created_at,expires_at,actor_id,source_invitation_id)
+  VALUES (gen_random_uuid(),v_inv.organization_id,v_inv.tontine_group_id,v_inv.microfinance_id,
+    v_inv.invited_role,'active',v_inv.invited_by,clock_timestamp(),v_inv.expires_at,v_inv.invited_actor_id,v_inv.id)
+  RETURNING id INTO v_access_id;
+
+  v_permission_grant_id:=gen_random_uuid();
+  INSERT INTO public.identity_permission_grants
+    (id,membership_id,tenant_id,organization_id,domain_code,permission,valid_from,valid_until,granted_by_subject_id)
+  VALUES (v_permission_grant_id,v_membership_id,v_tenant_id,p_organization_id,'community_tontine',
+    'community.tontine.read',v_valid_from,v_valid_until,v_inv.invited_by);
+  INSERT INTO public.community_tontine_mf_access_identity_grants
+    (access_id,permission_grant_id,tenant_id,organization_id,tontine_group_id,microfinance_id,
+     membership_id,subject_id,permission,valid_until)
+  VALUES (v_access_id,v_permission_grant_id,v_tenant_id,p_organization_id,v_inv.tontine_group_id,
+    v_inv.microfinance_id,v_membership_id,v_subject_id,'community.tontine.read',v_valid_until);
+  INSERT INTO public.identity_audit
+    (tenant_id,organization_id,subject_id,actor_id,action,reason_code,correlation_id,occurred_at)
+  VALUES (v_tenant_id,p_organization_id,v_subject_id,v_domain_actor_id,'permission_granted',
+    'community_tontine_mf_agent_access_accepted',v_inv.id,clock_timestamp());
+
+  RETURN QUERY SELECT v_inv.id,v_access_id,v_inv.invited_role;
+END
+$function$;
+REVOKE ALL ON FUNCTION public.tpay_accept_community_tontine_mf_invitation(uuid,uuid,uuid,uuid,bytea,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.tpay_accept_community_tontine_mf_invitation(uuid,uuid,uuid,uuid,bytea,text) TO PUBLIC;
