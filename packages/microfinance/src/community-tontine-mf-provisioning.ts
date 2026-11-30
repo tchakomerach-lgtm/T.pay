@@ -82,7 +82,8 @@ export class PostgresCommunityTontineMfProvisioningRepository implements MfStaff
     const grant=revoked.rows[0];
     if(!grant)return;
     await tx.query("UPDATE identity_permission_grants SET revoked_at=clock_timestamp() WHERE id=$1 AND tenant_id=$2 AND organization_id=$3 AND revoked_at IS NULL",[grant.permission_grant_id,tenantId,organizationId]);
-    await tx.query("INSERT INTO identity_audit(tenant_id,organization_id,subject_id,actor_id,action,reason_code,correlation_id,occurred_at) VALUES($1,$2,$3,$4,'permission_revoked',$5,$6,clock_timestamp())",[tenantId,organizationId,grant.subject_id,actorId,reason,invitationId]);
+    const actor=await tx.query("SELECT actor_id FROM identity_actor_links WHERE subject_id=$1 AND tenant_id=$2 AND organization_id=$3 AND domain_code='community_tontine' AND status='active' LIMIT 1",[actorId,tenantId,organizationId]);
+    await tx.query("INSERT INTO identity_audit(tenant_id,organization_id,subject_id,actor_id,action,reason_code,correlation_id,occurred_at) VALUES($1,$2,$3,$4,'permission_revoked',$5,$6,clock_timestamp())",[tenantId,organizationId,grant.subject_id,actor.rows[0]?.actor_id??null,reason,invitationId]);
   }
   async createPending(input:MfStaffInvitation & {tokenHash:Buffer;tenantId:string}):Promise<void> {
     await this.db.transaction(async tx=>{
