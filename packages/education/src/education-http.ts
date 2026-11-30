@@ -262,6 +262,8 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      const documentType=String(req.headers["x-tpay-document-type"]??"").trim();
      const idempotencyKey=String(req.headers["x-idempotency-key"]??"").trim();
      if(!IDEMPOTENCY_KEY.test(idempotencyKey))throw new Error("API_IDEMPOTENCY_KEY_INVALID");
+     if(!["application/pdf","image/jpeg","image/png"].includes(mediaType))throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_MEDIA_TYPE_DENIED");
+     if(!["LICENSE","REGISTRATION_CERTIFICATE","SIGNATORY_MANDATE","CONTRACT_SIGNED","TAX_DOCUMENT","OTHER"].includes(documentType))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_TYPE_INVALID");
      if(req.headers["content-encoding"]&&req.headers["content-encoding"]!=="identity")throw new Error("COMMUNITY_TONTINE_MF_UPLOAD_CONTENT_ENCODING_DENIED");
      const bytes=await readBinaryBody(req);
      const client=await deps.syncClient();
