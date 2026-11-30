@@ -23,6 +23,7 @@ export const API_ROUTE_POLICIES:readonly ApiRoutePolicy[]=[
  {route:"/v1/community-tontine-mf/groups/:groupId/partners/:microfinanceId/onboarding/drafts",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/community-tontine-mf/groups/:groupId/partners/:microfinanceId/onboarding/:onboardingId/contract",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/community-tontine-mf/groups/:groupId/partners/:microfinanceId/onboarding/:onboardingId/submit",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/community-tontine-mf/groups/:groupId/partners/:microfinanceId/onboarding/:onboardingId/documents/:documentId/content",methods:["GET"],auth:"member",financial:false},
  {route:"/v1/community-tontine-mf/groups/:groupId/partners/:microfinanceId/onboarding/:onboardingId/documents/:documentId/review",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/community-tontine-mf/groups/:groupId/partners/:microfinanceId/onboarding/:onboardingId/start-review",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/community-tontine-mf/groups/:groupId/partners/:microfinanceId/onboarding/:onboardingId/approve",methods:["POST"],auth:"member",financial:false},
