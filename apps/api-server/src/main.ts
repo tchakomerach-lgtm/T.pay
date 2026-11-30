@@ -10,6 +10,7 @@ import type { PostgresTransactionClient } from "../../../packages/education/src/
 import { PostgresSchoolRealtimeStore } from "../../../packages/education/src/postgres-realtime-store.js";
 import { SchoolRealtimeHub } from "../../../packages/education/src/school-realtime.js";
 import type { Permission } from "../../../packages/security/src/policy.js";
+import { CloudflareR2PrivateObjectStorage } from "../../../packages/microfinance/src/cloudflare-r2-private-object-storage.js";
 
 const REQUIRED_ENV=["TPAY_DATABASE_URL","TPAY_TLS_KEY_FILE","TPAY_TLS_CERT_FILE"] as const;
 const permissionSet=new Set<Permission>([
@@ -158,6 +159,10 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
   });
   try{
     await pool.query("SELECT 1");
+    const r2Required=["TPAY_R2_ACCOUNT_ID","TPAY_R2_ACCESS_KEY_ID","TPAY_R2_SECRET_ACCESS_KEY","TPAY_R2_BUCKET"] as const;
+    const r2Configured=r2Required.filter(name=>Boolean(process.env[name]?.trim())).length;
+    if(r2Configured!==0&&r2Configured!==r2Required.length)throw new Error("TPAY_R2_CONFIGURATION_INCOMPLETE");
+    const privateObjectStorage=r2Configured===r2Required.length?CloudflareR2PrivateObjectStorage.fromEnv():undefined;
     const authenticate=await authenticateFactory(pool);
     const realtime=new SchoolRealtimeHub(Number(process.env.TPAY_REALTIME_QUEUE_LIMIT??"100"));
     const server=createSchoolApiServer({
@@ -166,6 +171,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
       syncClient:()=>new PooledTransactionClient(pool),
       realtime,
       corsOrigins:config.webOrigins,
+      privateObjectStorage,
       realtimeStore:{
         append:async(event)=>{
           const client=new PooledTransactionClient(pool);
