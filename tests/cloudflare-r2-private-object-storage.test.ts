@@ -82,3 +82,16 @@ test("Cloudflare R2 rejects stored bytes with an invalid signature even when the
     expectedSha256:createHash("sha256").update(corrupted).digest("hex"),expectedMediaType:"application/pdf"}),
     /PRIVATE_OBJECT_SIGNATURE_INVALID/);
 });
+
+
+test("Cloudflare R2 returns verified bytes only after readback signature and digest checks",async()=>{
+  const mock=mockFetch();
+  const storage=new CloudflareR2PrivateObjectStorage({...config,fetchImpl:mock.fetchImpl});
+  const bytes=new TextEncoder().encode("%PDF-1.7 reviewer evidence");
+  const uploaded=await storage.upload({...scope,bytes,mediaType:"application/pdf"});
+  const read=await storage.read({...scope,privateObjectRef:uploaded.privateObjectRef,expectedSha256:uploaded.sha256,expectedMediaType:"application/pdf"});
+  assert.deepEqual(read.bytes,bytes);
+  assert.equal(read.sha256,uploaded.sha256);
+  assert.equal(read.mediaType,"application/pdf");
+  assert.equal(mock.calls.length,3);
+});
