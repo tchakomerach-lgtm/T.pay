@@ -258,7 +258,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
          if(r[0]==="community-mf-accept"){
            const microfinanceId=String(body.microfinanceId??""),invitationId=String(r[1]??"");
            if(!/^[0-9a-f-]{36}$/i.test(microfinanceId)||!/^[0-9a-f-]{36}$/i.test(invitationId))throw new Error("COMMUNITY_TONTINE_MF_SCOPE_REQUIRED");
-           const invitation=await provisioning.accept({organizationId:organizationId as any,microfinanceId:microfinanceId as any,invitationId:invitationId as any,actorId:auth.principal.userId as any,token:String(body.token??""),consentVersion:String(body.consentVersion??"")});
+           const invitation=await provisioning.accept({tenantId:auth.tenantId,organizationId:organizationId as any,microfinanceId:microfinanceId as any,invitationId:invitationId as any,actorId:auth.principal.userId as any,token:String(body.token??""),consentVersion:String(body.consentVersion??"")});
            data={invitation};
          }else{
            const groupId=String(r[1]??""),microfinanceId=String(r[2]??"");
@@ -268,12 +268,12 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
            if(r[0]==="community-mf-invite"){
              const actorId=String(body.actorId??""),role=String(body.role??""),expiresAt=String(body.expiresAt??"");
              if(!/^[0-9a-f-]{36}$/i.test(actorId))throw new Error("COMMUNITY_TONTINE_MF_INVITED_ACTOR_INVALID");
-             const created=await provisioning.invite(manager,{organizationId:organizationId as any,tontineGroupId:groupId as any,microfinanceId:microfinanceId as any,invitedActorId:actorId as any,role:role as any,expiresAt},auth.principal.userId as any);
+             const created=await provisioning.invite(manager,{tenantId:auth.tenantId,organizationId:organizationId as any,tontineGroupId:groupId as any,microfinanceId:microfinanceId as any,invitedActorId:actorId as any,role:role as any,expiresAt},auth.principal.userId as any);
              data={invitation:created.invitation,oneTimeToken:created.token,delivery:"caller_must_deliver_over_an_approved_secure_channel"};
            }else if(r[0]==="community-mf-invitation"){
              const invitationId=String(r[3]??"");
              if(!/^[0-9a-f-]{36}$/i.test(invitationId))throw new Error("COMMUNITY_TONTINE_MF_INVITATION_ID_INVALID");
-             await provisioning.revoke(manager,{organizationId:organizationId as any,microfinanceId:microfinanceId as any,invitationId:invitationId as any},auth.principal.userId as any);
+             await provisioning.revoke(manager,{tenantId:auth.tenantId,organizationId:organizationId as any,microfinanceId:microfinanceId as any,invitationId:invitationId as any},auth.principal.userId as any);
              data={revoked:true,invitationId};
            }else{
              const accessId=String(r[3]??"");
