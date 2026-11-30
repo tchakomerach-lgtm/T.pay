@@ -322,6 +322,18 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
            const onboardingService=new CommunityTontineMfPartnerOnboardingService(new PostgresCommunityTontineMfPartnerOnboardingRepository(executor),()=>deps.now?.()??new Date(),deps.privateObjectStorage);
            await onboardingService.reviewDocument({organizationId:organizationId as any,groupId:String(r[1]) as any,onboardingId:onboardingId as any,documentId:documentId as any,decision:String(body.decision??"") as any,reason:String(body.reason??"")},auth.principal.userId as any);
            data={onboardingId,documentId,reviewed:true,decision:String(body.decision??"")};
+         }else if(["community-mf-onboarding-start-review","community-mf-onboarding-approve","community-mf-onboarding-reject","community-mf-onboarding-suspend","community-mf-onboarding-revoke"].includes(r[0])){
+           const groupId=String(r[1]??""),microfinanceId=String(r[2]??""),onboardingId=String(r[3]??"");
+           if(![groupId,microfinanceId,onboardingId].every(value=>/^[0-9a-f-]{36}$/i.test(value)))throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_ID_INVALID");
+           const onboardingService=new CommunityTontineMfPartnerOnboardingService(new PostgresCommunityTontineMfPartnerOnboardingRepository(executor),()=>deps.now?.()??new Date(),deps.privateObjectStorage);
+           const scope={organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,onboardingId:onboardingId as any};
+           let onboarding;
+           if(r[0]==="community-mf-onboarding-start-review")onboarding=await onboardingService.startReview(scope,auth.principal.userId as any);
+           else if(r[0]==="community-mf-onboarding-approve")onboarding=await onboardingService.approve({...scope,reason:String(body.reason??"")},auth.principal.userId as any);
+           else if(r[0]==="community-mf-onboarding-reject")onboarding=await onboardingService.reject({...scope,reason:String(body.reason??"")},auth.principal.userId as any);
+           else if(r[0]==="community-mf-onboarding-suspend")onboarding=await onboardingService.suspend({...scope,reason:String(body.reason??"")},auth.principal.userId as any);
+           else onboarding=await onboardingService.revoke({...scope,reason:String(body.reason??"")},auth.principal.userId as any);
+           data={onboarding};
          }else if(r[0]==="community-mf-accept"){
            const microfinanceId=String(body.microfinanceId??""),invitationId=String(r[1]??"");
            if(!/^[0-9a-f-]{36}$/i.test(microfinanceId)||!/^[0-9a-f-]{36}$/i.test(invitationId))throw new Error("COMMUNITY_TONTINE_MF_SCOPE_REQUIRED");
