@@ -59,6 +59,8 @@ CREATE POLICY community_tontine_mf_upload_reconciliation_insert
         AND i.actor_id=community_tontine_mf_upload_reconciliation.actor_id
         AND i.status='UPLOADING'
         AND i.upload_attempt_id=community_tontine_mf_upload_reconciliation.upload_attempt_id
+        AND i.media_type=community_tontine_mf_upload_reconciliation.media_type
+        AND i.declared_size_bytes=community_tontine_mf_upload_reconciliation.expected_size_bytes
     )
   );
 CREATE POLICY community_tontine_mf_upload_reconciliation_update
@@ -85,7 +87,15 @@ BEGIN
     RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_UPLOAD_RECONCILIATION_DELETE_FORBIDDEN';
   END IF;
   IF TG_OP='INSERT' THEN
-    IF NEW.state<>'ALLOCATED' OR NEW.updated_at<NEW.created_at THEN
+    IF NEW.state<>'ALLOCATED' OR NEW.updated_at<NEW.created_at
+      OR NOT EXISTS (
+        SELECT 1 FROM public.community_tontine_mf_partner_upload_intents i
+        WHERE i.id=NEW.intent_id AND i.organization_id=NEW.organization_id
+          AND i.tontine_group_id=NEW.tontine_group_id AND i.microfinance_id=NEW.microfinance_id
+          AND i.onboarding_id=NEW.onboarding_id AND i.actor_id=NEW.actor_id
+          AND i.status='UPLOADING' AND i.upload_attempt_id=NEW.upload_attempt_id
+          AND i.media_type=NEW.media_type AND i.declared_size_bytes=NEW.expected_size_bytes
+      ) THEN
       RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_UPLOAD_RECONCILIATION_INITIAL_STATE_INVALID';
     END IF;
     RETURN NEW;
@@ -111,6 +121,30 @@ BEGIN
     OR (OLD.state='VERIFIED' AND NEW.state IN ('REVIEW_REQUIRED','FINALIZED'))
   ) THEN
     RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_UPLOAD_RECONCILIATION_TRANSITION_DENIED';
+  END IF;
+  IF NEW.state='VERIFIED' AND NOT EXISTS (
+    SELECT 1 FROM public.community_tontine_mf_partner_upload_intents i
+    WHERE i.id=NEW.intent_id AND i.organization_id=NEW.organization_id
+      AND i.tontine_group_id=NEW.tontine_group_id AND i.microfinance_id=NEW.microfinance_id
+      AND i.onboarding_id=NEW.onboarding_id AND i.actor_id=NEW.actor_id
+      AND i.status='UPLOADED' AND i.upload_attempt_id=NEW.upload_attempt_id
+      AND i.private_object_ref=NEW.private_object_ref
+      AND i.content_sha256=NEW.expected_sha256
+      AND i.actual_size_bytes=NEW.expected_size_bytes
+  ) THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_UPLOAD_RECONCILIATION_VERIFICATION_MISMATCH';
+  END IF;
+  IF NEW.state='FINALIZED' AND NOT EXISTS (
+    SELECT 1 FROM public.community_tontine_mf_partner_upload_intents i
+    WHERE i.id=NEW.intent_id AND i.organization_id=NEW.organization_id
+      AND i.tontine_group_id=NEW.tontine_group_id AND i.microfinance_id=NEW.microfinance_id
+      AND i.onboarding_id=NEW.onboarding_id AND i.actor_id=NEW.actor_id
+      AND i.status='FINALIZED' AND i.upload_attempt_id=NEW.upload_attempt_id
+      AND i.private_object_ref=NEW.private_object_ref
+      AND i.content_sha256=NEW.expected_sha256
+      AND i.actual_size_bytes=NEW.expected_size_bytes
+  ) THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_UPLOAD_RECONCILIATION_FINALIZATION_MISMATCH';
   END IF;
   NEW.updated_at:=GREATEST(clock_timestamp(),OLD.updated_at+interval '1 microsecond');
   RETURN NEW;
