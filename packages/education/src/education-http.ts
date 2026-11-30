@@ -429,7 +429,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        if(!grant.rows[0]&&!r[0].startsWith("community-mf-onboarding"))throw new Error("API_AUTH_INSUFFICIENT");
        if(r[0]==="community-mf-onboarding-list"){
          const result=await client.query(
-           `SELECT id,legal_name,registration_number,country_code,status,submitted_at,created_at,last_modified_at,version
+           `SELECT id,legal_name,registration_number,country_code,status,submitted_at,created_at,last_modified_at,version,(contract_document_ref IS NOT NULL) AS contract_attached
             FROM community_tontine_mf_partner_onboarding
             WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3
             ORDER BY created_at DESC,id DESC LIMIT 100`,
@@ -441,7 +441,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
          if(!/^[0-9a-f-]{36}$/i.test(onboardingId))throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_ID_INVALID");
          const result=await client.query(
            `SELECT id,legal_name,registration_number,country_code,status,submitted_at,created_at,last_modified_at,
-             community_approved_at,decision_reason,version
+             community_approved_at,decision_reason,version,(contract_document_ref IS NOT NULL) AS contract_attached
             FROM community_tontine_mf_partner_onboarding
             WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3 AND id=$4`,
            [organizationId,groupId,microfinanceId,onboardingId]
