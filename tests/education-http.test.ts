@@ -355,3 +355,30 @@ test("partner invitation acceptance requires its dedicated temporary Identity pe
   assert.equal(databaseOpened,false,"ordinary member-management permission must not grant invitation acceptance");
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
+
+test("Community MF document upload rejects unauthorized actors before opening PostgreSQL or private storage",async()=>{
+ const unauthorized=auth();
+ let databaseOpened=false;
+ let storageTouched=false;
+ const server=createSchoolApiServer({
+  db:db() as any,
+  authenticate:async()=>unauthorized,
+  syncClient:()=>{databaseOpened=true;throw new Error("DATABASE_MUST_NOT_OPEN_FOR_UNAUTHORIZED_UPLOAD");},
+  privateObjectStorage:{async upload(){storageTouched=true;throw new Error("PRIVATE_STORAGE_MUST_NOT_BE_TOUCHED");}} as any
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve));
+ const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/22222222-2222-4222-8222-222222222222/partners/33333333-3333-4333-8333-333333333333/onboarding/44444444-4444-4444-8444-444444444444/documents`,{
+   method:"POST",
+   headers:{"content-type":"application/pdf","x-idempotency-key":"unauthorized-upload-01","x-tpay-document-type":"LICENSE"},
+   body:"%PDF-1.7"
+  });
+  const body=await response.json() as any;
+  assert.equal(response.status,403);
+  assert.equal(body.code,"API_AUTH_INSUFFICIENT");
+  assert.equal(databaseOpened,false,"authorization must run before opening the PostgreSQL workflow");
+  assert.equal(storageTouched,false,"unauthorized uploads must never reach private object storage");
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
+
