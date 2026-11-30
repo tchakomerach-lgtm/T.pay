@@ -160,6 +160,7 @@ export class PostgresCommunityTontineMfProvisioningRepository implements MfStaff
   }
   async revokeAccess(input:{tenantId:string;organizationId:UUID;groupId:UUID;microfinanceId:UUID;accessId:UUID;managerActorId:UUID}):Promise<void> {
     await this.db.transaction(async tx=>{
+      await tx.query("SELECT set_config('tpay.tenant_id',$1,true)",[input.tenantId]);
       await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[input.organizationId]);
       await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[input.microfinanceId]);
       await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[input.managerActorId]);
