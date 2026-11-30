@@ -139,7 +139,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
   if(values==null)return;
   setState(()=>_commandBusy=true);
   try{
-   final body=await _postJson(_onboardingPath + '/drafts',values);
+   final body=await _postJson(_onboardingPath + '/drafts',Map<String,dynamic>.from(values));
    final data=body['data'];final item=data is Map?data['onboarding']:null;final id=item is Map?item['id']:null;
    await _load();if(id is String)await _loadOnboardingDetail(id);
   }catch(error){if(mounted)setState(()=>_error=error.toString());}
@@ -248,17 +248,20 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
  Future<void> _attachContract(String documentId)async{
   final onboardingId=(_selectedOnboarding?['id']??'').toString();
   if(!_uuid.hasMatch(onboardingId)||!_uuid.hasMatch(documentId))return;
-  final values=await showDialog<Map<String,String>>(context:context,builder:(ctx){
-   final version=TextEditingController(text:'v1'),signatory=TextEditingController(),signedAt=TextEditingController(text:DateTime.now().toUtc().toIso8601String());
-   return AlertDialog(title:const Text('Rattacher le contrat signé'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+  final version=TextEditingController(text:'v1'),signatory=TextEditingController(),signedAt=TextEditingController(text:DateTime.now().toUtc().toIso8601String());
+  final values=await showDialog<Map<String,String>>(context:context,builder:(ctx)=>AlertDialog(
+   title:const Text('Rattacher le contrat signé'),
+   content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
     TextField(controller:version,decoration:const InputDecoration(labelText:'Version du contrat')),
     TextField(controller:signatory,decoration:const InputDecoration(labelText:'UUID du signataire partenaire')),
     TextField(controller:signedAt,decoration:const InputDecoration(labelText:'Date de signature ISO 8601')),
-   ])),actions:[
+   ])),
+   actions:[
     TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Annuler')),
     FilledButton(onPressed:()=>Navigator.pop(ctx,{'contractVersion':version.text.trim(),'partnerSignatoryActorId':signatory.text.trim(),'partnerSignedAt':signedAt.text.trim()}),child:const Text('Rattacher')),
-   ]);
-  });
+   ],
+  ));
+  version.dispose();signatory.dispose();signedAt.dispose();
   if(values==null)return;
   if(values['contractVersion']!.isEmpty||!_uuid.hasMatch(values['partnerSignatoryActorId']!)||DateTime.tryParse(values['partnerSignedAt']!)==null){setState(()=>_error='COMMUNITY_TONTINE_MF_CONTRACT_EVIDENCE_INVALID');return;}
   setState(()=>_commandBusy=true);
