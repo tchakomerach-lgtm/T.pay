@@ -311,9 +311,9 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
    FilledButton.icon(onPressed:_loading?null:_load,icon:const Icon(Icons.sync),label:Text(_loading?'Chargement sécurisé…':'Charger les données autorisées')),
    if(_loading)const LinearProgressIndicator(),
    if(_error!=null)Card(color:const Color(0xffffefed),child:Padding(padding:const EdgeInsets.all(12),child:Text(_error!,style:const TextStyle(color:Color(0xffa33327))))),
+   if(_portfolioError!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(_portfolioError!,style:const TextStyle(color:Color(0xffa33327),fontSize:10))),
    if(portfolio!=null)...[
-    if(_portfolioError!=null)Padding(padding:const EdgeInsets.only(top:8),child:Text(_portfolioError!,style:const TextStyle(color:Color(0xffa33327),fontSize:10))),
-   const SizedBox(height:14),Text('PORTEFEUILLE AUTORISÉ · ' + currency,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:14)),
+    const SizedBox(height:14),Text('PORTEFEUILLE AUTORISÉ · ' + currency,style:const TextStyle(fontWeight:FontWeight.w900,fontSize:14)),
     const SizedBox(height:8),
     GridView.count(shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),crossAxisCount:2,childAspectRatio:1.8,crossAxisSpacing:8,mainAxisSpacing:8,children:[
      _metric('Membres actifs',metric('activeMembers')),
