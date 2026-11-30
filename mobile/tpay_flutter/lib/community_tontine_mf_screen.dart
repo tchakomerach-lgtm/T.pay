@@ -18,6 +18,11 @@ class CommunityTontineMfScreen extends StatefulWidget{
 class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
  final _group=TextEditingController();
  final _partner=TextEditingController();
+ final _inviteActorId=TextEditingController();
+ final _inviteExpiry=TextEditingController(text:DateTime.now().add(const Duration(days:1)).toUtc().toIso8601String());
+ final _acceptInvitationId=TextEditingController();
+ final _acceptToken=TextEditingController();
+ final _consentVersion=TextEditingController(text:"community-tontine-mf-v1");
  bool _loading=false;
  String? _error;
  Map<String,dynamic>? _portfolio;
@@ -27,9 +32,12 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
  List<Map<String,dynamic>> _onboardingDocuments=[];
  bool _detailLoading=false;
  bool _commandBusy=false;
+ bool _consentAccepted=false;
+ String? _oneTimeToken;
+ String _inviteRole='kyc_officer';
  String _documentType='LICENSE';
  late final PendingIdempotencyKeys _pendingKeys=PendingIdempotencyKeys(_idempotencyKey);
- @override void dispose(){_group.dispose();_partner.dispose();super.dispose();}
+ @override void dispose(){_group.dispose();_partner.dispose();_inviteActorId.dispose();_inviteExpiry.dispose();_acceptInvitationId.dispose();_acceptToken.dispose();_consentVersion.dispose();super.dispose();}
  Future<Map<String,dynamic>> _get(String path)async{
   final response=await widget.apiClient!.get(path);
   final raw=await response.transform(utf8.decoder).join();
@@ -79,6 +87,32 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
   if(decoded is! Map<String,dynamic>)throw StateError('COMMUNITY_TONTINE_MF_RESPONSE_INVALID');
   _pendingKeys.complete(path,payload);
   return decoded;
+ }
+
+ Future<void> _inviteStaff()async{
+  final group=_group.text.trim(),partner=_partner.text.trim(),actor=_inviteActorId.text.trim(),expiry=DateTime.tryParse(_inviteExpiry.text.trim());
+  if(!_uuid.hasMatch(group)||!_uuid.hasMatch(partner)||!_uuid.hasMatch(actor)||expiry==null){setState(()=>_error='COMMUNITY_TONTINE_MF_INVITATION_INPUT_INVALID');return;}
+  setState(()=>_commandBusy=true);_error=null;_oneTimeToken=null;
+  try{
+   final body=await _postJson('$_root/invitations',{'actorId':actor,'role':_inviteRole,'expiresAt':expiry.toUtc().toIso8601String()});
+   final data=body['data'];final token=data is Map?data['oneTimeToken']:null;
+   if(token is! String||token.isEmpty)throw StateError('COMMUNITY_TONTINE_MF_INVITATION_TOKEN_MISSING');
+   if(mounted)setState(()=>_oneTimeToken=token);
+   _inviteActorId.clear();
+  }catch(error){if(mounted)setState(()=>_error=error.toString());}
+  finally{if(mounted)setState(()=>_commandBusy=false);}
+ }
+ Future<void> _acceptInvitation()async{
+  final invitationId=_acceptInvitationId.text.trim(),token=_acceptToken.text.trim(),partner=_partner.text.trim(),consent=_consentVersion.text.trim();
+  if(!_uuid.hasMatch(invitationId)||!_uuid.hasMatch(partner)||token.isEmpty||consent.isEmpty||!_consentAccepted){setState(()=>_error='COMMUNITY_TONTINE_MF_INVITATION_ACCEPT_INPUT_INVALID');return;}
+  setState(()=>_commandBusy=true);_error=null;
+  try{
+   await _postJson('/v1/community-tontine-mf/invitations/${Uri.encodeComponent(invitationId)}/accept',{'microfinanceId':partner,'token':token,'consentVersion':consent});
+   _acceptInvitationId.clear();_acceptToken.clear();_consentAccepted=false;
+   if(mounted)setState(()=>_error=null);
+   if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Invitation acceptée. Le droit temporaire d’acceptation a été révoqué.')));
+  }catch(error){if(mounted)setState(()=>_error=error.toString());}
+  finally{if(mounted)setState(()=>_commandBusy=false);}
  }
  Future<void> _createDraft()async{
   final legal=TextEditingController(),registration=TextEditingController(),country=TextEditingController(text:'TG'),email=TextEditingController(),phone=TextEditingController();
