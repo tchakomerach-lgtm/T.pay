@@ -44,9 +44,12 @@ CREATE POLICY community_tontine_mf_access_identity_grants_insert
     AND actor_id=public.tpay_current_microfinance_actor_id()
     AND EXISTS (
       SELECT 1 FROM community_tontine_mf_access a
-      WHERE a.id=access_id AND a.organization_id=organization_id
-        AND a.tontine_group_id=tontine_group_id AND a.microfinance_id=microfinance_id
-        AND a.actor_id=actor_id AND a.status='active'
+      WHERE a.id=community_tontine_mf_access_identity_grants.access_id
+        AND a.organization_id=community_tontine_mf_access_identity_grants.organization_id
+        AND a.tontine_group_id=community_tontine_mf_access_identity_grants.tontine_group_id
+        AND a.microfinance_id=community_tontine_mf_access_identity_grants.microfinance_id
+        AND a.actor_id=community_tontine_mf_access_identity_grants.actor_id
+        AND a.status='active'
         AND (a.expires_at IS NULL OR a.expires_at>clock_timestamp())
     )
   );
