@@ -111,6 +111,7 @@ function route(path:string){
      if(parts.length===8&&parts[6]==="onboarding"&&parts[7]==="drafts")return ["community-mf-onboarding-create",parts[3],parts[5]] as const;
      if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="contract")return ["community-mf-contract-attach",parts[3],parts[5],parts[7]] as const;
      if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="submit")return ["community-mf-onboarding-submit",parts[3],parts[5],parts[7]] as const;
+     if(parts.length===11&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="documents"&&parts[9]&&parts[10]==="review")return ["community-mf-document-review",parts[3],parts[5],parts[7],parts[9]] as const;
      if(parts.length===8&&parts[6]==="onboarding"&&parts[7])return ["community-mf-onboarding-detail",parts[3],parts[5],parts[7]] as const;
      if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="documents")return ["community-mf-document-upload",parts[3],parts[5],parts[7]] as const;
      if(parts.length===9&&parts[6]==="access"&&parts[8]==="revoke")return ["community-mf-access-revoke",parts[3],parts[5],parts[7]] as const;
@@ -145,6 +146,7 @@ function permissionFor(kind:string,method="POST",action=""):Permission{
    if(method!=="GET")throw new Error("COMMUNITY_TONTINE_MF_READ_METHOD_REQUIRED");
    return "community.tontine.read";
  }
+ if(kind==="community-mf-document-review"){if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_COMMAND_METHOD_REQUIRED");return "community.admission.decide";}
  if(["community-mf-invite","community-mf-invitation","community-mf-access-revoke","community-mf-document-upload","community-mf-onboarding-create","community-mf-contract-attach","community-mf-onboarding-submit"].includes(kind)){
    if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_COMMAND_METHOD_REQUIRED");
    return "community.members.manage";
@@ -312,7 +314,13 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        const provisioningRepository=new PostgresCommunityTontineMfProvisioningRepository(executor);
        const provisioning=new CommunityTontineMfStaffProvisioningService(accessRepository,provisioningRepository,()=>deps.now?.()??new Date());
        try{
-         if(r[0]==="community-mf-accept"){
+         if(r[0]==="community-mf-document-review"){
+           const onboardingId=String(r[3]??""),documentId=String(r[4]??"");
+           if(!/^[0-9a-f-]{36}$/i.test(onboardingId)||!/^[0-9a-f-]{36}$/i.test(documentId))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_ID_INVALID");
+           const onboardingService=new CommunityTontineMfPartnerOnboardingService(new PostgresCommunityTontineMfPartnerOnboardingRepository(executor),()=>deps.now?.()??new Date(),deps.privateObjectStorage);
+           await onboardingService.reviewDocument({organizationId:organizationId as any,groupId:String(r[1]) as any,onboardingId:onboardingId as any,documentId:documentId as any,decision:String(body.decision??"") as any,reason:String(body.reason??"")},auth.principal.userId as any);
+           data={onboardingId,documentId,reviewed:true,decision:String(body.decision??"")};
+         }else if(r[0]==="community-mf-accept"){
            const microfinanceId=String(body.microfinanceId??""),invitationId=String(r[1]??"");
            if(!/^[0-9a-f-]{36}$/i.test(microfinanceId)||!/^[0-9a-f-]{36}$/i.test(invitationId))throw new Error("COMMUNITY_TONTINE_MF_SCOPE_REQUIRED");
            const invitation=await provisioning.accept({tenantId:auth.tenantId,organizationId:organizationId as any,microfinanceId:microfinanceId as any,invitationId:invitationId as any,actorId:auth.principal.userId as any,token:String(body.token??""),consentVersion:String(body.consentVersion??"")});
