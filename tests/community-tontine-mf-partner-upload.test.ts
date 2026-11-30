@@ -9,10 +9,10 @@ const pdf=new TextEncoder().encode("%PDF-1.7\nprivate evidence fixture");
 const sha256=createHash("sha256").update(pdf).digest("hex");
 const verifiedRef="r2://private-bucket/community-tontine-mf/private-scope/object";
 function fixture(options:{status?:"RESERVED"|"UPLOADED"|"FINALIZED"|"EXPIRED";claimStatus?:"UPLOADING"|"UPLOADED"|"FINALIZED";replayed?:boolean;markError?:Error}={}){
- const calls:{storage:number;marked:any;finalized:number}={storage:0,marked:null,finalized:0};
+ const calls:{reserved:number;storage:number;marked:any;finalized:number}={reserved:0,storage:0,marked:null,finalized:0};
  const intentId=uid(),documentId=uid(),attemptId=uid();
  const repository:any={
-  reserve:async()=>({id:intentId,status:options.status??"RESERVED"}),
+  reserve:async()=>{calls.reserved++;return {id:intentId,status:options.status??"RESERVED"};},
   claim:async()=>{if(options.claimStatus==="UPLOADING")throw new Error("COMMUNITY_TONTINE_MF_UPLOAD_IN_PROGRESS");return {id:intentId,status:options.claimStatus??"UPLOADING",upload_attempt_id:attemptId};},
   markUploaded:async(_scope:any,input:any)=>{calls.marked=input;if(options.markError)throw options.markError;},
   finalize:async()=>{calls.finalized++;return {documentId,replayed:options.replayed??false};}
@@ -62,4 +62,11 @@ test("upload rejects invalid scope, key, document type, media type and oversize 
  await assert.rejects(()=>service.upload({...base,documentType:"ADMIN"}),/DOCUMENT_TYPE_INVALID/);
  await assert.rejects(()=>service.upload({...base,mediaType:"text/plain"}),/MEDIA_TYPE_DENIED/);
  await assert.rejects(()=>service.upload({...base,bytes:new Uint8Array(15*1024*1024+1)}),/SIZE_INVALID/);
+});
+
+test("invalid document signatures are rejected before creating a durable upload reservation",async()=>{
+ const {service,calls}=fixture();
+ await assert.rejects(()=>service.upload({...scope,idempotencyKey:"upload-key-0007",documentType:"LICENSE",mediaType:"application/pdf",bytes:new TextEncoder().encode("not a pdf")}),/SIGNATURE_INVALID/);
+ assert.equal(calls.reserved,0);
+ assert.equal(calls.storage,0);
 });
