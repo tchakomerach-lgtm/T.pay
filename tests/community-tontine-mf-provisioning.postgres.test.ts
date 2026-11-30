@@ -16,7 +16,7 @@ test("Community Tontine MF invitation consumes temporary Identity authority and 
  const manager=randomUUID(),agent=randomUUID(),managerSubject=randomUUID(),agentSubject=randomUUID();
  const managerLink=randomUUID(),agentLink=randomUUID(),managerTenantMembership=randomUUID(),agentTenantMembership=randomUUID();
  const managerOrgMembership=randomUUID(),agentOrgMembership=randomUUID(),managerGrant=randomUUID();
- const invitation=randomUUID(),cancelInvitation=randomUUID(),acceptGrant=randomUUID();
+ const invitation=randomUUID(),cancelInvitation=randomUUID(),acceptGrant=randomUUID(),forgedReadGrant=randomUUID();
  const tokenHash=createHash("sha256").update(randomBytes(32)).digest();
  const now=new Date(Date.now()-60_000).toISOString(),later=new Date(Date.now()+60*60_000).toISOString();
  let roleCreated=false,tx=false;
@@ -57,12 +57,21 @@ test("Community Tontine MF invitation consumes temporary Identity authority and 
   await db.query("SELECT set_config('tpay.organization_id',$1,true)",[org]);
   await db.query("INSERT INTO identity_permission_grants(id,membership_id,tenant_id,organization_id,domain_code,permission,valid_from,valid_until,granted_by_subject_id) VALUES($1,$2,$3,$4,'community_tontine','community.tontine.invitation.accept',$5,$6,$7)",[acceptGrant,agentOrgMembership,tenant,org,now,later,managerSubject]);
   await db.query("INSERT INTO community_tontine_mf_invitation_permission_grants(invitation_id,permission_grant_id,tenant_id,organization_id,membership_id,subject_id,actor_id,valid_until) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",[invitation,acceptGrant,tenant,org,agentOrgMembership,agentSubject,agent,later]);
+  await db.query("INSERT INTO identity_permission_grants(id,membership_id,tenant_id,organization_id,domain_code,permission,valid_from,valid_until,granted_by_subject_id) VALUES($1,$2,$3,$4,'community_tontine','community.tontine.read',$5,$6,$7)",[forgedReadGrant,agentOrgMembership,tenant,org,now,later,managerSubject]);
 
   await db.query(`SET LOCAL ROLE "${role}"`);
   await db.query("SELECT set_config('tpay.tenant_id',$1,true)",[tenant]);
   await db.query("SELECT set_config('tpay.organization_id',$1,true)",[org]);
   await db.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partner]);
   await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[agent]);
+  await db.query("SAVEPOINT forged_agent_scope");
+  let forgedScopeDenied=false;
+  try{
+   await db.query("INSERT INTO community_tontine_mf_access_identity_grants(access_id,permission_grant_id,tenant_id,organization_id,tontine_group_id,microfinance_id,membership_id,subject_id,actor_id,permission,valid_until) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,'community.tontine.read',$10)",[managerGrant,forgedReadGrant,tenant,org,group,partner,agentOrgMembership,agentSubject,agent,later]);
+  }catch{forgedScopeDenied=true;}
+  await db.query("ROLLBACK TO SAVEPOINT forged_agent_scope");
+  await db.query("RELEASE SAVEPOINT forged_agent_scope");
+  assert.equal(forgedScopeDenied,true,"agent permission cannot be bound to another actor's branch-manager access");
   const accepted=await db.query("SELECT * FROM tpay_accept_community_tontine_mf_invitation($1,$2,$3,$4,$5,$6)",[org,partner,invitation,agent,tokenHash,"consent-v1"]);
   assert.equal(accepted.rowCount,1);
   const accessId=accepted.rows[0]?.access_id as string;
