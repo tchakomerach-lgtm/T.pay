@@ -65,7 +65,7 @@ BEGIN
       AND a.microfinance_id=NEW.microfinance_id
       AND a.actor_id=NEW.actor_id
       AND a.role='branch_manager' AND a.status='active'
-      AND (a.expires_at IS NULL OR a.expires_at>now())
+      AND (a.expires_at IS NULL OR a.expires_at>clock_timestamp())
   ) THEN
     RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED';
   END IF;
