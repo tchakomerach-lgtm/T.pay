@@ -195,6 +195,7 @@ export class CommunityTontineMfPartnerOnboardingService {
   }
 
   async reviewDocument(input: { organizationId: UUID; groupId: UUID; onboardingId: UUID; documentId: UUID; decision: "VERIFIED" | "REJECTED"; reason: string }, actorId: UUID): Promise<void> {
+    if(input.decision!=="VERIFIED"&&input.decision!=="REJECTED")throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_REVIEW_DECISION_INVALID");
     const reason = required(input.reason, "COMMUNITY_TONTINE_MF_DOCUMENT_REVIEW_REASON_REQUIRED", 1000);
     await this.repository.reviewDocument({ ...input, reason }, actorId);
   }
