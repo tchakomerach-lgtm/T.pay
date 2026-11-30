@@ -108,3 +108,38 @@ Failure semantics:
 - R2 unavailable or readback verification failure: do not finalize; keep the intent recoverable until expiry.
 - Database acknowledgement lost after R2 PUT: the private object may become orphaned; do not delete it automatically.
 - Missing or partial R2 server configuration: upload fails closed with HTTP 503; read-only API paths remain available.
+
+
+## CT-MF-ONB-002 — partner onboarding and independent evidence review
+
+```mermaid
+sequenceDiagram
+  participant BM as Branch manager
+  participant API as HTTPS API
+  participant PG as PostgreSQL
+  participant R2 as Private R2
+  participant CA as Community admin
+
+  BM->>API: POST onboarding/drafts
+  API->>PG: Verify branch_manager + create DRAFT shell
+  PG-->>API: onboardingId
+  API-->>BM: DRAFT + onboardingId
+  BM->>API: Upload CONTRACT_SIGNED + required evidence
+  API->>R2: Conditional private PUT + readback
+  API->>PG: Finalize each document intent atomically
+  BM->>API: POST onboarding/{id}/contract (documentId + signatory metadata)
+  API->>PG: Resolve document ref/hash internally
+  API->>R2: Re-read signed contract and verify digest
+  API->>PG: Attach verified contract metadata
+  BM->>API: POST onboarding/{id}/submit
+  API->>PG: Enforce signed contract + DRAFT transition
+  CA->>API: POST onboarding/{id}/start-review
+  API->>PG: Verify COMMUNITY_ADMIN / FOUNDER role
+  loop Every required evidence document
+    CA->>API: POST documents/{documentId}/review
+    API->>PG: Record VERIFIED / REJECTED + reason
+  end
+  CA->>API: POST onboarding/{id}/approve
+  API->>PG: Enforce maker-checker + four required verified documents
+  PG-->>API: APPROVED + immutable audit
+```
