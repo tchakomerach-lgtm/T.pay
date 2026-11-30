@@ -154,12 +154,16 @@ export class CloudflareR2PrivateObjectStorage implements PrivateObjectVerifier {
     const requestHeaders = new Headers();
     for (const [name, value] of Object.entries(headers)) if (name !== "host") requestHeaders.set(name, value);
     requestHeaders.set("authorization", authorization);
-    return this.fetchImpl(url, {
+    try {
+      return await this.fetchImpl(url, {
       method,
       headers: requestHeaders,
       ...(method === "PUT" ? { body: new Uint8Array(input!.bytes) } : {}),
       signal: AbortSignal.timeout(30_000)
-    });
+      });
+    } catch {
+      throw new Error("COMMUNITY_TONTINE_MF_R2_REQUEST_FAILED");
+    }
   }
 
   async upload(input: PrivateObjectUpload): Promise<VerifiedPrivateObject> {
@@ -173,7 +177,7 @@ export class CloudflareR2PrivateObjectStorage implements PrivateObjectVerifier {
     const digest = sha256(input.bytes);
     const response = await this.request("PUT", key, { bytes: input.bytes, mediaType, digest });
     if (response.status === 412 || response.status === 409) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_ALREADY_EXISTS");
-    if (!response.ok) throw new Error("COMMUNITY_TONTINE_MF_R2_UPLOAD_FAILED:" + response.status);
+    if (!response.ok) throw new Error("COMMUNITY_TONTINE_MF_R2_UPLOAD_FAILED");
     const privateObjectRef = this.reference(key);
     const verified = await this.verify({
       organizationId: input.organizationId, groupId: input.groupId, microfinanceId: input.microfinanceId,
@@ -190,7 +194,7 @@ export class CloudflareR2PrivateObjectStorage implements PrivateObjectVerifier {
     const { key } = this.parseReference(input.privateObjectRef, input);
     const response = await this.request("GET", key);
     if (response.status === 404) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_NOT_FOUND");
-    if (!response.ok) throw new Error("COMMUNITY_TONTINE_MF_R2_READ_FAILED:" + response.status);
+    if (!response.ok) throw new Error("COMMUNITY_TONTINE_MF_R2_READ_FAILED");
     const contentType = (response.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
     if (contentType !== input.expectedMediaType.trim().toLowerCase()) {
       throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_MEDIA_TYPE_MISMATCH");
