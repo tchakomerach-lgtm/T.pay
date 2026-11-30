@@ -84,6 +84,7 @@ export interface PartnerOnboardingRepository {
   createDraft(input: PartnerOnboardingDraft, actorId: UUID): Promise<PartnerOnboardingRecord>;
   getContractDocument(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID},actorId:UUID):Promise<{privateObjectRef:string;sha256:string;mediaType:string}|null>;
   getDocumentEvidence(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID},actorId:UUID):Promise<{privateObjectRef:string;sha256:string;mediaType:string;documentType:string}|null>;
+  recordDocumentViewed(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID;sha256:string},actorId:UUID):Promise<void>;
   attachSignedContract(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID;contractVersion:string;contractSha256:string;contractDocumentRef:string;partnerSignatoryActorId:UUID;partnerSignedAt:string},actorId:UUID):Promise<void>;
   addDocument(input: PartnerOnboardingDocument, actorId: UUID): Promise<void>;
   reviewDocument(input: { organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID; documentId: UUID; decision: "VERIFIED" | "REJECTED"; reason: string }, actorId: UUID): Promise<void>;
@@ -324,6 +325,23 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
     });
     if(verified.mediaType!==evidence.mediaType||verified.sha256!==evidence.sha256.toLowerCase())throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_VERIFICATION_FAILED");
     return {bytes:verified.bytes,mediaType:verified.mediaType,documentType:evidence.documentType,sha256:verified.sha256};
+  }
+
+  async recordDocumentViewed(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID;sha256:string},actorId:UUID):Promise<void>{
+    await this.db.transaction(async tx=>{
+      await this.scope(tx,input.organizationId);
+      await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[input.microfinanceId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[actorId]);
+      await this.assertCommunityDecisionRole(tx,input,actorId);
+      const parent=await tx.query("SELECT microfinance_id,status FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3",[input.organizationId,input.groupId,input.onboardingId]);
+      if(!parent.rows[0]||parent.rows[0].microfinance_id!==input.microfinanceId||parent.rows[0].status==="DRAFT")throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_NOT_REVIEWABLE");
+      const document=await tx.query("SELECT sha256,document_type FROM community_tontine_mf_partner_documents WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3 AND id=$4",[input.organizationId,input.groupId,input.onboardingId,input.documentId]);
+      if(!document.rows[0]||String(document.rows[0].sha256).trim().toLowerCase()!==input.sha256.toLowerCase())throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_EVIDENCE_CHANGED");
+      await tx.query(
+        "INSERT INTO community_tontine_mf_partner_onboarding_audit(organization_id,tontine_group_id,onboarding_id,actor_id,action,metadata,occurred_at) VALUES($1,$2,$3,$4,'DOCUMENT_VIEWED',$5::jsonb,clock_timestamp())",
+        [input.organizationId,input.groupId,input.onboardingId,actorId,JSON.stringify({documentId:input.documentId,sha256:input.sha256.toLowerCase(),documentType:String(document.rows[0].document_type)})]
+      );
+    });
   }
 
   async attachSignedContract(input:{organizationId:UUID;groupId:UUID;microfinanceId:UUID;onboardingId:UUID;documentId:UUID;contractVersion:string;contractSha256:string;contractDocumentRef:string;partnerSignatoryActorId:UUID;partnerSignedAt:string},actorId:UUID):Promise<void>{
