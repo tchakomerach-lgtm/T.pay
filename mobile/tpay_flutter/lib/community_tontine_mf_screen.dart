@@ -96,25 +96,29 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
   try{
    final query='?microfinanceId=${Uri.encodeQueryComponent(partner)}';
    final root='/v1/community-tontine-mf/groups/${Uri.encodeComponent(group)}/partners/${Uri.encodeComponent(partner)}';
-   final results=await Future.wait([
-    _get('/v1/community-tontine-mf/groups/${Uri.encodeComponent(group)}/portfolio$query'),
-    _get('/v1/community-tontine-mf/groups/${Uri.encodeComponent(group)}/reconciliation$query'),
-    _get('$root/onboarding'),
-   ]);
-   final data=results[0]['data'];
-   final portfolio=data is Map?data['portfolio']:null;
-   if(portfolio is! Map)throw StateError('COMMUNITY_TONTINE_MF_PORTFOLIO_INVALID');
-   final reconData=results[1]['data'];
-   final rawItems=reconData is Map?reconData['items']:null;
-   final onboardingData=results[2]['data'];
+   final onboardingBody=await _get('$root/onboarding');
+   final onboardingData=onboardingBody['data'];
    final rawOnboarding=onboardingData is Map?onboardingData['items']:null;
+   Map<String,dynamic>? portfolio;
+   List<Map<String,dynamic>> exceptions=[];
+   try{
+    final portfolioBody=await _get('/v1/community-tontine-mf/groups/${Uri.encodeComponent(group)}/portfolio$query');
+    final portfolioData=portfolioBody['data'];
+    final rawPortfolio=portfolioData is Map?portfolioData['portfolio']:null;
+    if(rawPortfolio is Map)portfolio=Map<String,dynamic>.from(rawPortfolio);
+   }catch(_){}
+   try{
+    final reconciliationBody=await _get('/v1/community-tontine-mf/groups/${Uri.encodeComponent(group)}/reconciliation$query');
+    final reconData=reconciliationBody['data'];
+    final rawItems=reconData is Map?reconData['items']:null;
+    exceptions=rawItems is List?rawItems.whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList():[];
+   }catch(_){}
    if(!mounted)return;
-   setState((){
-    _portfolio=Map<String,dynamic>.from(portfolio);
-    _exceptions=rawItems is List?rawItems.whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList():[];
-    _onboarding=rawOnboarding is List?rawOnboarding.whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList():[];
-   });
-  }catch(error){if(mounted)setState(()=>_error=error.toString());}
+   setState(()=>{
+    _portfolio=portfolio,
+    _exceptions=exceptions,
+    _onboarding=rawOnboarding is List?rawOnboarding.whereType<Map>().map((e)=>Map<String,dynamic>.from(e)).toList():[],
+   });  }catch(error){if(mounted)setState(()=>_error=error.toString());}
   finally{if(mounted)setState(()=>_loading=false);}
  }
  Widget _metric(String label,String value)=>Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
