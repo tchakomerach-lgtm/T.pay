@@ -19,6 +19,7 @@ export interface PrivateObjectUpload {
   onboardingId: UUID;
   bytes: Uint8Array;
   mediaType: string;
+  onObjectAllocated?: (privateObjectRef:string)=>Promise<void>;
 }
 
 const DEFAULT_MAX_OBJECT_BYTES = 15 * 1024 * 1024;
@@ -175,10 +176,13 @@ export class CloudflareR2PrivateObjectStorage implements PrivateObjectVerifier {
     assertDocumentSignature(input.bytes, mediaType);
     const key = this.objectKey(input);
     const digest = sha256(input.bytes);
+    const privateObjectRef = this.reference(key);
+    // Persist the private candidate before network I/O. If PUT succeeds but its response
+    // is lost, the object remains discoverable for controlled reconciliation.
+    await input.onObjectAllocated?.(privateObjectRef);
     const response = await this.request("PUT", key, { bytes: input.bytes, mediaType, digest });
     if (response.status === 412 || response.status === 409) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_ALREADY_EXISTS");
     if (!response.ok) throw new Error("COMMUNITY_TONTINE_MF_R2_UPLOAD_FAILED");
-    const privateObjectRef = this.reference(key);
     const verified = await this.verify({
       organizationId: input.organizationId, groupId: input.groupId, microfinanceId: input.microfinanceId,
       onboardingId: input.onboardingId, privateObjectRef, expectedSha256: digest, expectedMediaType: mediaType
