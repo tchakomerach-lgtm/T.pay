@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { UUID } from "../packages/domain/src/types.js";
 import {
   CommunityTontineMfPartnerOnboardingService,
