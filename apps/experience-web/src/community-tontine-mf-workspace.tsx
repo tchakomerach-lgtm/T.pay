@@ -184,7 +184,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
    fingerprintBytes.set(prefix);fingerprintBytes.set(bytes,prefix.length);
    const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",fingerprintBytes.buffer as ArrayBuffer));
    const digestHex=Array.from(digest).map(value=>value.toString(16).padStart(2,"0")).join("");
-   const key="tpay-"+selectedOnboarding.id+"-"+digestHex;
+   const key="tpay-"+selectedOnboarding.id+"-"+documentType.slice(0,8)+"-"+digestHex;
    const path=onboardingRoot+"/"+encodeURIComponent(selectedOnboarding.id)+"/documents";
    const response=await api.uploadBinary(path,bytes,mediaType,documentType,key);
    const body=await readEnvelope<unknown>(response,"COMMUNITY_TONTINE_MF_DOCUMENT_UPLOAD_FAILED");
