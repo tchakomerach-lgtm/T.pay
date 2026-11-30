@@ -199,6 +199,31 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
    <label>Identifiant de la microfinance<input value={microfinanceId} onChange={event=>setMicrofinanceId(event.target.value)} placeholder="UUID du partenaire" autoComplete="off"/></label>
    <button type="submit" disabled={!api||loading}>{loading?"Chargement sécurisé…":"Charger le portefeuille et les dossiers"}</button>
   </form>
+  <div className="module-grid">
+   <article className="notice">
+    <b>Accepter une invitation d’agent</b>
+    <label>Identifiant de l’invitation<input value={acceptInvitationId} onChange={event=>setAcceptInvitationId(event.target.value)} autoComplete="off"/></label>
+    <label>Jeton à usage unique<input value={acceptToken} onChange={event=>setAcceptToken(event.target.value)} autoComplete="off"/></label>
+    <label>Version du consentement<input value={consentVersion} onChange={event=>setConsentVersion(event.target.value)}/></label>
+    <button type="button" disabled={!api||busy} onClick={()=>void acceptInvitation()}>Accepter et enregistrer mon consentement</button>
+   </article>
+   {UUID.test(groupId)&&UUID.test(microfinanceId)&&<article className="notice">
+    <b>Inviter un agent partenaire</b>
+    <label>UUID du sujet invité<input value={inviteActorId} onChange={event=>setInviteActorId(event.target.value)} autoComplete="off"/></label>
+    <label>Rôle<select value={inviteRole} onChange={event=>setInviteRole(event.target.value)}>
+     <option value="portfolio_manager">Gestionnaire de portefeuille</option>
+     <option value="kyc_officer">Agent KYC</option>
+     <option value="collection_supervisor">Superviseur de collecte</option>
+     <option value="settlement_officer">Agent de règlement</option>
+     <option value="settlement_supervisor">Superviseur de règlement</option>
+     <option value="reconciliation_officer">Agent de rapprochement</option>
+     <option value="risk_officer">Agent risque</option>
+    </select></label>
+    <label>Expiration de l’invitation<input type="datetime-local" value={inviteExpiry} onChange={event=>setInviteExpiry(event.target.value)}/></label>
+    <button type="button" disabled={!api||busy||!UUID.test(inviteActorId.trim())} onClick={()=>void inviteStaff()}>Créer l’invitation</button>
+    {oneTimeToken&&<div><p>Jeton affiché une seule fois. Transmets-le uniquement par un canal sécurisé.</p><code>{oneTimeToken}</code><button type="button" onClick={()=>{void navigator.clipboard.writeText(oneTimeToken);setOneTimeToken(null);}}>Copier puis masquer le jeton</button></div>}
+   </article>}
+  </div>
   {error&&<article className="notice" role="alert"><b>Accès ou chargement refusé</b><p>{error}</p></article>}
   {loading&&<article className="notice" aria-live="polite">Chargement des données autorisées…</article>}
   {portfolio&&<>
