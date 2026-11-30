@@ -436,9 +436,10 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
           WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3
             AND actor_id=$4 AND status='active' AND (expires_at IS NULL OR expires_at>now())
           ORDER BY CASE WHEN $5::boolean AND role='branch_manager' THEN 0
-                             WHEN $6::boolean AND role='reconciliation_officer' THEN 0 ELSE 1 END,
+                             WHEN $6::boolean AND role='reconciliation_officer' THEN 0
+                             WHEN $7::boolean AND role IN ('portfolio_manager','risk_officer') THEN 0 ELSE 1 END,
                    created_at DESC LIMIT 1 FOR SHARE`,
-         [organizationId,groupId,microfinanceId,auth.principal.userId,r[0].startsWith("community-mf-onboarding"),r[0]==="community-mf-reconciliation"]
+         [organizationId,groupId,microfinanceId,auth.principal.userId,r[0].startsWith("community-mf-onboarding"),r[0]==="community-mf-reconciliation",r[0]==="community-mf-portfolio"]
        );
        const grantedRole=String(grant.rows[0]?.role??"");
        if(r[0]==="community-mf-reconciliation"&&(!grant.rows[0]||!["reconciliation_officer","branch_manager"].includes(grantedRole)))throw new Error("API_AUTH_INSUFFICIENT");
