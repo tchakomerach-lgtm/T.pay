@@ -390,7 +390,7 @@ test("Community MF document upload completes through HTTP, private storage and f
  const organization="11111111-1111-4111-8111-111111111111",actor="99999999-9999-4999-8999-999999999999",tenant="tenant-1";
  const intentId="55555555-5555-4555-8555-555555555555";
  const attemptId="66666666-6666-4666-8666-666666666666";
- const documentId="77777777-7777-4777-8777-777777777777";
+ let finalizedDocumentId:string|undefined;
  const privateRef="r2://private-test/community-tontine-mf/private-scope/object";
  const bytes=new TextEncoder().encode("%PDF-1.7 private evidence fixture");
  const sha256=createHash("sha256").update(bytes).digest("hex");
@@ -427,7 +427,7 @@ test("Community MF document upload completes through HTTP, private storage and f
     return {rows:[{...intent}],rowCount:1};
    }
    if(sql.includes("INSERT INTO community_tontine_mf_partner_documents")){
-    return {rows:[{id:documentId}],rowCount:1};
+    finalizedDocumentId=String(values[0]);return {rows:[{id:finalizedDocumentId}],rowCount:1};
    }
    if(sql.includes("SET status='FINALIZED'")){
     intent.status="FINALIZED";return {rows:[{id:intentId}],rowCount:1};
@@ -461,7 +461,7 @@ test("Community MF document upload completes through HTTP, private storage and f
   const body=JSON.parse(textBody) as any;
   assert.equal(response.status,201,textBody);
   assert.equal(body.ok,true);
-  assert.equal(body.data.document.id,documentId);
+  assert.equal(body.data.document.id,finalizedDocumentId);
   assert.equal(body.data.document.status,"FINALIZED");
   assert.equal(body.data.document.replayed,false);
   assert.doesNotMatch(textBody,/r2:\/\/|private-test|private_object_ref|upload_attempt_id/i);
