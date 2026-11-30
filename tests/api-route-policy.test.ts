@@ -59,6 +59,7 @@ test("partner onboarding draft, contract, submit and evidence review commands ar
   base+"/33333333-3333-4333-8333-333333333333/contract",
   base+"/33333333-3333-4333-8333-333333333333/submit",
   base+"/33333333-3333-4333-8333-333333333333/documents/44444444-4444-4444-8444-444444444444/review",
+  base+"/33333333-3333-4333-8333-333333333333/documents/44444444-4444-4444-8444-444444444444/content",
   base+"/33333333-3333-4333-8333-333333333333/start-review",
   base+"/33333333-3333-4333-8333-333333333333/approve",
   base+"/33333333-3333-4333-8333-333333333333/reject",
@@ -66,4 +67,13 @@ test("partner onboarding draft, contract, submit and evidence review commands ar
   base+"/33333333-3333-4333-8333-333333333333/revoke"
  ];
  for(const route of routes)assert.equal(authorizeRoute({method:"POST",route,authClass:"member"}).allowed,true,route);
+});
+
+
+test("private evidence content is exposed only through the authenticated non-cacheable API route",()=>{
+ const route="/v1/community-tontine-mf/groups/11111111-1111-4111-8111-111111111111/partners/22222222-2222-4222-8222-222222222222/onboarding/33333333-3333-4333-8333-333333333333/documents/44444444-4444-4444-8444-444444444444/content";
+ const allowed=authorizeRoute({method:"GET",route,authClass:"member"});
+ assert.equal(allowed.allowed,true);
+ assert.equal(allowed.policy?.financial,false);
+ assert.equal(authorizeRoute({method:"POST",route,authClass:"member"}).allowed,false);
 });
