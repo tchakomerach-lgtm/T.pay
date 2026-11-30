@@ -315,8 +315,8 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        const provisioning=new CommunityTontineMfStaffProvisioningService(accessRepository,provisioningRepository,()=>deps.now?.()??new Date());
        try{
          if(r[0]==="community-mf-document-review"){
-           const onboardingId=String(r[3]??""),documentId=String(r[4]??"");
-           if(!/^[0-9a-f-]{36}$/i.test(onboardingId)||!/^[0-9a-f-]{36}$/i.test(documentId))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_ID_INVALID");
+           const groupId=String(r[1]??""),onboardingId=String(r[3]??""),documentId=String(r[4]??"");
+           if(!/^[0-9a-f-]{36}$/i.test(groupId)||!/^[0-9a-f-]{36}$/i.test(onboardingId)||!/^[0-9a-f-]{36}$/i.test(documentId))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_ID_INVALID");
            const onboardingService=new CommunityTontineMfPartnerOnboardingService(new PostgresCommunityTontineMfPartnerOnboardingRepository(executor),()=>deps.now?.()??new Date(),deps.privateObjectStorage);
            await onboardingService.reviewDocument({organizationId:organizationId as any,groupId:String(r[1]) as any,onboardingId:onboardingId as any,documentId:documentId as any,decision:String(body.decision??"") as any,reason:String(body.reason??"")},auth.principal.userId as any);
            data={onboardingId,documentId,reviewed:true,decision:String(body.decision??"")};
