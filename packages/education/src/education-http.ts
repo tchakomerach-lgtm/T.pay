@@ -82,7 +82,7 @@ async function readBody(req:IncomingMessage):Promise<string>{
 async function readBinaryBody(req:IncomingMessage):Promise<Uint8Array>{
   const declaredLength=String(req.headers["content-length"]??"").trim();
   if(declaredLength){
-    if(!/^\\d+$/.test(declaredLength))throw new Error("CONTENT_LENGTH_INVALID");
+    if(!/^\d+$/.test(declaredLength))throw new Error("CONTENT_LENGTH_INVALID");
     const length=Number(declaredLength);
     if(!Number.isSafeInteger(length))throw new Error("CONTENT_LENGTH_INVALID");
     if(length>MAX_PRIVATE_UPLOAD_BYTES)throw new Error("PAYLOAD_TOO_LARGE");
