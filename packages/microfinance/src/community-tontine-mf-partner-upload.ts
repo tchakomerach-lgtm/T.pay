@@ -91,7 +91,7 @@ export class PostgresCommunityTontineMfPartnerUploadRepository {
       );
       const attemptId=randomUUID() as UUID;
       const claimed=await tx.query<UploadIntentRow>(
-        "UPDATE community_tontine_mf_partner_upload_intents SET status='UPLOADING',upload_attempt_id=$6,lease_expires_at=clock_timestamp()+interval '5 minutes' WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3 AND onboarding_id=$4 AND actor_id=$5 AND id=$7 AND expires_at>clock_timestamp() AND (status='RESERVED' OR (status='UPLOADING' AND lease_expires_at<=clock_timestamp())) RETURNING id,status,request_fingerprint,upload_attempt_id,lease_expires_at,private_object_ref,content_sha256,actual_size_bytes",
+        "UPDATE community_tontine_mf_partner_upload_intents SET status='UPLOADING',upload_attempt_id=$6,lease_expires_at=clock_timestamp()+interval '9 minutes' WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3 AND onboarding_id=$4 AND actor_id=$5 AND id=$7 AND expires_at>clock_timestamp() AND (status='RESERVED' OR (status='UPLOADING' AND lease_expires_at<=clock_timestamp())) RETURNING id,status,request_fingerprint,upload_attempt_id,lease_expires_at,private_object_ref,content_sha256,actual_size_bytes",
         [...scopeValues(scope),attemptId,intentId]
       );
       if(claimed.rows[0])return claimed.rows[0];
