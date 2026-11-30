@@ -154,7 +154,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
   if(widget.apiClient==null){setState(()=>_error='SESSION_AUTHENTIFIEE_REQUISE');return;}
   final group=_group.text.trim(),partner=_partner.text.trim();
   if(!_uuid.hasMatch(group)||!_uuid.hasMatch(partner)){setState(()=>_error='Identifiants UUID du groupe et du partenaire requis.');return;}
-  setState((){_loading=true;_error=null;_portfolio=null;_exceptions=[];_onboarding=[];_selectedOnboarding=null;_onboardingDocuments=[];});
+  setState((){_loading=true;_error=null;_portfolio=null;_exceptions=[];_onboarding=[];_selectedOnboarding=null;_onboardingDocuments=[];_viewedDocumentIds={};});
   try{
    final query='?microfinanceId=${Uri.encodeQueryComponent(partner)}';
    final root='/v1/community-tontine-mf/groups/${Uri.encodeComponent(group)}/partners/${Uri.encodeComponent(partner)}';
