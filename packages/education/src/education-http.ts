@@ -332,6 +332,34 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
              if(!/^[0-9a-f-]{36}$/i.test(invitationId))throw new Error("COMMUNITY_TONTINE_MF_INVITATION_ID_INVALID");
              await provisioning.revoke(manager,{tenantId:auth.tenantId,organizationId:organizationId as any,microfinanceId:microfinanceId as any,invitationId:invitationId as any},auth.principal.userId as any);
              data={revoked:true,invitationId};
+           }else if(r[0]==="community-mf-onboarding-create"){
+             const onboardingService=new CommunityTontineMfPartnerOnboardingService(new PostgresCommunityTontineMfPartnerOnboardingRepository(executor),()=>deps.now?.()??new Date(),deps.privateObjectStorage);
+             const onboarding=await onboardingService.createDraftShell({
+               organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,
+               legalName:String(body.legalName??""),registrationNumber:String(body.registrationNumber??""),
+               countryCode:String(body.countryCode??"").toUpperCase(),
+               ...(body.contactEmail?{contactEmail:String(body.contactEmail)}:{}),
+               ...(body.contactPhone?{contactPhone:String(body.contactPhone)}:{})
+             },auth.principal.userId as any);
+             data={onboarding};
+           }else if(r[0]==="community-mf-contract-attach"){
+             const onboardingId=String(r[3]??""),documentId=String(body.documentId??"");
+             const signatoryActorId=String(body.partnerSignatoryActorId??"");
+             if(!/^[0-9a-f-]{36}$/i.test(onboardingId)||!/^[0-9a-f-]{36}$/i.test(documentId)||!/^[0-9a-f-]{36}$/i.test(signatoryActorId))throw new Error("COMMUNITY_TONTINE_MF_CONTRACT_EVIDENCE_INVALID");
+             const onboardingService=new CommunityTontineMfPartnerOnboardingService(new PostgresCommunityTontineMfPartnerOnboardingRepository(executor),()=>deps.now?.()??new Date(),deps.privateObjectStorage);
+             await onboardingService.attachSignedContract({
+               organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,
+               onboardingId:onboardingId as any,documentId:documentId as any,
+               contractVersion:String(body.contractVersion??""),partnerSignatoryActorId:signatoryActorId as any,
+               partnerSignedAt:String(body.partnerSignedAt??"")
+             },auth.principal.userId as any);
+             data={onboardingId,contractAttached:true};
+           }else if(r[0]==="community-mf-onboarding-submit"){
+             const onboardingId=String(r[3]??"");
+             if(!/^[0-9a-f-]{36}$/i.test(onboardingId))throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_ID_INVALID");
+             const onboardingService=new CommunityTontineMfPartnerOnboardingService(new PostgresCommunityTontineMfPartnerOnboardingRepository(executor),()=>deps.now?.()??new Date(),deps.privateObjectStorage);
+             const onboarding=await onboardingService.submit({organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,onboardingId:onboardingId as any},auth.principal.userId as any);
+             data={onboarding};
            }else{
              const accessId=String(r[3]??"");
              if(!/^[0-9a-f-]{36}$/i.test(accessId))throw new Error("COMMUNITY_TONTINE_MF_ACCESS_ID_INVALID");
