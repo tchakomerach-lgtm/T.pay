@@ -2,7 +2,7 @@
 CREATE TABLE community_tontine_mf_access_identity_grants (
   access_id uuid NOT NULL REFERENCES community_tontine_mf_access(id) ON DELETE RESTRICT,
   permission_grant_id uuid NOT NULL UNIQUE REFERENCES identity_permission_grants(id) ON DELETE RESTRICT,
-  tenant_id uuid NOT NULL,
+  tenant_id text NOT NULL,
   organization_id uuid NOT NULL,
   tontine_group_id uuid NOT NULL,
   microfinance_id uuid NOT NULL,
@@ -67,7 +67,7 @@ DECLARE
   v_membership_id uuid;
   v_subject_id uuid;
   v_domain_actor_id uuid;
-  v_tenant_id uuid;
+  v_tenant_id text;
   v_valid_from timestamptz;
   v_valid_until timestamptz;
   v_permission_grant_id uuid;
