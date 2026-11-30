@@ -1,10 +1,10 @@
 name: T.Pay Flutter Mobile
 on:
-  # Always validate the Flutter renderer after a change lands on main.
+  # Validate Flutter on main and the active Community Tontine work branch.
   # PRs run this workflow without path filters so every PR head receives
   # a Flutter validation result on the exact commit proposed for merge.
   push:
-    branches: [main]
+    branches: [main, feat/community-tontine-mf-api-web-flutter]
   pull_request:
     branches: [main]
   workflow_dispatch:

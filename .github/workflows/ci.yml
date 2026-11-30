@@ -4,6 +4,7 @@ on:
     branches:
       - main
       - investor/tpay-os-prototype
+      - feat/community-tontine-mf-api-web-flutter
   pull_request:
     branches:
       - main
