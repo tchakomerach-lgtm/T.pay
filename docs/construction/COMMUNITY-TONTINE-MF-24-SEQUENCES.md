@@ -69,3 +69,42 @@ Les 24 séquences sont traitées comme gates de release; une séquence est valid
 
 
 - Migration 114 adds composite foreign keys and database guards so membership, cycle, schedule, contribution, beneficiary-slot and payout-intent rows cannot cross organization/group boundaries. Existing mismatches halt migration for explicit remediation rather than being silently accepted.
+
+
+## CT-MF-ONB-001 — private document upload sequence
+
+```mermaid
+sequenceDiagram
+  participant W as Web / Flutter
+  participant API as HTTPS API
+  participant ID as Identity Core
+  participant PG as PostgreSQL
+  participant R2 as Private Cloudflare R2
+
+  W->>API: POST raw bytes + idempotency key + document type
+  API->>ID: Validate session and community.members.manage
+  ID-->>API: Subject, tenant, organization and permissions
+  API->>PG: Verify live branch_manager and onboarding DRAFT
+  API->>PG: Reserve intent with body fingerprint
+  PG-->>API: RESERVED / existing idempotent intent
+  API->>PG: Claim bounded lease + fencing token
+  PG-->>API: UPLOADING + attempt token
+  API->>R2: Conditional private PUT (If-None-Match: *)
+  R2-->>API: Stored object
+  API->>R2: GET readback
+  R2-->>API: Original bytes and content metadata
+  API->>API: Recompute SHA-256 and verify signature
+  API->>PG: Mark UPLOADED with current fencing token
+  API->>PG: Insert document + mark intent FINALIZED atomically
+  PG-->>API: Document ID
+  API-->>W: Finalized status (no R2 reference)
+```
+
+Failure semantics:
+- Same idempotency key and same fingerprint: return the existing state; finalize an already-uploaded intent without a second R2 PUT.
+- Same key with a different fingerprint: HTTP 409; never overwrite the first intent.
+- Active lease owned by another worker: HTTP 409; do not steal it.
+- Expired lease: a new worker may claim it only with a new fencing token.
+- R2 unavailable or readback verification failure: do not finalize; keep the intent recoverable until expiry.
+- Database acknowledgement lost after R2 PUT: the private object may become orphaned; do not delete it automatically.
+- Missing or partial R2 server configuration: upload fails closed with HTTP 503; read-only API paths remain available.
