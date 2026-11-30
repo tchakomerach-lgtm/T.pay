@@ -209,9 +209,9 @@ BEGIN
    WHERE id=v_accept_grant_id AND tenant_id=v_tenant_id
      AND organization_id=p_organization_id AND revoked_at IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ACCEPT_PERMISSION_REVOCATION_FAILED'; END IF;
-  UPDATE public.community_tontine_mf_invitation_permission_grants
+  UPDATE public.community_tontine_mf_invitation_permission_grants AS invitation_grant
      SET revoked_at=clock_timestamp()
-   WHERE invitation_id=v_inv.id AND revoked_at IS NULL;
+   WHERE invitation_grant.invitation_id=v_inv.id AND invitation_grant.revoked_at IS NULL;
   IF NOT FOUND THEN RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_INVITATION_GRANT_REVOCATION_FAILED'; END IF;
 
   UPDATE public.community_tontine_mf_invitations
