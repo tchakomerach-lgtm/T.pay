@@ -126,6 +126,26 @@ export class PostgresCommunityTontineMfPartnerUploadRepository {
       );
     });
   }
+  async listOpenReconciliationCandidates(scope:UploadIntentScope,limit=50):Promise<Array<{
+    intentId:UUID;attemptId:UUID;privateObjectRef:string;sha256:string;mediaType:string;size:number;state:"ALLOCATED"|"VERIFIED"|"REVIEW_REQUIRED";createdAt:Date|string
+  }>> {
+    if(!Number.isInteger(limit)||limit<1||limit>100)throw new Error("COMMUNITY_TONTINE_MF_RECONCILIATION_LIMIT_INVALID");
+    return this.db.transaction(async tx=>{
+      await this.setScope(tx,scope);
+      const result=await tx.query<{
+        intent_id:UUID;upload_attempt_id:UUID;private_object_ref:string;expected_sha256:string;
+        media_type:string;expected_size_bytes:number|string;state:"ALLOCATED"|"VERIFIED"|"REVIEW_REQUIRED";created_at:Date|string
+      }>(
+        "SELECT intent_id,upload_attempt_id,private_object_ref,expected_sha256,media_type,expected_size_bytes,state,created_at FROM community_tontine_mf_upload_reconciliation WHERE tenant_id=$1 AND organization_id=$2 AND tontine_group_id=$3 AND microfinance_id=$4 AND onboarding_id=$5 AND actor_id=$6 AND state IN ('ALLOCATED','VERIFIED','REVIEW_REQUIRED') ORDER BY created_at ASC LIMIT $7",
+        [scope.tenantId,scope.organizationId,scope.groupId,scope.microfinanceId,scope.onboardingId,scope.actorId,limit]
+      );
+      return result.rows.map(row=>({
+        intentId:row.intent_id,attemptId:row.upload_attempt_id,privateObjectRef:row.private_object_ref,
+        sha256:row.expected_sha256.trim(),mediaType:row.media_type,size:Number(row.expected_size_bytes),
+        state:row.state,createdAt:row.created_at
+      }));
+    });
+  }
   async markUploaded(scope:UploadIntentScope,input:{intentId:UUID;attemptId:UUID;privateObjectRef:string;sha256:string;size:number}):Promise<void> {
     await this.db.transaction(async tx=>{
       await this.setScope(tx,scope);
