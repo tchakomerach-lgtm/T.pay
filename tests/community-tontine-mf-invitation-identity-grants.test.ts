@@ -14,6 +14,7 @@ function executor(){
   if(sql.includes("SELECT id FROM community_tontine_mf_access"))return {rows:[{id:uid()}],rowCount:1};
   if(sql.includes("SELECT invited_membership.id AS membership_id"))return {rows:[{membership_id:membershipId,invited_subject_id:invitedSubjectId,invited_actor_id:scope.invitedActorId,inviter_subject_id:inviterSubjectId,inviter_actor_id:scope.invitedBy,valid_from:validFrom,valid_until:validUntil}],rowCount:1};
   if(sql.includes("UPDATE community_tontine_mf_invitation_permission_grants"))return {rows:[{permission_grant_id:grantId,subject_id:invitedSubjectId}],rowCount:1};
+  if(sql.includes("SELECT actor_id FROM identity_actor_links"))return {rows:[{actor_id:scope.invitedBy}],rowCount:1};
   if(sql.includes("SELECT * FROM tpay_accept_community_tontine_mf_invitation"))return {rows:[{invitation_id:invitationId,access_id:uid(),granted_role:"kyc_officer"}],rowCount:1};
   if(sql.includes("SELECT id,organization_id,tontine_group_id,microfinance_id,invited_actor_id"))return {rows:[{id:invitationId,organization_id:scope.organizationId,tontine_group_id:scope.tontineGroupId,microfinance_id:scope.microfinanceId,invited_actor_id:scope.invitedActorId,invited_role:"kyc_officer",invited_by:scope.invitedBy,status:"accepted",expires_at:validUntil}],rowCount:1};
   if(sql.includes("UPDATE community_tontine_mf_invitations"))return {rows:[{id:invitationId}],rowCount:1};
