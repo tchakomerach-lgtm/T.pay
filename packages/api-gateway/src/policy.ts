@@ -19,6 +19,7 @@ export const API_ROUTE_POLICIES:readonly ApiRoutePolicy[]=[
  {route:"/v1/community-tontine-mf/groups/:groupId/partners/:microfinanceId/access/:accessId/revoke",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/community-tontine-mf/groups/:groupId/partners/:microfinanceId/onboarding",methods:["GET"],auth:"member",financial:false},
  {route:"/v1/community-tontine-mf/groups/:groupId/partners/:microfinanceId/onboarding/:onboardingId",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/community-tontine-mf/groups/:groupId/partners/:microfinanceId/onboarding/:onboardingId/documents",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/community-tontine-mf/invitations/:invitationId/accept",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/tontine/groups/:groupId/commission-policies",methods:["GET","POST"],auth:"member",financial:false},
  {route:"/v1/tontine/groups/:groupId/commission-policies/:policyId/approve",methods:["POST"],auth:"member",financial:false},
