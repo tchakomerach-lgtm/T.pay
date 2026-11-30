@@ -203,7 +203,13 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    if(!routeAuth.allowed)throw new Error(routeAuth.reason);
    const organizationId=auth.principal.organizationId; if(!auth.tenantId)throw new Error("TENANT_CONTEXT_REQUIRED");
    if(!organizationId)throw new Error("ORGANIZATION_CONTEXT_REQUIRED");
-   assertAuthorized(auth.principal,{organizationId,requestedPermission:permissionFor(r[0],method,r[3]??"")});
+   const requiredPermission=permissionFor(r[0],method,r[3]??"");
+   const onboardingRead=r[0].startsWith("community-mf-onboarding")&&method==="GET";
+   if(onboardingRead&&!auth.principal.permissions.includes("community.tontine.read")&&auth.principal.permissions.includes("community.admission.decide")){
+     assertAuthorized(auth.principal,{organizationId,requestedPermission:"community.admission.decide"});
+   }else{
+     assertAuthorized(auth.principal,{organizationId,requestedPermission:requiredPermission});
+   }
    if(r[0]==="stream"){
     if(method!=="GET")throw new Error("REALTIME_METHOD_NOT_ALLOWED");
     if(!deps.realtime)throw new Error("REALTIME_NOT_CONFIGURED");
