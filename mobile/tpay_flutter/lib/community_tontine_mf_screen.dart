@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:math';
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'api/tpay_api_client.dart';
+import 'api/pending_idempotency_keys.dart';
 
 const _mfGreen=Color(0xff0f8f68);
 const _mfMuted=Color(0xff718078);
@@ -26,6 +28,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
  bool _detailLoading=false;
  bool _commandBusy=false;
  String _documentType='LICENSE';
+ late final PendingIdempotencyKeys _pendingKeys=PendingIdempotencyKeys(_idempotencyKey);
  @override void dispose(){_group.dispose();_partner.dispose();super.dispose();}
  Future<Map<String,dynamic>> _get(String path)async{
   final response=await widget.apiClient!.get(path);
@@ -64,7 +67,8 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
  String get _root=>'/v1/community-tontine-mf/groups/${Uri.encodeComponent(_group.text.trim())}/partners/${Uri.encodeComponent(_partner.text.trim())}';
  String get _onboardingPath=>'$_root/onboarding';
  Future<Map<String,dynamic>> _postJson(String path,Map<String,dynamic> payload)async{
-  final response=await widget.apiClient!.post(path,payload,_idempotencyKey());
+  final key=_pendingKeys.forCommand(path,payload);
+  final response=await widget.apiClient!.post(path,payload,key);
   final raw=await response.transform(utf8.decoder).join();
   final decoded=jsonDecode(raw);
   if(response.statusCode<200||response.statusCode>=300){
@@ -73,6 +77,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
    throw StateError(code);
   }
   if(decoded is! Map<String,dynamic>)throw StateError('COMMUNITY_TONTINE_MF_RESPONSE_INVALID');
+  _pendingKeys.complete(path,payload);
   return decoded;
  }
  Future<void> _createDraft()async{
@@ -250,7 +255,9 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
   setState(()=>_commandBusy=true);_error=null;
   try{
    final path='$_onboardingPath/${Uri.encodeComponent(id)}/documents';
-   final response=await widget.apiClient!.postBinary(path,bytes,mediaType:mediaType,documentType:_documentType,idempotencyKey:_idempotencyKey());
+   final contentDigest=crypto.sha256.convert(bytes).toString();
+   final uploadKey='tpay-$id-${crypto.sha256.convert(utf8.encode('$_documentType|$contentDigest')).toString()}';
+   final response=await widget.apiClient!.postBinary(path,bytes,mediaType:mediaType,documentType:_documentType,idempotencyKey:uploadKey);
    final raw=await response.transform(utf8.decoder).join();final decoded=jsonDecode(raw);
    if(response.statusCode<200||response.statusCode>=300){
     var code='COMMUNITY_TONTINE_MF_HTTP_${response.statusCode}';
