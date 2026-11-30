@@ -35,6 +35,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
  bool _commandBusy=false;
  bool _consentAccepted=false;
  String? _oneTimeToken;
+ String? _oneTimeInvitationId;
  String _inviteRole='kyc_officer';
  String _documentType='LICENSE';
  late final PendingIdempotencyKeys _pendingKeys=PendingIdempotencyKeys(_idempotencyKey);
@@ -96,9 +97,9 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
   setState(()=>_commandBusy=true);_error=null;_oneTimeToken=null;
   try{
    final body=await _postJson('$_root/invitations',{'actorId':actor,'role':_inviteRole,'expiresAt':expiry.toUtc().toIso8601String()});
-   final data=body['data'];final token=data is Map?data['oneTimeToken']:null;
-   if(token is! String||token.isEmpty)throw StateError('COMMUNITY_TONTINE_MF_INVITATION_TOKEN_MISSING');
-   if(mounted)setState(()=>_oneTimeToken=token);
+   final data=body['data'];final token=data is Map?data['oneTimeToken']:null;final invitation=data is Map?data['invitation']:null;final invitationId=invitation is Map?invitation['id']:null;
+   if(token is! String||token.isEmpty||invitationId is! String)throw StateError('COMMUNITY_TONTINE_MF_INVITATION_TOKEN_MISSING');
+   if(mounted)setState(()=>{_oneTimeToken=token;_oneTimeInvitationId=invitationId;_revokeInvitationId.text=invitationId;});
    _inviteActorId.clear();
   }catch(error){if(mounted)setState(()=>_error=error.toString());}
   finally{if(mounted)setState(()=>_commandBusy=false);}
@@ -238,6 +239,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
      TextField(controller:_revokeInvitationId,decoration:const InputDecoration(labelText:"UUID de l’invitation à révoquer")),
       OutlinedButton(onPressed:_commandBusy||!_uuid.hasMatch(_revokeInvitationId.text.trim())?null:_revokeInvitation,child:const Text("Révoquer l’invitation")),
      if(_oneTimeToken!=null)Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text('Invitation : ${_oneTimeInvitationId??''}',style:const TextStyle(fontSize:11)),
       const Text('Jeton à transmettre une seule fois par un canal sécurisé :',style:TextStyle(fontSize:11)),
       SelectableText(_oneTimeToken!,style:const TextStyle(fontFamily:'monospace')),
       TextButton.icon(onPressed:()=>Clipboard.setData(ClipboardData(text:_oneTimeToken!)).then((_)=>setState(()=>_oneTimeToken=null)).catchError((_)=>setState(()=>_error='COPIE_PRESSE_PAPIER_REFUSEE')),icon:const Icon(Icons.copy),label:const Text('Copier puis masquer')),
