@@ -186,10 +186,10 @@ export class CloudflareR2PrivateObjectStorage implements PrivateObjectVerifier {
     return verified;
   }
 
-  async verify(input: {
+  async read(input: {
     organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID;
     privateObjectRef: string; expectedSha256: string; expectedMediaType: string;
-  }): Promise<VerifiedPrivateObject> {
+  }): Promise<VerifiedPrivateObject & { bytes: Uint8Array }> {
     if (!SHA256_RE.test(input.expectedSha256)) throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_DIGEST_INVALID");
     const { key } = this.parseReference(input.privateObjectRef, input);
     const response = await this.request("GET", key);
@@ -231,6 +231,14 @@ export class CloudflareR2PrivateObjectStorage implements PrivateObjectVerifier {
     assertDocumentSignature(bytes, contentType);
     const digest = sha256(bytes);
     if (digest !== input.expectedSha256.toLowerCase()) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_DIGEST_MISMATCH");
-    return { privateObjectRef: input.privateObjectRef, sha256: digest, mediaType: contentType };
+    return { privateObjectRef: input.privateObjectRef, sha256: digest, mediaType: contentType, bytes };
+  }
+
+  async verify(input: {
+    organizationId: UUID; groupId: UUID; microfinanceId: UUID; onboardingId: UUID;
+    privateObjectRef: string; expectedSha256: string; expectedMediaType: string;
+  }): Promise<VerifiedPrivateObject> {
+    const verified = await this.read(input);
+    return { privateObjectRef: verified.privateObjectRef, sha256: verified.sha256, mediaType: verified.mediaType };
   }
 }
