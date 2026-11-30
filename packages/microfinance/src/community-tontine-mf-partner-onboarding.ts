@@ -69,6 +69,15 @@ export interface PrivateObjectVerifier {
     expectedSha256: string;
     expectedMediaType: string;
   }): Promise<VerifiedPrivateObject>;
+  read?(input: {
+    organizationId: UUID;
+    groupId: UUID;
+    microfinanceId: UUID;
+    onboardingId: UUID;
+    privateObjectRef: string;
+    expectedSha256: string;
+    expectedMediaType: string;
+  }): Promise<VerifiedPrivateObject & { bytes: Uint8Array }>;
 }
 
 export interface PartnerOnboardingRepository {
