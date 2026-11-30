@@ -324,6 +324,22 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     await db.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerId]);
     await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[managerId]);
     const managerRows=await db.query("SELECT id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1",[organizationId]);
+    assert.equal(managerRows.rowCount,2,"partner manager sees only the two applications for its own partner");
+    const managerDocuments=await db.query("SELECT id FROM community_tontine_mf_partner_documents WHERE organization_id=$1",[organizationId]);
+    assert.equal(managerDocuments.rowCount,5,"partner manager sees all five documents belonging to its own partner, including the finalized upload-intent document");
+    const managerReconciliation=await db.query("SELECT state FROM community_tontine_mf_upload_reconciliation WHERE organization_id=$1",[organizationId]);
+    assert.equal(managerReconciliation.rowCount,1,"the branch manager can inspect its own private upload reconciliation metadata");
+    assert.equal(managerReconciliation.rows[0]?.state,"FINALIZED");
+    const managerAudit=await db.query("SELECT id FROM community_tontine_mf_partner_onboarding_audit WHERE organization_id=$1",[organizationId]);
+    assert.equal(managerAudit.rowCount,17,"partner manager sees all audit history for its own partner applications, including the finalized upload-intent document");
+
+    await db.query("SELECT set_config('tpay.microfinance_id',$1,true)",[randomUUID()]);
+    assert.equal((await db.query("SELECT id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1",[organizationId])).rowCount,0,
+      "a different microfinance context cannot read this partner's applications");
+    await db.query("SELECT set_config('tpay.microfinance_id',$1,true)",[partnerId]);
+    await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[communityAdminId]);
+    assert.equal((await db.query("SELECT id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1",[organizationId])).rowCount,2,
+      "an active community administrator can review all partner applications in its group");
 
     await db.query("SELECT set_config('tpay.organization_id',$1,true)",[randomUUID()]);
     assert.equal((await db.query("SELECT id FROM community_tontine_mf_partner_onboarding")).rowCount,0,
