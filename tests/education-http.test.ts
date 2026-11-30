@@ -231,3 +231,18 @@ test("Community MF invitation acceptance requires its dedicated permission",asyn
   assert.equal(clientOpened,false);
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
+
+
+test("Community MF document upload fails closed when private R2 storage is not configured",async()=>{
+ const managerAuth={...auth(),principal:{...auth().principal,permissions:["community.members.manage"] as any}};
+ const server=createSchoolApiServer({db:db() as any,authenticate:async()=>managerAuth,syncClient:()=>({query:async()=>({rows:[],rowCount:0}),release(){}}) as any});
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/22222222-2222-4222-8222-222222222222/partners/33333333-3333-4333-8333-333333333333/onboarding/44444444-4444-4444-8444-444444444444/documents`,{
+   method:"POST",headers:{"content-type":"application/pdf","x-idempotency-key":"private-upload-key-01","x-tpay-document-type":"LICENSE"},body:"%PDF-1.7"
+  });
+  const body=await response.json() as any;
+  assert.equal(response.status,503);
+  assert.equal(body.code,"COMMUNITY_TONTINE_MF_PRIVATE_STORAGE_NOT_CONFIGURED");
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
