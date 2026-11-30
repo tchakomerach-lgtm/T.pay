@@ -33,8 +33,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  const [contactPhone,setContactPhone]=useState("");
  const [documentType,setDocumentType]=useState<string>("LICENSE");
 
- const root="/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/partners/"+encodeURIComponent(microfinanceId);
- const onboardingRoot=root+"/onboarding";
+ const onboardingRoot="/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/partners/"+encodeURIComponent(microfinanceId)+"/onboarding";
  const readEnvelope=async<T,>(response:Response,fallback:string):Promise<Envelope<T>>=>{
   const body=await response.json() as Envelope<T>;
   if(!response.ok)throw new Error(errorCode(body,fallback));
