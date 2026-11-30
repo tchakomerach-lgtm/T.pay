@@ -98,20 +98,22 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
   if(!api){setError("SESSION_AUTHENTIFIEE_REQUISE");return;}
   if(!UUID.test(groupId)||!UUID.test(microfinanceId)){setError("Identifiants de groupe et de microfinance au format UUID requis.");return;}
   setLoading(true);setError(null);setPortfolio(null);setExceptions([]);setOnboarding([]);setSelectedOnboarding(null);setDocuments([]);setPreviewUrl(null);setPreviewType(null);setViewedDocumentIds(new Set());
+  const failures:string[]=[];
+  const query="?microfinanceId="+encodeURIComponent(microfinanceId);
   try{
    const onboardingBody=await readEnvelope<Onboarding>(await api.request(onboardingRoot),"COMMUNITY_TONTINE_MF_ONBOARDING_UNAVAILABLE");
    setOnboarding(Array.isArray(onboardingBody.data?.items)?onboardingBody.data.items:[]);
-   const query="?microfinanceId="+encodeURIComponent(microfinanceId);
-   try{
-    const portfolioBody=await readEnvelope<Portfolio>(await api.request("/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/portfolio"+query),"COMMUNITY_TONTINE_MF_PORTFOLIO_UNAVAILABLE");
-    setPortfolio(portfolioBody.data?.portfolio??null);
-   }catch{setPortfolio(null);}
-   try{
-    const reconciliationBody=await readEnvelope<Reconciliation>(await api.request("/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/reconciliation"+query),"COMMUNITY_TONTINE_MF_RECONCILIATION_UNAVAILABLE");
-    setExceptions(Array.isArray(reconciliationBody.data?.items)?reconciliationBody.data.items:[]);
-   }catch{setExceptions([]);}
-  }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_LOAD_FAILED");}
-  finally{setLoading(false);}
+  }catch(cause){failures.push(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_ONBOARDING_UNAVAILABLE");}
+  try{
+   const portfolioBody=await readEnvelope<Portfolio>(await api.request("/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/portfolio"+query),"COMMUNITY_TONTINE_MF_PORTFOLIO_UNAVAILABLE");
+   setPortfolio(portfolioBody.data?.portfolio??null);
+  }catch{setPortfolio(null);failures.push("COMMUNITY_TONTINE_MF_PORTFOLIO_UNAVAILABLE");}
+  try{
+   const reconciliationBody=await readEnvelope<Reconciliation>(await api.request("/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/reconciliation"+query),"COMMUNITY_TONTINE_MF_RECONCILIATION_UNAVAILABLE");
+   setExceptions(Array.isArray(reconciliationBody.data?.items)?reconciliationBody.data.items:[]);
+  }catch{setExceptions([]);failures.push("COMMUNITY_TONTINE_MF_RECONCILIATION_UNAVAILABLE");}
+  if(failures.length===3)setError(failures[0]);
+  setLoading(false);
  },[api,groupId,microfinanceId,onboardingRoot]);
  const createDraft=async()=>{
   setBusy(true);setError(null);
