@@ -112,7 +112,10 @@ test("Community Tontine MF invitation consumes temporary Identity authority and 
   await db.query("ROLLBACK");tx=false;
  }finally{
   if(tx)await db.query("ROLLBACK").catch(()=>undefined);
-  if(roleCreated)await db.query(`DROP ROLE IF EXISTS "${role}"`).catch(()=>undefined);
+  if(roleCreated){
+   await db.query(`DROP OWNED BY "${role}"`).catch(()=>undefined);
+   await db.query(`DROP ROLE IF EXISTS "${role}"`).catch(()=>undefined);
+  }
   await db.end();
  }
 });
