@@ -77,6 +77,38 @@ BEGIN
   IF TG_OP='DELETE' THEN
     RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ACCESS_IDENTITY_GRANT_DELETE_FORBIDDEN';
   END IF;
+  IF TG_OP='INSERT' THEN
+    IF NEW.permission<>'community.tontine.read' OR NEW.valid_until<=clock_timestamp()
+      OR NOT EXISTS (
+        SELECT 1
+          FROM public.identity_permission_grants g
+          JOIN public.identity_organization_memberships m
+            ON m.id=g.membership_id AND m.subject_id=NEW.subject_id
+           AND m.tenant_id=NEW.tenant_id AND m.organization_id=NEW.organization_id
+          JOIN public.identity_tenant_memberships tm
+            ON tm.id=m.tenant_membership_id AND tm.subject_id=m.subject_id AND tm.tenant_id=m.tenant_id
+          JOIN public.identity_actor_links l
+            ON l.subject_id=m.subject_id AND l.tenant_id=m.tenant_id
+           AND l.organization_id=m.organization_id AND l.actor_id=NEW.actor_id
+           AND l.domain_code='community_tontine' AND l.status='active'
+          JOIN public.community_tontine_mf_access a
+            ON a.id=NEW.access_id AND a.organization_id=NEW.organization_id
+           AND a.tontine_group_id=NEW.tontine_group_id AND a.microfinance_id=NEW.microfinance_id
+           AND a.actor_id=NEW.actor_id AND a.status='active'
+         WHERE g.id=NEW.permission_grant_id AND g.membership_id=NEW.membership_id
+           AND g.tenant_id=NEW.tenant_id AND g.organization_id=NEW.organization_id
+           AND g.domain_code='community_tontine' AND g.permission=NEW.permission
+           AND g.valid_until=NEW.valid_until AND g.valid_from<=clock_timestamp() AND g.revoked_at IS NULL
+           AND m.status='active' AND m.revoked_at IS NULL
+           AND (m.valid_until IS NULL OR m.valid_until>=NEW.valid_until)
+           AND tm.status='active' AND tm.revoked_at IS NULL
+           AND (tm.valid_until IS NULL OR tm.valid_until>=NEW.valid_until)
+           AND (a.expires_at IS NULL OR a.expires_at>=NEW.valid_until)
+      ) THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ACCESS_IDENTITY_GRANT_SCOPE_INVALID';
+    END IF;
+    RETURN NEW;
+  END IF;
   IF NEW.access_id IS DISTINCT FROM OLD.access_id
     OR NEW.permission_grant_id IS DISTINCT FROM OLD.permission_grant_id
     OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
@@ -100,7 +132,7 @@ BEGIN
   RETURN NEW;
 END $function$;
 CREATE TRIGGER community_tontine_mf_access_identity_grant_guard
-BEFORE UPDATE OR DELETE ON community_tontine_mf_access_identity_grants
+BEFORE INSERT OR UPDATE OR DELETE ON community_tontine_mf_access_identity_grants
 FOR EACH ROW EXECUTE FUNCTION public.community_tontine_mf_access_identity_grant_guard();
 
 CREATE OR REPLACE FUNCTION public.tpay_accept_community_tontine_mf_invitation(
