@@ -97,7 +97,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  const load=useCallback(async()=>{
   if(!api){setError("SESSION_AUTHENTIFIEE_REQUISE");return;}
   if(!UUID.test(groupId)||!UUID.test(microfinanceId)){setError("Identifiants de groupe et de microfinance au format UUID requis.");return;}
-  setLoading(true);setError(null);setPortfolio(null);setExceptions([]);setOnboarding([]);setSelectedOnboarding(null);setDocuments([]);
+  setLoading(true);setError(null);setPortfolio(null);setExceptions([]);setOnboarding([]);setSelectedOnboarding(null);setDocuments([]);setPreviewUrl(null);setPreviewType(null);setViewedDocumentIds(new Set());
   try{
    const onboardingBody=await readEnvelope<Onboarding>(await api.request(onboardingRoot),"COMMUNITY_TONTINE_MF_ONBOARDING_UNAVAILABLE");
    setOnboarding(Array.isArray(onboardingBody.data?.items)?onboardingBody.data.items:[]);
