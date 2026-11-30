@@ -21,6 +21,8 @@ test("Community Tontine MF invitation consent, branch-manager cancellation and a
   await applyMigrations(db,pathToFileURL(join(process.cwd(),"migrations")+"/"));
   const grantSchema=await db.query("SELECT to_regclass('public.community_tontine_mf_invitation_permission_grants') AS grant_table");
   assert.ok(grantSchema.rows[0]?.grant_table,"migration 159 installs the invitation-to-temporal-Identity-grant relation");
+  const grantGuards=await db.query("SELECT to_regprocedure('public.community_tontine_mf_invitation_permission_grant_guard()') AS link_guard,to_regprocedure('public.community_tontine_mf_invitation_permission_identity_grant_guard()') AS identity_guard");
+  assert.ok(grantGuards.rows[0]?.link_guard&&grantGuards.rows[0]?.identity_guard,"invitation acceptance grant links and Identity grants are immutable except for revocation");
   await db.query(`CREATE ROLE "${role}" NOLOGIN NOSUPERUSER NOBYPASSRLS`);roleCreated=true;
   await db.query(`GRANT USAGE ON SCHEMA public TO "${role}"`);
   await db.query(`GRANT SELECT,INSERT,UPDATE ON community_tontine_mf_access,community_tontine_mf_invitations TO "${role}"`);
