@@ -176,7 +176,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen>{
      for(final doc in _onboardingDocuments)Padding(padding:const EdgeInsets.symmetric(vertical:5),child:Row(children:[
       Expanded(child:Text((doc['document_type']??'Document').toString(),style:const TextStyle(fontSize:11))),
       Text((doc['review_status']??'PENDING').toString(),style:const TextStyle(fontSize:10,fontWeight:FontWeight.w800,color:_mfGreen)),
-      if(_selectedOnboarding!['status']=='DRAFT'&&doc['document_type']=='CONTRACT_SIGNED')IconButton(tooltip:'Lier le contrat signé',onPressed:_commandBusy?null:()=>_attachContract((doc['id']??'').toString()),icon:const Icon(Icons.link,size:18)),
+      if(_selectedOnboarding!['status']=='DRAFT'&&_selectedOnboarding!['contractAttached']!=true&&doc['document_type']=='CONTRACT_SIGNED')IconButton(tooltip:'Lier le contrat signé',onPressed:_commandBusy?null:()=>_attachContract((doc['id']??'').toString()),icon:const Icon(Icons.link,size:18)),
       if(_selectedOnboarding!['status']=='UNDER_REVIEW'&&doc['review_status']=='PENDING')PopupMenuButton<String>(
        tooltip:'Décision sur le justificatif',
        onSelected:(decision)=>_reviewDocument((doc['id']??'').toString(),decision),
