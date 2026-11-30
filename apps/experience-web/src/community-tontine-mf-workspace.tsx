@@ -45,6 +45,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  const [documentType,setDocumentType]=useState<string>("LICENSE");
  const [inviteActorId,setInviteActorId]=useState("");
  const [revokeInvitationId,setRevokeInvitationId]=useState("");
+ const [revokeAccessId,setRevokeAccessId]=useState("");
  const [inviteRole,setInviteRole]=useState("kyc_officer");
  const [inviteExpiry,setInviteExpiry]=useState(()=>new Date(Date.now()+24*60*60*1000).toISOString().slice(0,16));
  const [oneTimeToken,setOneTimeToken]=useState<string|null>(null);
@@ -123,6 +124,15 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
    await command(partnerRoot+"/invitations/"+encodeURIComponent(revokeInvitationId.trim())+"/revoke",{});
    setRevokeInvitationId("");
   }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_INVITATION_REVOKE_FAILED");}
+  finally{setBusy(false);}
+ };
+ const revokeAccess=async()=>{
+  if(!UUID.test(revokeAccessId.trim())){setError("COMMUNITY_TONTINE_MF_ACCESS_ID_INVALID");return;}
+  setBusy(true);setError(null);
+  try{
+   await command(partnerRoot+"/access/"+encodeURIComponent(revokeAccessId.trim())+"/revoke",{});
+   setRevokeAccessId("");
+  }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_ACCESS_REVOKE_FAILED");}
   finally{setBusy(false);}
  };
  const acceptInvitation=async()=>{
@@ -238,6 +248,8 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
     {oneTimeToken&&<div><p>Invitation : <code>{oneTimeInvitationId}</code></p><p>Jeton affiché une seule fois. Transmets-le uniquement par un canal sécurisé.</p><code>{oneTimeToken}</code><button type="button" onClick={async()=>{try{await navigator.clipboard.writeText(oneTimeToken);setOneTimeToken(null);}catch{setError("COPIE_PRESSE_PAPIER_REFUSEE");}}}>Copier puis masquer le jeton</button></div>}
     <label>UUID de l’invitation à révoquer<input value={revokeInvitationId} onChange={event=>setRevokeInvitationId(event.target.value)}/></label>
     <button type="button" disabled={!api||busy||!UUID.test(revokeInvitationId.trim())} onClick={()=>void revokeInvitation()}>Révoquer l’invitation</button>
+    <label>UUID de l’accès agent à révoquer<input value={revokeAccessId} onChange={event=>setRevokeAccessId(event.target.value)}/></label>
+    <button type="button" disabled={!api||busy||!UUID.test(revokeAccessId.trim())} onClick={()=>void revokeAccess()}>Révoquer l’accès agent</button>
    </article>}
   </div>
   {error&&<article className="notice" role="alert"><b>Accès ou chargement refusé</b><p>{error}</p></article>}
