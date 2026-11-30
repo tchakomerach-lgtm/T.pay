@@ -157,7 +157,8 @@ export class CloudflareR2PrivateObjectStorage implements PrivateObjectVerifier {
     return this.fetchImpl(url, {
       method,
       headers: requestHeaders,
-      ...(method === "PUT" ? { body: new Uint8Array(input!.bytes) } : {})
+      ...(method === "PUT" ? { body: new Uint8Array(input!.bytes) } : {}),
+      signal: AbortSignal.timeout(30_000)
     });
   }
 
