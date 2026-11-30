@@ -287,6 +287,9 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     ));
     assert.match(String(auditInsertError),/COMMUNITY_TONTINE_MF_AUDIT_TRIGGER_INSERT_ONLY/);
 
+    // Keep a DRAFT onboarding available for the positive branch-manager upload-intent case.
+    const uploadDraft=await makeDraft();
+
     // FORCE RLS: the partner manager sees only its own partner; community admins see the group.
     await db.query(`SET LOCAL ROLE "${rlsRole}"`);
     await db.query("SELECT set_config('tpay.tenant_id',$1,true)",[tenantId]);
@@ -300,7 +303,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
        (id,organization_id,tontine_group_id,microfinance_id,onboarding_id,actor_id,idempotency_key,
         request_fingerprint,document_type,media_type,declared_size_bytes,expires_at)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'OTHER','application/pdf',8,clock_timestamp()+interval '10 minutes')`,
-      [deniedIntentId,organizationId,groupId,partnerId,incomplete.id,communityAdminId,"denied-upload-"+suffix.slice(0,20),"c".repeat(64)]
+      [deniedIntentId,organizationId,groupId,partnerId,uploadDraft.id,communityAdminId,"denied-upload-"+suffix.slice(0,20),"c".repeat(64)]
     ));
     assert.match(String(deniedUploadError),/COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED/i,
       "a community administrator without a partner branch_manager grant cannot reserve a partner document upload");
@@ -312,18 +315,18 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
         request_fingerprint,document_type,media_type,declared_size_bytes,expires_at)
        VALUES($1,$2,$3,$4,$5,$6,$7,$8,'OTHER','application/pdf',8,clock_timestamp()+interval '10 minutes')
        RETURNING id`,
-      [managerIntentId,organizationId,groupId,partnerId,incomplete.id,managerId,"manager-upload-"+suffix.slice(0,20),"b".repeat(64)]
+      [managerIntentId,organizationId,groupId,partnerId,uploadDraft.id,managerId,"manager-upload-"+suffix.slice(0,20),"b".repeat(64)]
     );
     assert.equal(managerIntent.rowCount,1,"an active branch_manager may reserve a document upload in its own partner scope");
     const managerRows=await db.query("SELECT id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1",[organizationId]);
-    assert.equal(managerRows.rowCount,2,"partner manager sees only the two applications for its own partner");
+    assert.equal(managerRows.rowCount,3,"partner manager sees only the three applications for its own partner");
     const managerDocuments=await db.query("SELECT id FROM community_tontine_mf_partner_documents WHERE organization_id=$1",[organizationId]);
     assert.equal(managerDocuments.rowCount,5,"partner manager sees all five documents belonging to its own partner, including the finalized upload-intent document");
     const managerReconciliation=await db.query("SELECT state FROM community_tontine_mf_upload_reconciliation WHERE organization_id=$1",[organizationId]);
     assert.equal(managerReconciliation.rowCount,1,"the branch manager can inspect its own private upload reconciliation metadata");
     assert.equal(managerReconciliation.rows[0]?.state,"FINALIZED");
     const managerAudit=await db.query("SELECT id FROM community_tontine_mf_partner_onboarding_audit WHERE organization_id=$1",[organizationId]);
-    assert.equal(managerAudit.rowCount,17,"partner manager sees all audit history for its own partner applications, including the finalized upload-intent document");
+    assert.equal(managerAudit.rowCount,18,"partner manager sees all audit history for its own partner applications, including the finalized upload-intent document");
 
     await db.query("SELECT set_config('tpay.microfinance_id',$1,true)",[randomUUID()]);
     assert.equal((await db.query("SELECT id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1",[organizationId])).rowCount,0,
