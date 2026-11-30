@@ -17,6 +17,7 @@ import { PostgresCommunityTontineMfAccessRepository } from "../../microfinance/s
 import { CommunityTontineMfStaffProvisioningService, PostgresCommunityTontineMfProvisioningRepository } from "../../microfinance/src/community-tontine-mf-provisioning.js";
 import { CommunityTontineMfPartnerUploadService, PostgresCommunityTontineMfPartnerUploadRepository } from "../../microfinance/src/community-tontine-mf-partner-upload.js";
 import type { CloudflareR2PrivateObjectStorage } from "../../microfinance/src/cloudflare-r2-private-object-storage.js";
+import { CommunityTontineMfPartnerOnboardingService, PostgresCommunityTontineMfPartnerOnboardingRepository } from "../../microfinance/src/community-tontine-mf-partner-onboarding.js";
 
 export interface SchoolAuthContext { principal: Principal; session: OrganizationSession; tenantId: string; }
 export interface SchoolApiDependencies {
@@ -107,6 +108,9 @@ function route(path:string){
      if(parts.length===7&&parts[6]==="invitations")return ["community-mf-invite",parts[3],parts[5]] as const;
      if(parts.length===9&&parts[6]==="invitations"&&parts[8]==="revoke")return ["community-mf-invitation",parts[3],parts[5],parts[7]] as const;
      if(parts.length===7&&parts[6]==="onboarding")return ["community-mf-onboarding-list",parts[3],parts[5]] as const;
+     if(parts.length===8&&parts[6]==="onboarding"&&parts[7]==="drafts")return ["community-mf-onboarding-create",parts[3],parts[5]] as const;
+     if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="contract")return ["community-mf-contract-attach",parts[3],parts[5],parts[7]] as const;
+     if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="submit")return ["community-mf-onboarding-submit",parts[3],parts[5],parts[7]] as const;
      if(parts.length===8&&parts[6]==="onboarding"&&parts[7])return ["community-mf-onboarding-detail",parts[3],parts[5],parts[7]] as const;
      if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="documents")return ["community-mf-document-upload",parts[3],parts[5],parts[7]] as const;
      if(parts.length===9&&parts[6]==="access"&&parts[8]==="revoke")return ["community-mf-access-revoke",parts[3],parts[5],parts[7]] as const;
@@ -141,7 +145,7 @@ function permissionFor(kind:string,method="POST",action=""):Permission{
    if(method!=="GET")throw new Error("COMMUNITY_TONTINE_MF_READ_METHOD_REQUIRED");
    return "community.tontine.read";
  }
- if(["community-mf-invite","community-mf-invitation","community-mf-access-revoke","community-mf-document-upload"].includes(kind)){
+ if(["community-mf-invite","community-mf-invitation","community-mf-access-revoke","community-mf-document-upload","community-mf-onboarding-create","community-mf-contract-attach","community-mf-onboarding-submit"].includes(kind)){
    if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_COMMAND_METHOD_REQUIRED");
    return "community.members.manage";
  }
