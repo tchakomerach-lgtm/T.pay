@@ -1,5 +1,13 @@
 export type Runtime={apiBaseUrl:string;accessToken:string;expiresAt:string};declare global{interface Window{__TPAY_RUNTIME__?:Runtime}}
 export class TPayApi{private base:URL;private pendingCommands=new Map<string,string>();constructor(private c:Runtime){this.base=new URL(c.apiBaseUrl);if(this.base.protocol!=="https:")throw new Error("TPAY_HTTPS_REQUIRED");if(!c.accessToken||Date.parse(c.expiresAt)<=Date.now())throw new Error("TPAY_SESSION_INVALID")}
 async command(path:string,init:RequestInit={}){const method=(init.method??"GET").toUpperCase();if(!["POST","PUT","PATCH","DELETE"].includes(method))return this.request(path,init);const body=typeof init.body==="string"?init.body:"";const fingerprint=method+"\n"+path+"\n"+body;let key=this.pendingCommands.get(fingerprint);if(!key){key=crypto.randomUUID();this.pendingCommands.set(fingerprint,key)}const headers=new Headers(init.headers);headers.set("x-idempotency-key",key);const response=await this.request(path,{...init,method,headers});if(response.ok)this.pendingCommands.delete(fingerprint);return response}
+async uploadBinary(path:string,bytes:Uint8Array,mediaType:string,documentType:string,idempotencyKey:string){
+ if(bytes.byteLength<1||bytes.byteLength>15*1024*1024)throw new Error("TPAY_PRIVATE_UPLOAD_SIZE_INVALID");
+ if(!["application/pdf","image/jpeg","image/png"].includes(mediaType))throw new Error("TPAY_PRIVATE_UPLOAD_MEDIA_TYPE_INVALID");
+ if(!/^[A-Za-z0-9._:-]{12,128}$/.test(idempotencyKey))throw new Error("TPAY_IDEMPOTENCY_KEY_INVALID");
+ if(!["LICENSE","REGISTRATION_CERTIFICATE","SIGNATORY_MANDATE","CONTRACT_SIGNED","TAX_DOCUMENT","OTHER"].includes(documentType))throw new Error("TPAY_PRIVATE_UPLOAD_DOCUMENT_TYPE_INVALID");
+ const headers=new Headers({"content-type":mediaType,"x-idempotency-key":idempotencyKey,"x-tpay-document-type":documentType});
+ return this.request(path,{method:"POST",headers,body:bytes});
+}
 async request(path:string,init:RequestInit={}){const url=new URL(path.replace(/^\//,""),this.base.toString().replace(/\/$/,"")+"/");if(url.protocol!=="https:"||url.origin!==this.base.origin)throw new Error("TPAY_ORIGIN_INVALID");const h=new Headers(init.headers);h.set("authorization",`Bearer ${this.c.accessToken}`);h.set("accept","application/json");return fetch(url,{...init,headers:h,redirect:"error",credentials:"omit",referrerPolicy:"no-referrer"})}}
 export function hasRuntime(){const c=window.__TPAY_RUNTIME__;return !!c?.apiBaseUrl&&!!c.accessToken&&Date.parse(c.expiresAt)>Date.now()}
