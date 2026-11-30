@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PostgresCommunityTontineMfProvisioningRepository } from "../packages/microfinance/src/community-tontine-mf-provisioning.js";
 
-const uid=()=>randomUUID();
+const uid=()=>randomUUID() as any;
 const scope={tenantId:"tenant-mf-identity-test",organizationId:uid(),tontineGroupId:uid(),microfinanceId:uid(),invitedActorId:uid(),invitedBy:uid()};
 const membershipId=uid(),invitedSubjectId=uid(),inviterSubjectId=uid(),grantId=uid(),invitationId=uid();
 const validFrom=new Date(Date.now()-60_000).toISOString(),validUntil=new Date(Date.now()+60*60_000).toISOString();
