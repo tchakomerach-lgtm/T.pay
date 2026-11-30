@@ -13,6 +13,8 @@ class TPayApiClient{
   if(bytes.isEmpty||bytes.length>15*1024*1024)throw ArgumentError('TPAY_PRIVATE_UPLOAD_SIZE_INVALID');
   const allowedMediaTypes={'application/pdf','image/jpeg','image/png'};
   if(!allowedMediaTypes.contains(mediaType))throw ArgumentError('TPAY_PRIVATE_UPLOAD_MEDIA_TYPE_INVALID');
+  const allowedDocumentTypes={'LICENSE','REGISTRATION_CERTIFICATE','SIGNATORY_MANDATE','CONTRACT_SIGNED','TAX_DOCUMENT','OTHER'};
+  if(!allowedDocumentTypes.contains(documentType))throw ArgumentError('TPAY_PRIVATE_UPLOAD_DOCUMENT_TYPE_INVALID');
   final request=await _client.postUrl(_uri(path));
   request.followRedirects=false;
   request.headers
