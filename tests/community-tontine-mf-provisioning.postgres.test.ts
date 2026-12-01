@@ -23,6 +23,11 @@ test("Community Tontine MF invitation consent, branch-manager cancellation and a
   assert.ok(grantSchema.rows[0]?.grant_table,"migration 159 installs the invitation-to-temporal-Identity-grant relation");
   const grantGuards=await db.query("SELECT to_regprocedure('public.community_tontine_mf_invitation_permission_grant_guard()') AS link_guard,to_regprocedure('public.community_tontine_mf_invitation_permission_identity_grant_guard()') AS identity_guard");
   assert.ok(grantGuards.rows[0]?.link_guard&&grantGuards.rows[0]?.identity_guard,"invitation acceptance grant links and Identity grants are immutable except for revocation");
+  const partnerPolicy=await db.query("SELECT qual,with_check FROM pg_policies WHERE schemaname='public' AND tablename='community_tontine_mf_invitation_permission_grants' AND policyname='community_tontine_mf_invitation_permission_partner_actor_scope'");
+  assert.equal(partnerPolicy.rowCount,1,"migration 160 installs partner-and-actor scoped RLS");
+  assert.match(String(partnerPolicy.rows[0]?.qual??""),/tpay_current_microfinance_id/);
+  assert.match(String(partnerPolicy.rows[0]?.qual??""),/tpay_is_current_mf_branch_manager/);
+  assert.match(String(partnerPolicy.rows[0]?.with_check??""),/tpay_current_microfinance_actor_id/);
   await db.query(`CREATE ROLE "${role}" NOLOGIN NOSUPERUSER NOBYPASSRLS`);roleCreated=true;
   await db.query(`GRANT USAGE ON SCHEMA public TO "${role}"`);
   await db.query(`GRANT SELECT,INSERT,UPDATE ON community_tontine_mf_access,community_tontine_mf_invitations TO "${role}"`);
