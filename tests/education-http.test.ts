@@ -65,10 +65,10 @@ test("P049 fortress request envelope rejects oversized URL/header and emits hard
  await new Promise<void>(resolve=>server.listen(0,resolve)); const port=(server.address() as any).port;
  try{
   const longUrl=await fetch(`http://127.0.0.1:${port}/v1/education/actors/teacher-1?${"x".repeat(2048)}`);
-  assert.equal(longUrl.status,413);
+  assert.equal(longUrl.status,414);
 
   const longHeader=await fetch(`http://127.0.0.1:${port}/v1/education/actors/teacher-1`,{headers:{"x-correlation-id":"a".repeat(4097)}});
-  assert.equal(longHeader.status,413);
+  assert.equal(longHeader.status,431);
 
   const oversizedLength=await fetch(`http://127.0.0.1:${port}/v1/education/attendance`,{method:"POST",headers:{"content-type":"application/json","x-idempotency-key":"p049-length"},body:JSON.stringify({blob:"x".repeat(1024*1024+1)})});
   assert.equal(oversizedLength.status,413); const oversizedLengthBody=await oversizedLength.json() as any; assert.equal(oversizedLengthBody.code,"PAYLOAD_TOO_LARGE");
