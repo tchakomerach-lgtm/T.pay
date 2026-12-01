@@ -171,9 +171,9 @@ export interface SchoolApiServerOptions { serverFactory?: (handler:(req:Incoming
 export function createSchoolApiServer(deps:SchoolApiDependencies, options:SchoolApiServerOptions={}){
  const serverFactory=options.serverFactory??((handler)=>(createServer(handler)));
  return serverFactory(async(req,res)=>{
-  const correlationId=String(req.headers["x-correlation-id"]??newCorrelationId());
+  const requestedCorrelationId=String(req.headers["x-correlation-id"]??"");
+  const correlationId=CORRELATION_ID.test(requestedCorrelationId)?requestedCorrelationId:newCorrelationId();
   try{
-   if(!CORRELATION_ID.test(correlationId))throw new Error("API_CORRELATION_ID_INVALID");
    setSecurityHeaders(res);
    const rawUrl=String(req.url??"/");
    if(rawUrl.length>MAX_URL_LENGTH)throw new Error("API_URL_TOO_LONG");
@@ -181,6 +181,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      const values=Array.isArray(value)?value:value===undefined?[]:[value];
      for(const item of values)if(String(item).length>MAX_HEADER_VALUE_LENGTH)throw new Error("API_HEADER_TOO_LARGE");
    }
+   if(requestedCorrelationId && !CORRELATION_ID.test(requestedCorrelationId))throw new Error("API_CORRELATION_ID_INVALID");
    const method=(req.method??"GET").toUpperCase(), path=(rawUrl.split("?")[0]??"/"), r=route(path);
    const origin=String(req.headers.origin??"").trim();
    if(origin){
