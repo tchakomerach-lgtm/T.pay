@@ -110,7 +110,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen> {
       final results = await Future.wait([
         _get('/v1/community-tontine-mf/groups/${Uri.encodeComponent(group)}/portfolio$query'),
         _get('/v1/community-tontine-mf/groups/${Uri.encodeComponent(group)}/reconciliation$query'),
-        _get('$_onboardingPath'),
+        _get(_onboardingPath),
       ]);
       final portfolioData = results[0]['data'];
       final portfolio = portfolioData is Map ? portfolioData['portfolio'] : null;
