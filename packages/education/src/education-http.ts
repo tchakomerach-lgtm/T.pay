@@ -177,7 +177,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    setSecurityHeaders(res);
    const rawUrl=String(req.url??"/");
    if(rawUrl.length>MAX_URL_LENGTH)throw new Error("API_URL_TOO_LONG");
-   for(const [name,value] of Object.entries(req.headers)){
+   for(const value of Object.values(req.headers)){
      const values=Array.isArray(value)?value:value===undefined?[]:[value];
      for(const item of values)if(String(item).length>MAX_HEADER_VALUE_LENGTH)throw new Error("API_HEADER_TOO_LARGE");
    }
