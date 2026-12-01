@@ -31,7 +31,7 @@ test("P047 HTTP rejects oversized payloads and malformed realtime cursors",async
  await new Promise<void>(resolve=>server.listen(0,resolve)); const port=(server.address() as any).port;
  try{
   const oversized=await fetch(`http://127.0.0.1:${port}/v1/education/attendance`,{method:"POST",headers:{"content-type":"application/json","x-idempotency-key":"047-large"},body:JSON.stringify({blob:"x".repeat(1024*1024+1)})});
-  assert.equal(oversized.status,400); const oversizedBody=await oversized.json() as any; assert.equal(oversizedBody.code,"PAYLOAD_TOO_LARGE");
+  assert.equal(oversized.status,413); const oversizedBody=await oversized.json() as any; assert.equal(oversizedBody.code,"PAYLOAD_TOO_LARGE");
   const malformed=await fetch(`http://127.0.0.1:${port}/v1/education/events/stream`,{headers:{"last-event-id":"not-a-sequence"}});
   assert.equal(malformed.status,400);
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
@@ -65,13 +65,13 @@ test("P049 fortress request envelope rejects oversized URL/header and emits hard
  await new Promise<void>(resolve=>server.listen(0,resolve)); const port=(server.address() as any).port;
  try{
   const longUrl=await fetch(`http://127.0.0.1:${port}/v1/education/actors/teacher-1?${"x".repeat(2048)}`);
-  assert.equal(longUrl.status,400);
+  assert.equal(longUrl.status,413);
 
   const longHeader=await fetch(`http://127.0.0.1:${port}/v1/education/actors/teacher-1`,{headers:{"x-correlation-id":"a".repeat(4097)}});
-  assert.equal(longHeader.status,400);
+  assert.equal(longHeader.status,413);
 
   const oversizedLength=await fetch(`http://127.0.0.1:${port}/v1/education/attendance`,{method:"POST",headers:{"content-type":"application/json","x-idempotency-key":"p049-length"},body:JSON.stringify({blob:"x".repeat(1024*1024+1)})});
-  assert.equal(oversizedLength.status,400); const oversizedLengthBody=await oversizedLength.json() as any; assert.equal(oversizedLengthBody.code,"PAYLOAD_TOO_LARGE");
+  assert.equal(oversizedLength.status,413); const oversizedLengthBody=await oversizedLength.json() as any; assert.equal(oversizedLengthBody.code,"PAYLOAD_TOO_LARGE");
 
   const sse=await fetch(`http://127.0.0.1:${port}/v1/education/events/stream`,{headers:{accept:"text/event-stream"}});
   assert.equal(sse.status,200);
@@ -142,6 +142,7 @@ test("Community MF staff invitation API requires a persisted branch_manager gran
  const invited="55555555-5555-4555-8555-555555555555";
  const calls:string[]=[];
  const client:any={async query(sql:string){calls.push(sql);
+   if(sql.includes("FROM identity_actor_links invited_link"))return {rows:[{membership_id:"88888888-8888-4888-8888-888888888888",invited_subject_id:invited,invited_actor_id:invited,inviter_subject_id:manager,inviter_actor_id:manager,valid_from:new Date(Date.now()-60000).toISOString(),valid_until:new Date(Date.now()+3600000).toISOString()}],rowCount:1};
    if(sql.includes("SELECT * FROM community_tontine_mf_access"))return {rows:[{id:"66666666-6666-4666-8666-666666666666",organization_id:org,tontine_group_id:group,microfinance_id:partner,actor_id:manager,role:"branch_manager",status:"active",granted_by:manager,created_at:new Date().toISOString()}],rowCount:1};
    if(sql.includes("SELECT id FROM community_tontine_mf_access"))return {rows:[{id:"66666666-6666-4666-8666-666666666666"}],rowCount:1};
    return {rows:[],rowCount:0};
@@ -182,7 +183,7 @@ test("Community MF staff invitation API rejects callers without a persisted bran
    body:JSON.stringify({actorId:"55555555-5555-4555-8555-555555555555",role:"kyc_officer",expiresAt:new Date(Date.now()+3600000).toISOString()})
   });
   const body=await response.json() as any;
-  assert.equal(response.status,400);
+  assert.equal(response.status,403);
   assert.equal(body.code,"COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED");
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });
