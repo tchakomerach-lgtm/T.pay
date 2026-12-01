@@ -36,7 +36,7 @@ CREATE POLICY community_tontine_mf_invitation_permission_scope
 
 
 CREATE OR REPLACE FUNCTION public.community_tontine_mf_invitation_permission_grant_guard()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP='DELETE' THEN
     RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_INVITATION_PERMISSION_GRANT_DELETE_FORBIDDEN';
@@ -59,7 +59,7 @@ BEGIN
     RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_INVITATION_PERMISSION_GRANT_UPDATE_DENIED';
   END IF;
   RETURN NEW;
-END $;
+END $$;
 DROP TRIGGER IF EXISTS community_tontine_mf_invitation_permission_grant_guard
   ON community_tontine_mf_invitation_permission_grants;
 CREATE TRIGGER community_tontine_mf_invitation_permission_grant_guard
@@ -68,7 +68,7 @@ FOR EACH ROW EXECUTE FUNCTION public.community_tontine_mf_invitation_permission_
 
 
 CREATE OR REPLACE FUNCTION public.community_tontine_mf_invitation_permission_identity_grant_guard()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF TG_OP='DELETE' THEN
     IF OLD.domain_code='community_tontine' AND OLD.permission='community.tontine.invitation.accept' THEN
@@ -97,7 +97,7 @@ BEGIN
     END IF;
   END IF;
   RETURN NEW;
-END $;
+END $$;
 DROP TRIGGER IF EXISTS community_tontine_mf_invitation_permission_identity_grant_guard
   ON identity_permission_grants;
 CREATE TRIGGER community_tontine_mf_invitation_permission_identity_grant_guard
