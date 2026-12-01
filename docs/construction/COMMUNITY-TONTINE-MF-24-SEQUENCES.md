@@ -143,3 +143,64 @@ sequenceDiagram
   API->>PG: Enforce maker-checker + four required verified documents
   PG-->>API: APPROVED + immutable audit
 ```
+
+## Revalidation record — 2026-12-01 (draft PR #230)
+
+Source snapshot: `ccf55074aec3171e208b74434435f30d8902ada2`. This record distinguishes implementation presence from verified acceptance.
+
+### Current implementation found in the source tree
+
+- Partner staff invitation service persists a SHA-256 token digest, restricts delegated roles, bounds invitation expiry, requires explicit consent version on acceptance, and revokes the temporary Identity permission after acceptance or cancellation.
+- Partner onboarding includes DRAFT shell creation, signed-contract attachment from server-resolved document metadata, submission, independent community review/approval, rejection, suspension and revocation.
+- Private Cloudflare R2 adapter enforces scoped opaque references, create-only uploads, PDF/JPEG/PNG signatures, bounded object size, readback and SHA-256 verification.
+- Upload intent repository implements request fingerprint/idempotency, 9-minute fenced leases, reclaim after expiry, allocation reconciliation metadata and finalization support.
+- HTTPS API includes raw binary upload, onboarding commands, document content delivery with no-store headers, and Web/Flutter onboarding surfaces.
+- PostgreSQL migrations 145–158 contain partner access/reconciliation RLS, invitation lifecycle, onboarding evidence/audit constraints, upload intents and upload leases.
+
+### Acceptance matrix — current evidence classification
+
+| Sequence | Status at this snapshot | Reason |
+|---:|---|---|
+| 01 Portfolio partenaire | PARTIAL | Partner-scoped portfolio/read path exists; source-table RLS breadth is not fully demonstrated |
+| 02 RBAC/ABAC | PARTIAL | Actor-bound partner grants and onboarding checks exist; complete capability/expiry coverage across every command is not certified |
+| 03 Isolation multi-MF | PARTIAL | Access and reconciliation isolation tests exist; every portfolio, payout, KYC and provider source table is not certified |
+| 04 Vue membre financière | NOT CERTIFIED | No complete partner member financial view acceptance evidence |
+| 05 KYC/attestation | NOT CERTIFIED | Complete KYC workflow and evidence lifecycle not certified |
+| 06 Destination de payout | NOT CERTIFIED | End-to-end destination validation/ownership proof not certified |
+| 07 Collecte | NOT CERTIFIED | End-to-end collection command, receipt and settlement not certified |
+| 08 Offline field | NOT CERTIFIED | Signed offline envelope and end-to-end reconciliation not certified for partner operations |
+| 09 Idempotence | PARTIAL | Invitation and upload idempotency exist; all collection/payment/payout commands are not certified |
+| 10 Préparation payout | PARTIAL | Maker-side payout preparation exists; full partner HTTP workflow not certified |
+| 11 Approbation payout | PARTIAL | Maker/checker persistence exists; full authorization and end-to-end command acceptance not certified |
+| 12 Limites | NOT CERTIFIED | Unified amount/frequency/exposure/risk limits not certified |
+| 13 Provider routing | NOT CERTIFIED | Adapter boundaries exist; no activated operator or end-to-end provider routing evidence |
+| 14 Callback sécurisé | PARTIAL | Shared callback integrity primitives exist; partner-specific live callback acceptance not certified |
+| 15 Settlement | NOT CERTIFIED | Financial Core integration must be proven end-to-end; no direct Ledger writes are allowed |
+| 16 Réconciliation | PARTIAL | Read-only exception listing and upload recovery metadata exist; complete operational reconciliation is not certified |
+| 17 Incidents | PARTIAL | Tontine case/evidence persistence exists; complete partner workflow and recovery acceptance not certified |
+| 18 Remboursement/reversal | NOT CERTIFIED | Financial Core compensation workflow not proven end-to-end for partner tontines |
+| 19 Audit | PARTIAL | Append-only onboarding/access evidence exists; full actor/correlation coverage across 24 sequences not certified |
+| 20 Notifications | NOT CERTIFIED | Delivery lifecycle and anti-duplication not certified |
+| 21 Concurrence | PARTIAL | Selected PostgreSQL locking/lease tests exist; full race matrix not certified on this snapshot |
+| 22 Résilience | PARTIAL | Fail-closed storage/lease behavior exists; provider/database/network recovery not certified end-to-end |
+| 23 Observabilité | NOT CERTIFIED | Operational dashboards, SLOs and alert coverage not certified |
+| 24 Release gate | BLOCKED | No exact-SHA PostgreSQL + Android + Flutter green evidence is available for this snapshot |
+
+### Verification and release blockers
+
+- The latest snapshot has a Vercel success status only. No GitHub Actions workflow run was returned for the snapshot by the available PR-run query.
+- R2 tests use a fake HTTP transport. A provisioned bucket, credentials, network upload/readback, and interrupted-upload recovery have not been evidenced.
+- The live PostgreSQL onboarding integration test uses a fake private-object verifier for document evidence. This is useful database workflow coverage, not proof of R2 connectivity.
+- No current same-SHA PostgreSQL, Android and Flutter results are claimed.
+- No production deployment, operator activation, or Ledger mutation outside Financial Core is authorized by this record.
+
+### Next implementation order
+
+1. Re-run exact-SHA PostgreSQL migration, RLS, invitation, onboarding, upload-intent and concurrency tests.
+2. Provision and verify the private R2 bucket in a controlled environment; add live storage and interrupted-upload recovery evidence without exposing credentials.
+3. Close missing partner portfolio/KYC/collection/payout HTTP workflows, including signed offline receipt reconciliation.
+4. Prove maker/checker, signed provider callbacks, Financial Core settlement and compensation/reversal end-to-end.
+5. Complete notifications, operational telemetry, SLOs and recovery drills.
+6. Build Android and Flutter on the same final SHA as PostgreSQL; only then request review and consider merge.
+
+This record is deliberately conservative: code presence is not acceptance, and an unrun test is not a passing test.
