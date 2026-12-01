@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
@@ -198,13 +199,15 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen> {
     }
 
     final id = onboarding['id'].toString();
-    final key = 'tpay-mf-$id-${DateTime.now().microsecondsSinceEpoch}';
+    final digest = crypto.sha256.convert(bytes).toString();
+    final path = '$_onboardingPath/${Uri.encodeComponent(id)}/documents';
+    final payload = <String, dynamic>{'documentType': _documentType, 'sha256': digest};
+    final key = _pendingKeys.forCommand(path, payload);
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final path = '$_onboardingPath/${Uri.encodeComponent(id)}/documents';
       final response = await client.postBinary(
         path,
         bytes,
@@ -222,6 +225,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen> {
       if (document is! Map || document['id'] == null) {
         throw StateError('COMMUNITY_TONTINE_MF_UPLOAD_RESPONSE_INVALID');
       }
+      _pendingKeys.complete(path, payload);
       await _loadOnboardingDetail(id);
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
