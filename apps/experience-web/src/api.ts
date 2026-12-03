@@ -24,23 +24,23 @@ async stream(path:string,onMessage:(message:any)=>void,signal:AbortSignal):Promi
      const chunk=await reader.read();
      if(chunk.done)break;
      buffer+=decoder.decode(chunk.value,{stream:true});
-     let boundary=buffer.indexOf("\\n\\n");
+     let boundary=buffer.indexOf("\n\n");
      while(boundary>=0){
       const frame=buffer.slice(0,boundary);
       buffer=buffer.slice(boundary+2);
       let frameId="";
       const dataLines:string[]=[];
-      for(const line of frame.split(/\\r?\\n/)){
+      for(const line of frame.split(/\r?\n/)){
        if(line.startsWith("id:"))frameId=line.slice(3).trim();
        else if(line.startsWith("data:"))dataLines.push(line.slice(5).trimStart());
       }
       if(frameId&&frameId!=="resync")lastEventId=frameId;
       if(dataLines.length){
-       const message=JSON.parse(dataLines.join("\\n"));
+       const message=JSON.parse(dataLines.join("\n"));
        if(message?.kind==="resync_required")lastEventId=undefined;
        onMessage(message);
       }
-      boundary=buffer.indexOf("\\n\\n");
+      boundary=buffer.indexOf("\n\n");
      }
     }
    }finally{await reader.cancel().catch(()=>undefined);reader.releaseLock();}
