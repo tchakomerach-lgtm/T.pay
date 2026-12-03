@@ -477,3 +477,80 @@ header{box-shadow:0 5px 22px #102b2008;backdrop-filter:blur(18px)}
 .dark .tontine-protection-register th,.dark .tontine-protection-register td{border-color:#405b48;color:#c6d7ca}
 @media(max-width:760px){.tontine-protection-tiers{grid-template-columns:1fr}.tontine-protection-form{grid-template-columns:1fr}.tontine-protection-register{overflow-x:auto}}
 @media(prefers-reduced-motion:reduce){.tontine-protection *{animation:none!important;transition:none!important}}
+
+
+/* Construction OS — BTP workspace */
+.construction-workspace{display:flex;flex-direction:column;gap:16px}
+.construction-hero{min-height:210px;padding:28px 32px;border-radius:18px;background:radial-gradient(circle at 80% 20%,#3ba889 0,#17775d 28%,#0c4f43 76%);color:#fff;display:flex;align-items:center;justify-content:space-between;overflow:hidden;position:relative}
+.construction-hero:after{content:"";position:absolute;width:340px;height:340px;border:1px solid #ffffff22;border-radius:50%;right:9%;top:-190px;box-shadow:0 0 0 32px #ffffff08,0 0 0 64px #ffffff06}
+.construction-hero small{color:#bce8d6;letter-spacing:.15em;font-size:9px;font-weight:800}
+.construction-hero h1{font-size:clamp(28px,3.7vw,42px);line-height:1.08;letter-spacing:-.045em;margin:13px 0 9px}
+.construction-hero h1 em{font-style:normal;color:#a8f0d3}
+.construction-hero p{max-width:600px;color:#d5eee4;font-size:11px;line-height:1.65;margin:0}
+.construction-hero-mark{position:relative;z-index:1;width:126px;height:126px;border:1px solid #ffffff66;border-radius:25px;transform:rotate(8deg);display:flex;flex-direction:column;align-items:center;justify-content:center;background:#ffffff12;box-shadow:0 16px 45px #001d1733}
+.construction-hero-mark span{font-size:31px;font-weight:900;letter-spacing:-.07em}
+.construction-hero-mark i{font-size:10px;font-style:normal;letter-spacing:.3em;color:#a8f0d3}
+.construction-toolbar{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.construction-toolbar h2{font-size:20px;margin:4px 0 0}
+.construction-toolbar>div>small,.construction-panel-heading small{font-size:9px;letter-spacing:.14em;color:var(--brand);font-weight:800}
+.construction-toolbar-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.construction-toolbar-actions button,.construction-alert button{border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 11px;font-size:10px;color:inherit}
+.construction-live{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:6px 9px;background:#f0f2f1;color:#65736b;font-size:9px;font-weight:700}
+.construction-live:before{content:"";width:6px;height:6px;border-radius:50%;background:#9aa59e}
+.construction-live.online{background:#e4f5ed;color:#087b55}
+.construction-live.online:before{background:#0f9a68;box-shadow:0 0 0 3px #0f9a6822}
+.construction-updated{font-size:9px;color:var(--muted)}
+.construction-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.construction-metrics article,.construction-panel{background:var(--surface);border:1px solid var(--line);border-radius:13px;padding:15px}
+.construction-metrics article{min-height:105px;display:flex;flex-direction:column;gap:6px;box-shadow:0 5px 16px #152a2010}
+.construction-metrics span{font-size:10px;color:var(--muted)}
+.construction-metrics strong{font-size:25px;letter-spacing:-.04em;color:#18382c}
+.construction-metrics small{font-size:9px;color:var(--muted)}
+.construction-main-grid,.construction-secondary-grid{display:grid;grid-template-columns:1.25fr 1fr;gap:12px}
+.construction-panel-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-bottom:12px}
+.construction-panel-heading h2{font-size:15px;margin:5px 0 0}
+.construction-panel-heading>span{font-size:9px;color:var(--muted)}
+.construction-ai-panel>p{font-size:10px;line-height:1.65;color:var(--muted);max-width:750px}
+.construction-ai-panel form{margin-top:14px}
+.construction-ai-panel label{display:block;font-size:10px;font-weight:700;margin-bottom:6px}
+.construction-ai-panel textarea{width:100%;resize:vertical;min-height:82px;border:1px solid var(--line);border-radius:9px;background:#f8faf9;padding:11px;font:inherit;font-size:11px;line-height:1.55;color:inherit}
+.construction-ai-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px}
+.construction-ai-actions small{font-size:9px;color:var(--muted)}
+.construction-ai-actions button{border:0;background:#0f8f68;color:#fff;border-radius:8px;padding:10px 13px;font-size:10px;font-weight:700}
+.construction-ai-actions button:disabled,.construction-toolbar-actions button:disabled{opacity:.45;cursor:not-allowed}
+.construction-result{margin-top:10px;padding:9px 11px;border-radius:8px;background:#e8f5ee;color:#087c59;font-size:10px}
+.construction-risk-row{display:flex;align-items:center;gap:10px;padding:12px 0;border-top:1px solid var(--line)}
+.construction-risk-row:first-of-type{border-top:0}
+.construction-risk-row>div{display:flex;flex-direction:column;gap:4px}
+.construction-risk-row b{font-size:10px}
+.construction-risk-row small{font-size:9px;color:var(--muted)}
+.risk-dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto}
+.risk-dot.warning{background:#d99a00}.risk-dot.neutral{background:#8b9b91}.risk-dot.good{background:#14976a}
+.construction-table-wrap{width:100%;overflow:auto}
+.construction-table{border-collapse:collapse;width:100%;font-size:10px;min-width:520px}
+.construction-table th{text-align:left;padding:9px 8px;color:var(--muted);font-size:9px;font-weight:700;border-bottom:1px solid var(--line)}
+.construction-table td{padding:11px 8px;border-bottom:1px solid #edf0ee}
+.construction-table tr:last-child td{border-bottom:0}
+.construction-table td:first-child{color:#0d7857}
+.construction-status{display:inline-flex;padding:4px 7px;border-radius:6px;background:#eef2ef;color:#65736b;font-size:9px;font-weight:700;white-space:nowrap}
+.construction-status.active,.construction-status.done,.construction-status.completed{background:#e4f5ed;color:#087b55}
+.construction-status.blocked,.construction-status.paused,.construction-status.suspended{background:#fff3df;color:#946b00}
+.construction-status.in_progress{background:#eaf1fc;color:#3268a9}
+.construction-status.cancelled,.construction-status.archived{background:#f1eeee;color:#827777}
+.construction-empty{padding:18px 8px!important;text-align:center;color:var(--muted);font-size:10px}
+.construction-list-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.construction-list-row:first-of-type{border-top:0}
+.construction-list-row>div{display:flex;flex-direction:column;gap:4px;min-width:0}
+.construction-list-row b{font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.construction-list-row small{font-size:9px;color:var(--muted)}
+.construction-event-dot{width:7px;height:7px;border-radius:50%;background:#16a274;flex:0 0 auto}
+.construction-alert{padding:11px 13px;border:1px solid #e7d9b4;border-radius:9px;background:#fff8e8;color:#795f26}
+.construction-alert b{font-size:10px}.construction-alert p{font-size:10px;line-height:1.5;margin:4px 0 8px}
+.construction-alert.error{background:#fff0ee;border-color:#efcfca;color:#9a3f34}
+.construction-footnote{font-size:9px;color:var(--muted);line-height:1.6;margin:0}
+.dark .construction-metrics strong{color:#e1eee7}
+.dark .construction-ai-panel textarea{background:#26352d;border-color:var(--line)}
+.dark .construction-table td{border-color:#34443b}
+.dark .construction-result{background:#234a38;color:#a9e6c6}
+@media(max-width:950px){.construction-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.construction-main-grid,.construction-secondary-grid{grid-template-columns:1fr}}
+@media(max-width:600px){.construction-hero{padding:21px 17px;min-height:190px}.construction-hero-mark{width:75px;height:75px;border-radius:17px}.construction-hero-mark span{font-size:22px}.construction-hero-mark i{font-size:8px}.construction-toolbar{align-items:flex-start;flex-direction:column}.construction-toolbar-actions{width:100%}.construction-metrics{gap:7px}.construction-metrics article{padding:11px;min-height:94px}.construction-metrics strong{font-size:22px}.construction-ai-actions{align-items:flex-start;flex-direction:column}.construction-ai-actions button{width:100%}}
