@@ -230,6 +230,32 @@ CREATE TRIGGER trg_construction_ai_approval_immutable
 BEFORE UPDATE OR DELETE ON construction_ai_command_approvals
 FOR EACH ROW EXECUTE FUNCTION prevent_construction_ai_approval_mutation();
 
+CREATE TABLE IF NOT EXISTS construction_ai_request_events (
+  id uuid PRIMARY KEY,
+  tenant_id text NOT NULL,
+  organization_id uuid NOT NULL,
+  actor_id uuid NOT NULL,
+  request_id text NOT NULL CHECK (length(btrim(request_id)) BETWEEN 16 AND 128),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (tenant_id, organization_id)
+    REFERENCES tpay_organization_tenants(tenant_id, organization_id) ON DELETE RESTRICT,
+  UNIQUE (tenant_id, organization_id, request_id)
+);
+CREATE INDEX IF NOT EXISTS idx_construction_ai_request_events_actor_time
+  ON construction_ai_request_events(tenant_id, organization_id, actor_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_construction_ai_request_events_org_time
+  ON construction_ai_request_events(tenant_id, organization_id, created_at DESC);
+CREATE OR REPLACE FUNCTION prevent_construction_ai_request_event_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $
+BEGIN
+  RAISE EXCEPTION 'CONSTRUCTION_AI_REQUEST_EVENT_IMMUTABLE';
+END;
+$;
+DROP TRIGGER IF EXISTS trg_construction_ai_request_event_immutable ON construction_ai_request_events;
+CREATE TRIGGER trg_construction_ai_request_event_immutable
+BEFORE UPDATE OR DELETE ON construction_ai_request_events
+FOR EACH ROW EXECUTE FUNCTION prevent_construction_ai_request_event_mutation();
+
 CREATE TABLE IF NOT EXISTS construction_audit (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   tenant_id text NOT NULL,
@@ -263,7 +289,7 @@ DECLARE
 BEGIN
   FOREACH table_name IN ARRAY ARRAY[
     'construction_projects','construction_sites','construction_tasks','construction_site_diary_entries',
-    'construction_ai_commands','construction_ai_command_approvals','construction_audit'
+    'construction_ai_commands','construction_ai_command_approvals','construction_ai_request_events','construction_audit'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', table_name);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', table_name);
@@ -280,6 +306,7 @@ COMMENT ON TABLE construction_projects IS 'BTP projects; every row is fenced by 
 COMMENT ON TABLE construction_sites IS 'BTP sites; composite FK guarantees the site belongs to its scoped project.';
 COMMENT ON TABLE construction_tasks IS 'BTP tasks; composite FKs prevent cross-project site and parent-task references.';
 COMMENT ON TABLE construction_site_diary_entries IS 'Appendable BTP site diary drafts scoped to the exact project and site.';
+COMMENT ON TABLE construction_ai_request_events IS 'Append-only request-rate ledger for BTP AI calls; no prompt content is stored.';
 COMMENT ON TABLE construction_ai_commands IS 'Immutable AI command proposals; only execution state may transition after approval policy.';
 COMMENT ON TABLE construction_ai_command_approvals IS 'Append-only human approvals bound to exact payload hash, different approver and recent MFA.';
 COMMENT ON TABLE construction_audit IS 'Append-only audit for Construction OS business and AI command actions.';
