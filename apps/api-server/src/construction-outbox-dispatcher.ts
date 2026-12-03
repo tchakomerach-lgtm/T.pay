@@ -7,7 +7,7 @@ export interface ConstructionOutboxScope {
   readonly organizationId: string;
 }
 
-interface ClaimedOutboxRow {
+export interface ClaimedOutboxRow {
   id: string;
   tenant_id: string;
   organization_id: string;
