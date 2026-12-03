@@ -57,7 +57,7 @@ export interface ConstructionCommandApproval {
 }
 
 export interface ConstructionCommandStore {
-  createPending(plan: ConstructionCommandPlan): Promise<void>;
+  createPending(plan: ConstructionCommandPlan): Promise<ConstructionCommandPlan>;
   findById(tenantId: string, organizationId: string, commandId: string): Promise<ConstructionCommandPlan | null>;
   appendApproval(tenantId: string, organizationId: string, commandId: string, approval: ConstructionCommandApproval): Promise<void>;
   /** Must lock the command row and atomically guarantee one execution per commandId/payload hash. */
@@ -203,14 +203,14 @@ export class ConstructionCommandGovernance {
       expiresAt: new Date(now.getTime() + this.policy.planLifetimeMs).toISOString()
     };
 
-    await this.store.createPending(plan);
+    const persistedPlan = await this.store.createPending(plan);
     if (rule.approval === "different_approver") {
-      return { status: "pending_approval", plan };
+      return { status: "pending_approval", plan: persistedPlan };
     }
 
-    const result = await this.store.executeOnce(principal.tenantId, principal.organizationId, commandId, payloadSha256,
-      transaction => this.executor.execute(plan, principal, transaction));
-    return { status: "executed", result, commandId };
+    const result = await this.store.executeOnce(principal.tenantId, principal.organizationId, persistedPlan.id, persistedPlan.payloadSha256,
+      transaction => this.executor.execute(persistedPlan, principal, transaction));
+    return { status: "executed", result, commandId: persistedPlan.id };
   }
 
   async approve(commandId: string, expectedPayloadSha256: string, reason: string, approver: ConstructionCommandPrincipal): Promise<Readonly<Record<string, unknown>>> {
