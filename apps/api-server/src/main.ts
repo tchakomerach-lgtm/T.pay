@@ -31,7 +31,7 @@ const permissionSet=new Set<Permission>([
   "community.contribution.initiate","community.governance.propose","community.governance.vote",
   "community.payout.approve","community.dispute.manage",
   "community.commission.propose.tpay","community.commission.propose.microfinance","community.commission.propose.admin",
-  "btp.project.read","btp.site.read","btp.schedule.read","btp.realtime.read","btp.ai.use","btp.ai.command.approve","btp.project.manage","btp.schedule.manage","btp.site.manage",
+  "btp.dashboard.read","btp.project.read","btp.site.read","btp.schedule.read","btp.realtime.read","btp.ai.use","btp.ai.command.approve","btp.project.manage","btp.schedule.manage","btp.site.manage",
   "btp.purchase.request","btp.purchase.approve","btp.cost.manage","btp.invoice.prepare","btp.invoice.approve"
 ]);
 
