@@ -34,17 +34,17 @@ export class CommunityTontineMfOperationsService implements CommunityTontineMfOp
     private readonly settlementRepository: CommunityTontineMfSettlementRepository
   ) {}
 
-  private async resolveAccess(supplied: CommunityTontineMfAccess, organizationId: UUID, groupId: UUID, microfinanceId: UUID, actorId: UUID): Promise<CommunityTontineMfAccess> {
+  private async resolveAccess(supplied: CommunityTontineMfAccess, organizationId: UUID, groupId: UUID, microfinanceId: UUID, actorId: UUID, requireCurrentKyc = true): Promise<CommunityTontineMfAccess> {
     if (!actorId?.trim()) throw new Error("COMMUNITY_TONTINE_MF_ACTOR_REQUIRED");
     assertMfScope(supplied, organizationId, groupId, microfinanceId, new Date().toISOString());
     const persisted = await this.accessRepository.getActive(organizationId, groupId, microfinanceId, supplied.role, actorId);
     if (!persisted || persisted.id !== supplied.id || persisted.actorId !== actorId) throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_ACTIVE");
-    if (this.accessRepository.isKycValid && !(await this.accessRepository.isKycValid(organizationId,groupId,microfinanceId,actorId))) throw new Error("COMMUNITY_TONTINE_MF_KYC_NOT_CURRENT");
+    if (requireCurrentKyc && this.accessRepository.isKycValid && !(await this.accessRepository.isKycValid(organizationId,groupId,microfinanceId,actorId))) throw new Error("COMMUNITY_TONTINE_MF_KYC_NOT_CURRENT");
     return persisted;
   }
 
   async listReconciliation(access: CommunityTontineMfAccess, organizationId: UUID, microfinanceId: UUID, actorId: UUID): Promise<CommunityTontineMfReconciliationItem[]> {
-    const persisted = await this.resolveAccess(access, organizationId, access.tontineGroupId, microfinanceId, actorId);
+    const persisted = await this.resolveAccess(access, organizationId, access.tontineGroupId, microfinanceId, actorId, false);
     authorize(persisted, "reconciliation.manage", organizationId, persisted.tontineGroupId, microfinanceId);
     return this.reconciliationRepository.listOpen(organizationId, persisted.tontineGroupId, microfinanceId);
   }
