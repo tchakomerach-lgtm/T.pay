@@ -44,7 +44,7 @@ function fixture() {
       if (sql.startsWith("SELECT id,legal_name,registration_number,country_code,status,submitted_at,created_at,last_modified_at,") && sql.includes("community_approved_at")) {
         return { rows: [{ id: onboardingId, legal_name: "Institution test", registration_number: "TG-REG-001", country_code: "TG", status: "SUBMITTED", submitted_at: "2026-11-29T10:00:00.000Z", created_at: "2026-11-29T09:00:00.000Z", last_modified_at: "2026-11-29T10:00:00.000Z", community_approved_at: null, decision_reason: null, version: 2 }], rowCount: 1 };
       }
-      if (sql.startsWith("SELECT id,document_type,review_status,uploaded_at,reviewed_at,review_reason")) {
+      if (sql.startsWith("SELECT id,document_type,review_status,uploaded_at,expires_at,supersedes_document_id,document_version,reviewed_at,review_reason")) {
         return { rows: [{ id: "77777777-7777-4777-8777-777777777777", document_type: "LICENSE", review_status: "PENDING", uploaded_at: "2026-11-29T09:30:00.000Z", reviewed_at: null, review_reason: null }], rowCount: 1 };
       }
       if (sql.startsWith("SELECT id FROM tontine_groups WHERE organization_id=$1 AND id=$2")) {
