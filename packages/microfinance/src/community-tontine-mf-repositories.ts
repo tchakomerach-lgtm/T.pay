@@ -40,7 +40,8 @@ export class PostgresCommunityTontineMfAccessRepository implements CommunityTont
       await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)", [actorId]);
       const result = await tx.query(
         `SELECT * FROM community_tontine_mf_access WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3
-         AND role=$4 AND actor_id=$5 AND status='active' AND (expires_at IS NULL OR expires_at > now())
+         AND role=$4 AND actor_id=$5 AND status='active' AND (expires_at IS NULL OR expires_at > clock_timestamp())
+         AND public.community_tontine_mf_partner_kyc_valid($1,$2,$3)
          ORDER BY created_at DESC LIMIT 1`,
         [organizationId, tontineGroupId, microfinanceId, role, actorId]
       );
