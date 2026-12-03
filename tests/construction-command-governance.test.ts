@@ -31,7 +31,7 @@ class MemoryStore implements ConstructionCommandStore {
   }
   async findById(_tenant: string, _org: string, id: string) { return this.plans.get(id) ?? null; }
   async appendApproval(_tenant: string, _org: string, _id: string, approval: import("../packages/construction/src/command-governance.js").ConstructionCommandApproval) { this.approvals.push(approval); }
-  async executeOnce<T>(_tenant: string, _org: string, id: string, hash: string, operation: (transaction: unknown) => Promise<T>): Promise<T> {
+  async executeOnce<T>(_tenant: string, _org: string, id: string, hash: string, _actorId: string, operation: (transaction: unknown) => Promise<T>): Promise<T> {
     const key = id + ":" + hash;
     if (this.executed.has(key)) return this.results.get(key) as T;
     const result = await operation({});
