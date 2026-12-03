@@ -40,4 +40,4 @@ Les tests du type/capacités couvrent l'éligibilité exclusive à `construction
 
 ## Résultats et risques
 
-Aucune migration PostgreSQL métier, route API BTP, interface Web/Flutter connectée, workflow terrain, déploiement ni certification n'est revendiqué par ce record. Le prochain bloc obligatoire est l'inventaire Projects/Workflows/Documents/People/Finance et des tests actuels, puis BTP-002.
+Le BTP-003 ajoute la migration PostgreSQL 143, les tables projets/sites/tâches/commandes IA/approbations/audit, FORCE RLS, FK composites et `PostgresConstructionCommandStore` transactionnel. Le planificateur en langage naturel est relié à la gouvernance et reçoit un request ID serveur comme clé d'idempotence. Les routes API, repositories et exécuteurs métier concrets, écrans Web/Flutter connectés, événements terrain et certification restent à construire et tester.
