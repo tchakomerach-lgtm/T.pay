@@ -148,7 +148,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
             Text('Projets, exécution terrain et commandes IA gouvernées.',style:TextStyle(fontSize:10,color:Colors.white70)),
           ])),
           const SizedBox(width:10),
-          Container(width:66,height:66,decoration:BoxDecoration(color:Colors.white.withValues(alpha:.14),borderRadius:BorderRadius.circular(18),border:Border.all(color:Colors.white54)),alignment:Alignment.center,child:const Text('BTP',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Colors.white))),
+          Container(width:66,height:66,decoration:BoxDecoration(color:Colors.white.withOpacity(.14),borderRadius:BorderRadius.circular(18),border:Border.all(color:Colors.white54)),alignment:Alignment.center,child:const Text('BTP',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Colors.white))),
         ]),
       ),
       const SizedBox(height:14),
