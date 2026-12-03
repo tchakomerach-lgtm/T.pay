@@ -104,9 +104,9 @@ function canonical(value: unknown): string {
 
 const ALLOWED_PAYLOAD_FIELDS: Readonly<Record<ConstructionCommandKind, readonly string[]>> = {
   "project.create": ["name", "code", "description", "clientId", "plannedStartDate", "plannedEndDate", "siteAddress", "currency"],
-  "project.update": ["name", "description", "plannedStartDate", "plannedEndDate", "siteAddress"],
-  "task.create": ["projectId", "title", "description", "assigneeId", "dueDate", "priority", "dependsOnTaskIds"],
-  "task.update": ["title", "description", "assigneeId", "dueDate", "priority"],
+  "project.update": ["name", "description", "plannedStartDate", "plannedEndDate", "siteAddress", "expectedVersion"],
+  "task.create": ["projectId", "siteId", "title", "description", "assigneeId", "dueDate", "priority"],
+  "task.update": ["title", "description", "assigneeId", "dueDate", "priority", "expectedVersion"],
   "site_diary.create": ["projectId", "siteId", "entryDate", "weatherSummary", "workSummary", "blockers", "crewCount"],
   "purchase_request.create": ["projectId", "neededBy", "reason", "items"],
   "budget_revision.propose": ["projectId", "reason", "deltaAmountMinor", "currency", "expectedBudgetVersion"],
@@ -124,7 +124,7 @@ function assertAllowedFields(kind: ConstructionCommandKind, payload: Readonly<Re
       throw new Error("BTP_AI_TEXT_FIELD_INVALID:" + key);
     }
   }
-  for (const key of ["deltaAmountMinor", "expectedBudgetVersion", "crewCount"]) {
+  for (const key of ["deltaAmountMinor", "expectedBudgetVersion", "expectedVersion", "crewCount"]) {
     const value = payload[key];
     if (value !== undefined && (!Number.isSafeInteger(value) || Number(value) < 0)) {
       throw new Error("BTP_AI_INTEGER_FIELD_INVALID:" + key);
@@ -178,6 +178,7 @@ export class ConstructionCommandGovernance {
     if (!rule) throw new Error("BTP_AI_COMMAND_NOT_ALLOWED");
     requirePermission(principal, rule.permission);
     if (!intent.userInstruction.trim() || intent.userInstruction.length > 4000) throw new Error("BTP_AI_USER_INSTRUCTION_INVALID");
+    if (intent.targetId !== undefined && (!intent.targetId.trim() || intent.targetId.length > 128)) throw new Error("BTP_AI_TARGET_ID_INVALID");
     validatePayload(intent.payload, this.policy.maxPayloadBytes);
     assertAllowedFields(intent.kind, intent.payload);
 
