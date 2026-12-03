@@ -280,7 +280,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      try{
        const repository=new PostgresCommunityTontineMfPartnerUploadRepository(executor);
        const service=new CommunityTontineMfPartnerUploadService(repository,deps.privateObjectStorage);
-       const result=await service.upload({tenantId:auth.tenantId,organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,onboardingId:onboardingId as any,actorId:auth.principal.userId as any,idempotencyKey,documentType,documentExpiresAt,mediaType,bytes});
+       const result=await service.upload({tenantId:auth.tenantId,organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,onboardingId:onboardingId as any,actorId:auth.principal.userId as any,idempotencyKey,documentType,...(documentExpiresAt?{documentExpiresAt}:{}),mediaType,bytes});
        const status=result.replayed?200:201;
        json(res,status,buildApiSuccess("v1",correlationId,{document:{id:result.documentId,status:result.status,replayed:result.replayed}}),correlationId);
        return;
