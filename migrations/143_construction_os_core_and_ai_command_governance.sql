@@ -246,11 +246,11 @@ CREATE INDEX IF NOT EXISTS idx_construction_ai_request_events_actor_time
 CREATE INDEX IF NOT EXISTS idx_construction_ai_request_events_org_time
   ON construction_ai_request_events(tenant_id, organization_id, created_at DESC);
 CREATE OR REPLACE FUNCTION prevent_construction_ai_request_event_mutation()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $request_event$
 BEGIN
   RAISE EXCEPTION 'CONSTRUCTION_AI_REQUEST_EVENT_IMMUTABLE';
 END;
-$;
+$request_event$;
 DROP TRIGGER IF EXISTS trg_construction_ai_request_event_immutable ON construction_ai_request_events;
 CREATE TRIGGER trg_construction_ai_request_event_immutable
 BEFORE UPDATE OR DELETE ON construction_ai_request_events
