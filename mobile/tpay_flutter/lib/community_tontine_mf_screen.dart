@@ -104,6 +104,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen> {
       _onboarding = [];
       _selectedOnboarding = null;
       _documents = [];
+      _kycValid = null;
     });
 
     try {
