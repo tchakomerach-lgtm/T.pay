@@ -240,3 +240,68 @@ test("Construction SSE receives durable events published by another API instance
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   }
 });
+
+
+test("Construction dashboard and project list use the authenticated tenant and organization scope", async () => {
+  const organizationId = "11111111-1111-4111-8111-111111111111";
+  const tenantId = "tenant-btp";
+  const project = { id: "22222222-2222-4222-8222-222222222222", code: "BTP-01", name: "École pilote", status: "active", version: 1 };
+  const scopedQueries: Array<{ sql: string; values?: unknown[] }> = [];
+  const server = createSchoolApiServer({
+    db: { async query() { return { rows: [], rowCount: 1 }; } } as never,
+    async authenticate() {
+      return {
+        principal: {
+          userId: "33333333-3333-4333-8333-333333333333",
+          organizationId,
+          sessionId: "44444444-4444-4444-8444-444444444444",
+          permissions: ["btp.project.read"]
+        },
+        tenantId,
+        session: {
+          sessionId: "44444444-4444-4444-8444-444444444444",
+          userId: "33333333-3333-4333-8333-333333333333",
+          organizationId,
+          createdAt: Date.now(),
+          expiresAt: Date.now() + 60_000,
+          assurance: "standard" as const
+        }
+      };
+    },
+    async syncClient() {
+      return {
+        async query(sql: string, values?: unknown[]) {
+          scopedQueries.push({ sql, values });
+          if (sql.includes("project_count")) {
+            return { rows: [{ project_count: 1, active_project_count: 1, site_count: 2, task_count: 4 }], rowCount: 1 };
+          }
+          if (sql.includes("FROM construction_projects")) return { rows: [project], rowCount: 1 };
+          return { rows: [], rowCount: 1 };
+        },
+        release() {}
+      } as never;
+    }
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("TEST_SERVER_ADDRESS_UNAVAILABLE");
+  try {
+    const dashboard = await fetch("http://127.0.0.1:" + address.port + "/v1/construction/dashboard", {
+      headers: { authorization: "Bearer test-session" }
+    });
+    assert.equal(dashboard.status, 200);
+    const dashboardBody = await dashboard.json() as { data: { metrics: { project_count: number } } };
+    assert.equal(dashboardBody.data.metrics.project_count, 1);
+
+    const projects = await fetch("http://127.0.0.1:" + address.port + "/v1/construction/projects", {
+      headers: { authorization: "Bearer test-session" }
+    });
+    assert.equal(projects.status, 200);
+    const projectBody = await projects.json() as { data: { items: Array<{ id: string }> } };
+    assert.equal(projectBody.data.items[0]?.id, project.id);
+    assert.ok(scopedQueries.some(q => q.sql.includes("set_config('tpay.tenant_id'") && q.values?.[0] === tenantId && q.values?.[1] === organizationId));
+    assert.ok(scopedQueries.every(q => !q.sql.includes("SELECT * FROM construction_projects")));
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+});
