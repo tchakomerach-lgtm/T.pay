@@ -51,6 +51,52 @@ test("BTP-003 PostgreSQL creates scoped projects, sites, tasks and immutable AI 
       "INSERT INTO construction_tasks (id,tenant_id,organization_id,project_id,site_id,title,created_by) VALUES ($1,$2,$3,$4,$5,'Fondations',$6)",
       [taskId, tenantId, organizationId, projectId, siteId, creatorId]
     );
+
+    const outboxInitial = await client.query(
+      "SELECT aggregate_type,event_type,payload FROM construction_outbox WHERE tenant_id=$1 AND organization_id=$2 ORDER BY aggregate_type",
+      [tenantId, organizationId]
+    );
+    assert.deepEqual(outboxInitial.rows.map(row => row.aggregate_type), ["project", "site", "task"]);
+    assert.deepEqual(outboxInitial.rows.map(row => row.event_type), [
+      "construction.project.created", "construction.site.created", "construction.task.created"
+    ]);
+    assert.equal(outboxInitial.rows[0]?.payload?.siteId, null);
+
+    const claimed = await client.query(
+      "SELECT id,lease_token,attempt_count FROM claim_construction_outbox(3,60)"
+    );
+    assert.equal(claimed.rows.length, 3);
+    assert.ok(claimed.rows.every(row => row.lease_token && Number(row.attempt_count) === 1));
+    const leasedEvent = claimed.rows[0];
+    const wrongLease = await client.query(
+      "SELECT acknowledge_construction_outbox($1,$2) AS acknowledged",
+      [leasedEvent.id, randomUUID()]
+    );
+    assert.equal(wrongLease.rows[0]?.acknowledged, false);
+    const acknowledged = await client.query(
+      "SELECT acknowledge_construction_outbox($1,$2) AS acknowledged",
+      [leasedEvent.id, leasedEvent.lease_token]
+    );
+    assert.equal(acknowledged.rows[0]?.acknowledged, true);
+
+    const retryEvent = claimed.rows[1];
+    const failed = await client.query(
+      "SELECT fail_construction_outbox($1,$2,10,'temporary transport error') AS accepted",
+      [retryEvent.id, retryEvent.lease_token]
+    );
+    assert.equal(failed.rows[0]?.accepted, true);
+    const retryState = await client.query(
+      "SELECT status,attempt_count,last_error FROM construction_outbox WHERE id=$1",
+      [retryEvent.id]
+    );
+    assert.equal(retryState.rows[0]?.status, "pending");
+    assert.equal(Number(retryState.rows[0]?.attempt_count), 1);
+    assert.equal(retryState.rows[0]?.last_error, "temporary transport error");
+
+    await expectRejected(
+      () => client.query("UPDATE construction_outbox SET payload='{}'::jsonb WHERE id=$1", [retryEvent.id]),
+      /CONSTRUCTION_OUTBOX_ENVELOPE_IMMUTABLE/
+    );
     await expectRejected(() => client.query(
         "INSERT INTO construction_tasks (id,tenant_id,organization_id,project_id,site_id,title,created_by) VALUES ($1,$2,$3,$4,$5,'Cross-site task',$6)",
         [randomUUID(), tenantId, organizationId, randomUUID(), siteId, creatorId]
