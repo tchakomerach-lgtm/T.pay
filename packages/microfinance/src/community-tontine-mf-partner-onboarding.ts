@@ -327,6 +327,7 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
       if (!parent.rows[0] || parent.rows[0].status !== "DRAFT") throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_EDITABLE");
       if (parent.rows[0].microfinance_id !== input.microfinanceId) throw new Error("COMMUNITY_TONTINE_MF_SCOPE_DENIED");
       await this.assertPartnerManager(tx,{organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId},actorId);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)", [actorId]);
       await tx.query(
         `INSERT INTO community_tontine_mf_partner_documents
          (id,organization_id,tontine_group_id,onboarding_id,document_type,private_object_ref,sha256,media_type,uploaded_by,expires_at)
@@ -347,6 +348,7 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
       const row = parent.rows[0];
       if (!row || !["UNDER_REVIEW","APPROVED"].includes(String(row.status))) throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_REVIEWABLE");
       if (row.submitted_by === actorId || row.partner_signatory_actor_id === actorId) throw new Error("COMMUNITY_TONTINE_MF_REVIEWER_INDEPENDENCE_REQUIRED");
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)", [actorId]);
       const updated = await tx.query(
         `UPDATE community_tontine_mf_partner_documents SET review_status=$5,reviewed_by=$6,reviewed_at=now(),review_reason=$7
          WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3 AND id=$4 AND review_status='PENDING'
