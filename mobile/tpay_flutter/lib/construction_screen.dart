@@ -196,7 +196,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
         ]))),
         const SizedBox(height:12),
         _section('PORTEFEUILLE','Projets récents',_projects.length),
-        if(_projects.isEmpty)_empty('Aucun projet enregistré.')
+        if(_projects.isEmpty)_empty('Aucun projet visible avec les permissions actuelles.')
         else ..._projects.take(8).map(_projectTile),
         const SizedBox(height:12),
         _section('TERRAIN','Chantiers',_sites.length),
@@ -210,7 +210,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
         )),
         const SizedBox(height:12),
         _section('EXÉCUTION','Tâches récentes',_tasks.length),
-        if(_tasks.isEmpty)_empty('Aucune tâche enregistrée.')
+        if(_tasks.isEmpty)_empty('Aucune tâche visible avec les permissions actuelles.')
         else ..._tasks.take(8).map((task)=>ListTile(
           contentPadding:EdgeInsets.zero,
           leading:const CircleAvatar(backgroundColor:Color(0xffe8f5ee),child:Icon(Icons.task_alt,color:_btpGreen,size:18)),
