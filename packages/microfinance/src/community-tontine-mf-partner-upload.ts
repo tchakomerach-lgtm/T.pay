@@ -16,6 +16,7 @@ export interface CommunityTontineMfUploadInput {
   actorId: UUID;
   idempotencyKey: string;
   documentType: string;
+  documentExpiresAt?: string;
   mediaType: string;
   bytes: Uint8Array;
 }
@@ -64,12 +65,12 @@ export class PostgresCommunityTontineMfPartnerUploadRepository {
     await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[scope.microfinanceId]);
     await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[scope.actorId]);
   }
-  async reserve(scope:UploadIntentScope,input:{idempotencyKey:string;fingerprint:string;documentType:string;mediaType:string;size:number}):Promise<UploadIntentRow> {
+  async reserve(scope:UploadIntentScope,input:{idempotencyKey:string;fingerprint:string;documentType:string;documentExpiresAt?:string;mediaType:string;size:number}):Promise<UploadIntentRow> {
     return this.db.transaction(async tx=>{
       await this.setScope(tx,scope);
       await tx.query(
-        "INSERT INTO community_tontine_mf_partner_upload_intents(id,organization_id,tontine_group_id,microfinance_id,onboarding_id,actor_id,idempotency_key,request_fingerprint,document_type,media_type,declared_size_bytes,status,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'RESERVED',clock_timestamp()+interval '30 minutes') ON CONFLICT(organization_id,actor_id,idempotency_key) DO NOTHING",
-        [randomUUID(),...scopeValues(scope),input.idempotencyKey,input.fingerprint,input.documentType,input.mediaType,input.size]
+        "INSERT INTO community_tontine_mf_partner_upload_intents(id,organization_id,tontine_group_id,microfinance_id,onboarding_id,actor_id,idempotency_key,request_fingerprint,document_type,media_type,declared_size_bytes,status,expires_at,document_expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'RESERVED',clock_timestamp()+interval '30 minutes',$12::timestamptz) ON CONFLICT(organization_id,actor_id,idempotency_key) DO NOTHING",
+        [randomUUID(),...scopeValues(scope),input.idempotencyKey,input.fingerprint,input.documentType,input.mediaType,input.size,input.documentExpiresAt??null]
       );
       const found=await tx.query<UploadIntentRow>(
         "SELECT id,status,request_fingerprint,upload_attempt_id,lease_expires_at,private_object_ref,content_sha256,actual_size_bytes FROM community_tontine_mf_partner_upload_intents WHERE organization_id=$1 AND actor_id=$2 AND idempotency_key=$3 FOR UPDATE",
@@ -158,16 +159,18 @@ export class CommunityTontineMfPartnerUploadService {
     if(!/^[A-Za-z0-9._:-]{12,128}$/.test(input.idempotencyKey))throw new Error("COMMUNITY_TONTINE_MF_IDEMPOTENCY_KEY_INVALID");
     if(!DOCUMENT_TYPES.has(input.documentType))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_TYPE_INVALID");
     const mediaType=input.mediaType.trim().toLowerCase();
+    if(input.documentType==="LICENSE"&&(!input.documentExpiresAt||!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$/.test(input.documentExpiresAt)||!Number.isFinite(Date.parse(input.documentExpiresAt))||Date.parse(input.documentExpiresAt)<=Date.now()))throw new Error("COMMUNITY_TONTINE_MF_LICENSE_EXPIRY_REQUIRED");
+    if(input.documentExpiresAt&&(!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$/.test(input.documentExpiresAt)||!Number.isFinite(Date.parse(input.documentExpiresAt))||Date.parse(input.documentExpiresAt)<=Date.now()))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_EXPIRY_INVALID");
     if(!MEDIA_TYPES.has(mediaType))throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_MEDIA_TYPE_DENIED");
     if(!(input.bytes instanceof Uint8Array)||input.bytes.byteLength<1||input.bytes.byteLength>MAX_UPLOAD_BYTES)throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_SIZE_INVALID");
     assertUploadSignature(input.bytes,mediaType);
     const sha256=digest(input.bytes);
     const fingerprint=digest(new TextEncoder().encode(JSON.stringify({
       organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,
-      onboardingId:input.onboardingId,documentType:input.documentType,mediaType,size:input.bytes.byteLength,sha256
+      onboardingId:input.onboardingId,documentType:input.documentType,documentExpiresAt:input.documentExpiresAt??null,mediaType,size:input.bytes.byteLength,sha256
     })));
     const scope:UploadIntentScope={tenantId:input.tenantId,organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,onboardingId:input.onboardingId,actorId:input.actorId};
-    const intent=await this.repository.reserve(scope,{idempotencyKey:input.idempotencyKey,fingerprint,documentType:input.documentType,mediaType,size:input.bytes.byteLength});
+    const intent=await this.repository.reserve(scope,{idempotencyKey:input.idempotencyKey,fingerprint,documentType:input.documentType,documentExpiresAt:input.documentExpiresAt,mediaType,size:input.bytes.byteLength});
     if(intent.status==="FINALIZED"){
       const result=await this.repository.finalize(scope,intent.id);
       return {intentId:intent.id,documentId:result.documentId,status:"FINALIZED",replayed:true};
