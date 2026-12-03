@@ -36,6 +36,9 @@ export class PostgresCommunityTontineMfSettlementRepository implements Community
   async savePrepared(organizationId: UUID, instruction: CommunityTontineMfSettlementInstruction): Promise<CommunityTontineMfSettlementInstruction> {
     if (!instruction.preparedBy) throw new Error("COMMUNITY_TONTINE_SETTLEMENT_PREPARER_REQUIRED");
     return this.db.transaction(async tx => {
+      await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);
+      await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)",[instruction.microfinanceId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[instruction.preparedBy]);
       const inserted = await tx.query(
         `INSERT INTO community_tontine_mf_settlement_instructions
          (id,organization_id,tontine_group_id,microfinance_id,payout_id,beneficiary_client_id,
@@ -90,7 +93,10 @@ export class PostgresCommunityTontineMfSettlementRepository implements Community
     approverId: UUID,
     expectedState: CommunityTontineMfSettlementInstruction["state"]
   ): Promise<CommunityTontineMfSettlementInstruction> {
-    const result = await this.db.query(
+    return this.db.transaction(async tx => {
+      await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[approverId]);
+      const result = await tx.query(
       `UPDATE community_tontine_mf_settlement_instructions
        SET approved_by=$3,last_actor_id=$3,state='approved',version=version+1,last_modified_at=now()
        WHERE organization_id=$1 AND id=$2 AND state=$4
@@ -126,8 +132,9 @@ export class PostgresCommunityTontineMfSettlementRepository implements Community
        RETURNING *`,
       [organizationId,instructionId,approverId,expectedState]
     );
-    const approvedRow = result.rows[0];
-    if (result.rows.length !== 1 || !approvedRow) throw new Error("COMMUNITY_TONTINE_SETTLEMENT_APPROVAL_CONFLICT");
-    return fromRow(approvedRow);
+      const approvedRow = result.rows[0];
+      if (result.rows.length !== 1 || !approvedRow) throw new Error("COMMUNITY_TONTINE_SETTLEMENT_APPROVAL_CONFLICT");
+      return fromRow(approvedRow);
+    });
   }
 }
