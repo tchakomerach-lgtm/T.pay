@@ -121,4 +121,13 @@ test("Construction read APIs require explicit non-financial read permissions",()
   }));
  }
  assert.equal(authorizeRoute({method:"POST",route:"/v1/construction/projects",authClass:"member"}).allowed,false);
+ const projectOnly={
+  userId:"20000000-0000-4000-8000-000000000003",
+  organizationId:"20000000-0000-4000-8000-000000000002",
+  sessionId:"session-btp-project-only",
+  permissions:["btp.project.read"]
+ } as const;
+ assert.throws(()=>assertAuthorized(projectOnly,{
+  organizationId:projectOnly.organizationId,requestedPermission:"btp.dashboard.read"
+ }),/FORBIDDEN/);
 });
