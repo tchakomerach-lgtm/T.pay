@@ -182,7 +182,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     for(const item of evidence){
       await service.addDocument({
         organizationId,groupId,microfinanceId:partnerId,onboardingId:draft.id,documentType:item.type,
-        privateObjectRef:item.ref,sha256:item.hash,mediaType:"application/pdf"
+        privateObjectRef:item.ref,sha256:item.hash,mediaType:"application/pdf",...(item.type==="LICENSE"?{expiresAt:new Date(Date.now()+365*24*60*60*1000).toISOString()}: {})
       },managerId);
     }
     await service.submit({organizationId,groupId,microfinanceId:partnerId,onboardingId:draft.id},managerId);
