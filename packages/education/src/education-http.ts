@@ -111,7 +111,8 @@ function route(path:string){
  return null;
 }
 function permissionFor(kind:string,method="POST",action=""):Permission{
- if(kind==="construction-read-dashboard"||kind==="construction-read-projects"||kind==="construction-read-project")return "btp.project.read";
+ if(kind==="construction-read-dashboard")return "btp.dashboard.read";
+ if(kind==="construction-read-projects"||kind==="construction-read-project")return "btp.project.read";
  if(kind==="construction-read-sites"||kind==="construction-read-site-diary")return "btp.site.read";
  if(kind==="construction-read-tasks")return "btp.schedule.read";
  if(kind==="construction-stream")return "btp.realtime.read";
