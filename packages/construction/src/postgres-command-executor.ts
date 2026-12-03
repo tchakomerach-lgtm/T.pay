@@ -42,7 +42,7 @@ function optionalUuid(payload: JsonRecord, key: string): string | null {
 
 function requiredDate(payload: JsonRecord, key: string): string {
   const value = requiredString(payload, key, 10);
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) throw new Error("BTP_EXECUTOR_DATE_INVALID:" + key);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error("BTP_EXECUTOR_DATE_INVALID:" + key);
   const parsed = new Date(value + "T00:00:00.000Z");
   if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) throw new Error("BTP_EXECUTOR_DATE_INVALID:" + key);
   return value;
