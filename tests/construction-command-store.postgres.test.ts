@@ -37,7 +37,10 @@ test("BTP-004 live PostgreSQL AI command executes, audits, replays idempotently 
     };
     const store = new PostgresConstructionCommandStore(pool);
     await store.reserveAiRequest(tenantId, organizationId, actorId, "request-limit-123456789");
-    await store.reserveAiRequest(tenantId, organizationId, actorId, "request-limit-123456789");
+    await assert.rejects(
+      store.reserveAiRequest(tenantId, organizationId, actorId, "request-limit-123456789"),
+      /BTP_AI_REQUEST_REPLAY/
+    );
     const executor = new PostgresConstructionCommandExecutor();
     const governance = new ConstructionCommandGovernance(store, executor, {
       now: () => new Date(),
