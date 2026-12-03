@@ -97,3 +97,58 @@ test("beneficiary slot repository uses conditional claim to prevent double assig
   assert.equal(slot.status, "eligible");
   assert.match(queries[0]!.text, /status='scheduled'/);
 });
+
+
+test("beneficiary payout persistence requires Financial Core evidence and is idempotent", async () => {
+  const queries: Array<{ text: string; values?: readonly unknown[] }> = [];
+  const db: TontineSqlExecutor = {
+    async query<Row = Record<string, unknown>>(text: string, values?: readonly unknown[]): Promise<{ rows: Row[]; rowCount?: number }> {
+      if (values === undefined) queries.push({ text });
+      else queries.push({ text, values });
+      return { rows: [{ id: uuid } as Row], rowCount: 1 };
+    },
+    async transaction(work) { return work(this); }
+  };
+  const repo = new PostgresTontineBeneficiarySlotRepository(db);
+
+  await assert.rejects(
+    repo.markPaid(uuid, uuid, {
+      paidAt: "2026-11-28T12:00:00.000Z",
+      ledgerTransactionId: "",
+      settlementReference: "settlement-1",
+      idempotencyKey: "payout-idempotency-123"
+    }),
+    /TONTINE_PAYOUT_SETTLEMENT_EVIDENCE_REQUIRED/
+  );
+  assert.equal(queries.length, 0);
+
+  await repo.markPaid(uuid, uuid, {
+    paidAt: "2026-11-28T12:00:00.000Z",
+    ledgerTransactionId: "ledger-tx-1",
+    settlementReference: "settlement-1",
+    idempotencyKey: "payout-idempotency-123"
+  });
+
+  assert.match(queries[0]!.text, /ledger_transaction_id=\$4/);
+  assert.match(queries[0]!.text, /settlement_reference=\$5/);
+  assert.match(queries[0]!.text, /payout_idempotency_key=\$6/);
+  assert.match(queries[0]!.text, /status='paid'/);
+  assert.match(queries[0]!.text, /paid_at=CASE WHEN status='eligible' THEN \$3 ELSE paid_at END/);
+  assert.match(queries[0]!.text, /status='eligible'/);
+  assert.deepEqual(queries[0]!.values, [
+    uuid, uuid, "2026-11-28T12:00:00.000Z", "ledger-tx-1", "settlement-1", "payout-idempotency-123"
+  ]);
+
+  await repo.markBeneficiaryPaid({
+    organizationId: uuid,
+    slotId: uuid,
+    paidAt: "2026-11-28T12:01:00.000Z",
+    ledgerTransactionId: "ledger-tx-2",
+    settlementReference: "settlement-2",
+    idempotencyKey: "payout-idempotency-678"
+  });
+  assert.match(queries[1]!.text, /WHERE organization_id=\$1 AND id=\$2/);
+  assert.deepEqual(queries[1]!.values, [
+    uuid, uuid, "2026-11-28T12:01:00.000Z", "ledger-tx-2", "settlement-2", "payout-idempotency-678"
+  ]);
+});

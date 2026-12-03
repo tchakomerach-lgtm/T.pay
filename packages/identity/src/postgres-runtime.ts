@@ -63,7 +63,8 @@ const COMMUNITY_PERMISSIONS = new Set<Permission>([
   "community.commission.propose.admin",
   "community.protection.verify",
   "community.protection.approve",
-  "community.protection.activate"
+  "community.protection.activate",
+  "community.tontine.invitation.accept"
 ]);
 
 function requiredString(row: Record<string, unknown>, key: string): string {

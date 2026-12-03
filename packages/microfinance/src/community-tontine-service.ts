@@ -9,7 +9,8 @@ export interface CommunityTontineRepository {
   findContributionByIdempotency(key: string): Promise<TontineContribution | undefined>;
   insertContribution(contribution: TontineContribution): Promise<void>;
   findBeneficiarySlot(id: UUID): Promise<TontineBeneficiarySlot | undefined>;
-  markBeneficiaryPaid(slotId: UUID, paidAt: string): Promise<void>;
+  /** Persist a payout as paid only after Financial Core returns a settled Ledger transaction. Must be idempotent on slotId and ledgerTransactionId. */
+  markBeneficiaryPaid(input: { organizationId: UUID; slotId: UUID; paidAt: string; ledgerTransactionId: string; settlementReference: string; idempotencyKey: string }): Promise<void>;
 }
 
 export interface TontineNotificationPort {
@@ -21,7 +22,22 @@ export interface TontineProviderPort {
   initiate(input: { contribution: TontineContribution }): Promise<{ providerReference: string; status: "pending" | "completed" }>;
 }
 
-export interface TontineClock { now(): string; }
+/** Financial Core is the sole authority allowed to settle a beneficiary payout and post its Ledger transaction. */
+export interface TontineFinancialCorePayoutPort {
+  settleBeneficiaryPayout(input: {
+    groupId: UUID;
+    beneficiarySlotId: UUID;
+    beneficiaryMemberId: UUID;
+    amountMinor: bigint;
+    currency: string;
+    idempotencyKey: string;
+    preparedBy?: UUID;
+    approvedBy?: UUID;
+  }): Promise<
+    | { status: "pending" }
+    | { status: "settled"; ledgerTransactionId: string; settlementReference: string; settledAt: string }
+  >;
+}
 
 export async function createContributionIntent(
   input: Omit<TontineContribution, "status">,
@@ -68,16 +84,55 @@ export async function settleBeneficiaryPayout(
   group: CommunityTontineGroup,
   slot: TontineBeneficiarySlot,
   rules: TontineRules,
-  input: { kycVerified: boolean; humanApproved: boolean; now?: string },
-  deps: { repository: CommunityTontineRepository; notifications: TontineNotificationPort; clock: TontineClock }
-): Promise<void> {
+  input: {
+    kycVerified: boolean;
+    humanApproved: boolean;
+    idempotencyKey: string;
+    preparedBy?: UUID;
+    approvedBy?: UUID;
+  },
+  deps: {
+    repository: Pick<CommunityTontineRepository, "markBeneficiaryPaid">;
+    financialCore: TontineFinancialCorePayoutPort;
+    notifications: TontineNotificationPort;
+  }
+): Promise<{ status: "pending" } | { status: "settled"; ledgerTransactionId: string; settlementReference: string }> {
+  if (slot.groupId !== group.id) throw new Error("TONTINE_PAYOUT_GROUP_MISMATCH");
+  // Organization scope is mandatory before Financial Core settlement and persistence.
+  if (!group.organizationId) throw new Error("TONTINE_ORGANIZATION_SCOPE_REQUIRED");
+  if (!/^[A-Za-z0-9._:-]{12,128}$/.test(input.idempotencyKey)) throw new Error("TONTINE_PAYOUT_IDEMPOTENCY_KEY_INVALID");
   assertPayoutAllowed(group, slot, rules, input.kycVerified, input.humanApproved);
-  await deps.repository.markBeneficiaryPaid(slot.id, input.now ?? deps.clock.now());
-  await deps.notifications.notify({
+  if (rules.requireHumanApprovalForPayout && (!input.preparedBy || !input.approvedBy || input.preparedBy === input.approvedBy)) {
+    throw new Error("TONTINE_PAYOUT_MAKER_CHECKER_REQUIRED");
+  }
+  const result = await deps.financialCore.settleBeneficiaryPayout({
     groupId: group.id,
-    type: "tontine.beneficiary.paid",
-    referenceId: slot.id
+    beneficiarySlotId: slot.id,
+    beneficiaryMemberId: slot.beneficiaryMemberId,
+    amountMinor: slot.amountTargetMinor,
+    currency: group.currency,
+    idempotencyKey: input.idempotencyKey,
+    ...(input.preparedBy ? { preparedBy: input.preparedBy } : {}),
+    ...(input.approvedBy ? { approvedBy: input.approvedBy } : {})
   });
+  if (result.status === "pending") {
+    await deps.notifications.notify({ groupId: group.id, type: "tontine.beneficiary.settlement_pending", referenceId: slot.id });
+    return { status: "pending" };
+  }
+  if (!result.ledgerTransactionId.trim() || !result.settlementReference.trim() || !Number.isFinite(Date.parse(result.settledAt))) {
+    throw new Error("TONTINE_FINANCIAL_CORE_SETTLEMENT_EVIDENCE_INVALID");
+  }
+  // The Financial Core idempotency key makes retries safe if persistence or notification fails after Ledger settlement.
+  await deps.repository.markBeneficiaryPaid({
+    organizationId: group.organizationId,
+    slotId: slot.id,
+    paidAt: result.settledAt,
+    ledgerTransactionId: result.ledgerTransactionId,
+    settlementReference: result.settlementReference,
+    idempotencyKey: input.idempotencyKey
+  });
+  await deps.notifications.notify({ groupId: group.id, type: "tontine.beneficiary.paid", referenceId: slot.id });
+  return { status: "settled", ledgerTransactionId: result.ledgerTransactionId, settlementReference: result.settlementReference };
 }
 
 export function reconcileExternalPayment(

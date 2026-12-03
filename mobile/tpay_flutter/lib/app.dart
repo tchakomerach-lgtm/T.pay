@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'api/tpay_api_client.dart';
 import 'community_tontine_screen.dart';
+import 'community_tontine_mf_screen.dart';
 
 const _brand = Color(0xff0f8f68);
 const _muted = Color(0xff718078);
@@ -281,6 +282,7 @@ class _TPayHomePageState extends State<TPayHomePage> {
     final home = module['id'] == 'home';
     final school = module['id'] == 'education';
     final tontine = module['id'] == 'tontine';
+    final microfinance = module['id'] == 'microfinance';
     return SafeArea(
       key: key,
       child: ListView(
@@ -336,6 +338,8 @@ class _TPayHomePageState extends State<TPayHomePage> {
             _schoolBody(),
           ] else if (tontine) ...[
             CommunityTontineScreen(apiClient: widget.apiClient),
+          ] else if (microfinance) ...[
+            CommunityTontineMfScreen(apiClient: widget.apiClient),
           ] else ...[
             Card(
               child: Padding(

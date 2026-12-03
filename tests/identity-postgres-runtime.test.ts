@@ -187,3 +187,10 @@ test("identity resolver rejects invalid, expired, and not-yet-valid session time
   }
   assert.equal(connections, 0);
 });
+
+
+test("community identity resolver admits the dedicated invitation acceptance grant", async () => {
+  const { pool } = fakePool({ grants: [{ permission: "community.tontine.invitation.accept" }] });
+  const context = await resolveCommunityTontineIdentity(pool, apiSession, now);
+  assert.deepEqual(context.permissions, ["community.tontine.invitation.accept"]);
+});

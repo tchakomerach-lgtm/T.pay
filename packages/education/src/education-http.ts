@@ -13,6 +13,11 @@ import { PostgresSchoolRealtimeStore } from "./postgres-realtime-store.js";
 import type { SchoolRealtimeMessage } from "./school-realtime.js";
 import { reconcileAttendance, claimWorkItem, resolveWorkItem, type AttendanceRecord, type WorkItem } from "./school-operations.js";
 import { assignService, transitionService, type ActorRef, type ServiceRequest } from "./actor-services.js";
+import { PostgresCommunityTontineMfAccessRepository } from "../../microfinance/src/community-tontine-mf-repositories.js";
+import { CommunityTontineMfStaffProvisioningService, PostgresCommunityTontineMfProvisioningRepository } from "../../microfinance/src/community-tontine-mf-provisioning.js";
+import { CommunityTontineMfPartnerUploadService, PostgresCommunityTontineMfPartnerUploadRepository } from "../../microfinance/src/community-tontine-mf-partner-upload.js";
+import type { CloudflareR2PrivateObjectStorage } from "../../microfinance/src/cloudflare-r2-private-object-storage.js";
+import { CommunityTontineMfPartnerOnboardingService, PostgresCommunityTontineMfPartnerOnboardingRepository } from "../../microfinance/src/community-tontine-mf-partner-onboarding.js";
 
 export interface SchoolAuthContext { principal: Principal; session: OrganizationSession; tenantId: string; }
 export interface SchoolApiDependencies {
@@ -23,12 +28,14 @@ export interface SchoolApiDependencies {
   realtime?: SchoolRealtimeHub;
   realtimeStore?: Pick<PostgresSchoolRealtimeStore,"replay"|"append">;
   corsOrigins?: readonly string[];
+  privateObjectStorage?: CloudflareR2PrivateObjectStorage;
 }
 const CORRELATION_ID=/^[A-Za-z0-9._:-]{1,128}$/;
 const IDEMPOTENCY_KEY=/^[A-Za-z0-9._:-]{12,128}$/;
 const MAX_URL_LENGTH=2048;
 const MAX_HEADER_VALUE_LENGTH=4096;
 const MAX_BODY_BYTES=1024*1024;
+const MAX_PRIVATE_UPLOAD_BYTES=15*1024*1024;
 const setSecurityHeaders=(res:ServerResponse)=>{
   res.setHeader("x-content-type-options","nosniff");
   res.setHeader("referrer-policy","no-referrer");
@@ -73,10 +80,46 @@ async function readBody(req:IncomingMessage):Promise<string>{
   }
   return out;
 }
+async function readBinaryBody(req:IncomingMessage):Promise<Uint8Array>{
+  const declaredLength=String(req.headers["content-length"]??"").trim();
+  if(declaredLength){
+    if(!/^\d+$/.test(declaredLength))throw new Error("CONTENT_LENGTH_INVALID");
+    const length=Number(declaredLength);
+    if(!Number.isSafeInteger(length))throw new Error("CONTENT_LENGTH_INVALID");
+    if(length>MAX_PRIVATE_UPLOAD_BYTES)throw new Error("PAYLOAD_TOO_LARGE");
+  }
+  const chunks:Buffer[]=[];let total=0;
+  for await(const chunk of req){
+    const bytes=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk);
+    total+=bytes.byteLength;
+    if(total>MAX_PRIVATE_UPLOAD_BYTES)throw new Error("PAYLOAD_TOO_LARGE");
+    chunks.push(bytes);
+  }
+  if(declaredLength&&Number(declaredLength)!==total)throw new Error("CONTENT_LENGTH_MISMATCH");
+  if(total<1)throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_SIZE_INVALID");
+  return new Uint8Array(Buffer.concat(chunks,total));
+}
 const parse=(s:string)=>s?JSON.parse(s):{};
 function route(path:string){
  const parts=path.split("/").filter(Boolean);
  if(parts[0]!=="v1")return null;
+ if(parts[1]==="community-tontine-mf"){
+   if(parts[2]==="groups"&&parts[3]&&parts[4]==="partners"&&parts[5]){
+     if(parts.length===7&&parts[6]==="invitations")return ["community-mf-invite",parts[3],parts[5]] as const;
+     if(parts.length===9&&parts[6]==="invitations"&&parts[8]==="revoke")return ["community-mf-invitation",parts[3],parts[5],parts[7]] as const;
+     if(parts.length===7&&parts[6]==="onboarding")return ["community-mf-onboarding-list",parts[3],parts[5]] as const;
+     if(parts.length===8&&parts[6]==="onboarding"&&parts[7]==="drafts")return ["community-mf-onboarding-create",parts[3],parts[5]] as const;
+     if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="contract")return ["community-mf-contract-attach",parts[3],parts[5],parts[7]] as const;
+     if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="submit")return ["community-mf-onboarding-submit",parts[3],parts[5],parts[7]] as const;
+     if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&["start-review","approve","reject","suspend","revoke"].includes(parts[8]??""))return ["community-mf-onboarding-"+parts[8],parts[3],parts[5],parts[7]] as const;
+     if(parts.length===11&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="documents"&&parts[9]&&parts[10]==="review")return ["community-mf-document-review",parts[3],parts[5],parts[7],parts[9]] as const;
+     if(parts.length===8&&parts[6]==="onboarding"&&parts[7])return ["community-mf-onboarding-detail",parts[3],parts[5],parts[7]] as const;
+     if(parts.length===9&&parts[6]==="onboarding"&&parts[7]&&parts[8]==="documents")return ["community-mf-document-upload",parts[3],parts[5],parts[7]] as const;
+     if(parts.length===9&&parts[6]==="access"&&parts[8]==="revoke")return ["community-mf-access-revoke",parts[3],parts[5],parts[7]] as const;
+   }
+   if(parts[2]==="invitations"&&parts[3]&&parts[4]==="accept"&&parts.length===5)return ["community-mf-accept",parts[3]] as const;
+   if(parts[2]==="groups"&&parts[3]&&parts.length===5&&["portfolio","reconciliation"].includes(parts[4]??""))return ["community-mf-"+parts[4],parts[3]] as const;
+ }
  if(parts[1]==="tontine"&&parts[2]==="groups"){
    if(parts.length===3)return ["tontine-groups"] as const;
    if(parts.length===5&&parts[3]&&parts[4]==="commission-policies")return ["tontine-commission",parts[3]] as const;
@@ -99,6 +142,18 @@ function route(path:string){
 function permissionFor(kind:string,method="POST",action=""):Permission{
  if(kind==="actor")return "org.read";
  if(kind.startsWith("tontine-")&&method==="GET")return "community.tontine.read";
+ if(kind==="community-mf-accept")return "community.tontine.invitation.accept";
+ if(["community-mf-onboarding-list","community-mf-onboarding-detail","community-mf-portfolio","community-mf-reconciliation"].includes(kind)){
+   if(method!=="GET")throw new Error("COMMUNITY_TONTINE_MF_READ_METHOD_REQUIRED");
+   return "community.tontine.read";
+ }
+ if(kind==="community-mf-document-review"){if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_COMMAND_METHOD_REQUIRED");return "community.admission.decide";}
+ if(["community-mf-onboarding-start-review","community-mf-onboarding-approve","community-mf-onboarding-reject","community-mf-onboarding-suspend","community-mf-onboarding-revoke"].includes(kind)){if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_COMMAND_METHOD_REQUIRED");return "community.admission.decide";}
+ if(["community-mf-invite","community-mf-invitation","community-mf-access-revoke","community-mf-document-upload","community-mf-onboarding-create","community-mf-contract-attach","community-mf-onboarding-submit"].includes(kind)){
+   if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_COMMAND_METHOD_REQUIRED");
+   return "community.members.manage";
+ }
+ if(kind.startsWith("community-mf-"))throw new Error("COMMUNITY_TONTINE_MF_PERMISSION_UNMAPPED");
  if(kind==="tontine-groups")return "community.groups.manage";
  if(kind==="tontine-commission")return "community.commission.propose.admin";
  if(kind==="tontine-role")return "community.members.manage";
@@ -116,16 +171,17 @@ export interface SchoolApiServerOptions { serverFactory?: (handler:(req:Incoming
 export function createSchoolApiServer(deps:SchoolApiDependencies, options:SchoolApiServerOptions={}){
  const serverFactory=options.serverFactory??((handler)=>(createServer(handler)));
  return serverFactory(async(req,res)=>{
-  const correlationId=String(req.headers["x-correlation-id"]??newCorrelationId());
+  const requestedCorrelationId=String(req.headers["x-correlation-id"]??"");
+  const correlationId=CORRELATION_ID.test(requestedCorrelationId)?requestedCorrelationId:newCorrelationId();
   try{
-   if(!CORRELATION_ID.test(correlationId))throw new Error("API_CORRELATION_ID_INVALID");
    setSecurityHeaders(res);
    const rawUrl=String(req.url??"/");
    if(rawUrl.length>MAX_URL_LENGTH)throw new Error("API_URL_TOO_LONG");
-   for(const [name,value] of Object.entries(req.headers)){
+   for(const value of Object.values(req.headers)){
      const values=Array.isArray(value)?value:value===undefined?[]:[value];
-     for(const item of values)if(String(item).length>MAX_HEADER_VALUE_LENGTH)throw new Error("API_HEADER_TOO_LARGE:"+name);
+     for(const item of values)if(String(item).length>MAX_HEADER_VALUE_LENGTH)throw new Error("API_HEADER_TOO_LARGE");
    }
+   if(requestedCorrelationId && !CORRELATION_ID.test(requestedCorrelationId))throw new Error("API_CORRELATION_ID_INVALID");
    const method=(req.method??"GET").toUpperCase(), path=(rawUrl.split("?")[0]??"/"), r=route(path);
    const origin=String(req.headers.origin??"").trim();
    if(origin){
@@ -135,7 +191,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      res.setHeader("access-control-allow-origin",origin);
      res.setHeader("vary","Origin");
      res.setHeader("access-control-allow-methods","GET,POST,OPTIONS");
-     res.setHeader("access-control-allow-headers","Authorization,Content-Type,Last-Event-ID,X-Correlation-ID,X-Idempotency-Key");
+     res.setHeader("access-control-allow-headers","Authorization,Content-Type,Last-Event-ID,X-Correlation-ID,X-Idempotency-Key,X-Tpay-Document-Type,X-Tpay-Document-Expires-At");
      res.setHeader("access-control-expose-headers","X-Correlation-ID");
      res.setHeader("access-control-max-age","600");
      if(method==="OPTIONS"){res.statusCode=204;res.end();return;}
@@ -148,7 +204,13 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    if(!routeAuth.allowed)throw new Error(routeAuth.reason);
    const organizationId=auth.principal.organizationId; if(!auth.tenantId)throw new Error("TENANT_CONTEXT_REQUIRED");
    if(!organizationId)throw new Error("ORGANIZATION_CONTEXT_REQUIRED");
-   assertAuthorized(auth.principal,{organizationId,requestedPermission:permissionFor(r[0],method,r[3]??"")});
+   const requiredPermission=permissionFor(r[0],method,r[3]??"");
+   const onboardingRead=r[0].startsWith("community-mf-onboarding")&&method==="GET";
+   if(onboardingRead&&!auth.principal.permissions.includes("community.tontine.read")&&auth.principal.permissions.includes("community.admission.decide")){
+     assertAuthorized(auth.principal,{organizationId,requestedPermission:"community.admission.decide"});
+   }else{
+     assertAuthorized(auth.principal,{organizationId,requestedPermission:requiredPermission});
+   }
    if(r[0]==="stream"){
     if(method!=="GET")throw new Error("REALTIME_METHOD_NOT_ALLOWED");
     if(!deps.realtime)throw new Error("REALTIME_NOT_CONFIGURED");
@@ -192,6 +254,38 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
     }
     req.on("close",()=>unsubscribe());return;
    }
+   if(r[0]==="community-mf-document-upload"){
+     if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_COMMAND_METHOD_REQUIRED");
+     if(!deps.privateObjectStorage){json(res,503,buildApiError(new Error("COMMUNITY_TONTINE_MF_PRIVATE_STORAGE_NOT_CONFIGURED"),correlationId),correlationId);return;}
+     const groupId=String(r[1]??""),microfinanceId=String(r[2]??""),onboardingId=String(r[3]??"");
+     if(![groupId,microfinanceId,onboardingId].every(value=>/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)))throw new Error("COMMUNITY_TONTINE_MF_SCOPE_REQUIRED");
+     const mediaType=String(req.headers["content-type"]??"").split(";")[0]?.trim().toLowerCase()??"";
+     const documentType=String(req.headers["x-tpay-document-type"]??"").trim();
+     const documentExpiresAt=String(req.headers["x-tpay-document-expires-at"]??"").trim()||undefined;
+     const idempotencyKey=String(req.headers["x-idempotency-key"]??"").trim();
+     if(!IDEMPOTENCY_KEY.test(idempotencyKey))throw new Error("API_IDEMPOTENCY_KEY_INVALID");
+     if(!["application/pdf","image/jpeg","image/png"].includes(mediaType))throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_MEDIA_TYPE_DENIED");
+     if(!["LICENSE","REGISTRATION_CERTIFICATE","SIGNATORY_MANDATE","CONTRACT_SIGNED","TAX_DOCUMENT","OTHER"].includes(documentType))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_TYPE_INVALID");
+     if(req.headers["content-encoding"]&&req.headers["content-encoding"]!=="identity")throw new Error("COMMUNITY_TONTINE_MF_UPLOAD_CONTENT_ENCODING_DENIED");
+     const bytes=await readBinaryBody(req);
+     const client=await deps.syncClient();
+     const executor:any={
+       query:client.query.bind(client),
+       transaction:async(work:(tx:any)=>Promise<unknown>)=>{
+         await client.query("BEGIN");
+         try{const result=await work(executor);await client.query("COMMIT");return result;}
+         catch(error){try{await client.query("ROLLBACK");}catch{};throw error;}
+       }
+     };
+     try{
+       const repository=new PostgresCommunityTontineMfPartnerUploadRepository(executor);
+       const service=new CommunityTontineMfPartnerUploadService(repository,deps.privateObjectStorage);
+       const result=await service.upload({tenantId:auth.tenantId,organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,onboardingId:onboardingId as any,actorId:auth.principal.userId as any,idempotencyKey,documentType,...(documentExpiresAt?{documentExpiresAt}:{}),mediaType,bytes});
+       const status=result.replayed?200:201;
+       json(res,status,buildApiSuccess("v1",correlationId,{document:{id:result.documentId,status:result.status,replayed:result.replayed}}),correlationId);
+       return;
+     }finally{client.release?.();}
+   }
    const bodyText=await readBody(req);
    if(method!=="GET"){
      const contentType=(String(req.headers["content-type"]??"").split(";")[0] ?? "").trim().toLowerCase();
@@ -219,7 +313,203 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      res.statusCode=dedupe.statusCode??200;json(res,res.statusCode,{ok:true,replayed:true,requestId:dedupe.requestId},correlationId);return;
    }
    let data:unknown;
-   if(r[0].startsWith("tontine-")){
+   if(r[0].startsWith("community-mf-")){
+     if(["community-mf-invite","community-mf-accept","community-mf-invitation","community-mf-access-revoke"].includes(r[0])){
+       if(method!=="POST")throw new Error("COMMUNITY_TONTINE_MF_METHOD_NOT_ALLOWED");
+       const client=await deps.syncClient();
+       const executor:any={query:client.query.bind(client),transaction:async(work:(tx:any)=>Promise<unknown>)=>{
+         await client.query("BEGIN");
+         try{const result=await work(executor);await client.query("COMMIT");return result;}
+         catch(error){try{await client.query("ROLLBACK");}catch{};throw error;}
+       }};
+       const accessRepository=new PostgresCommunityTontineMfAccessRepository(executor);
+       const provisioningRepository=new PostgresCommunityTontineMfProvisioningRepository(executor);
+       const provisioning=new CommunityTontineMfStaffProvisioningService(accessRepository,provisioningRepository,()=>deps.now?.()??new Date());
+       try{
+         if(r[0]==="community-mf-document-review"){
+           const groupId=String(r[1]??""),onboardingId=String(r[3]??""),documentId=String(r[4]??"");
+           if(!/^[0-9a-f-]{36}$/i.test(groupId)||!/^[0-9a-f-]{36}$/i.test(onboardingId)||!/^[0-9a-f-]{36}$/i.test(documentId))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_ID_INVALID");
+           const onboardingService=new CommunityTontineMfPartnerOnboardingService(new PostgresCommunityTontineMfPartnerOnboardingRepository(executor),()=>deps.now?.()??new Date(),deps.privateObjectStorage);
+           await onboardingService.reviewDocument({organizationId:organizationId as any,groupId:String(r[1]) as any,onboardingId:onboardingId as any,documentId:documentId as any,decision:String(body.decision??"") as any,reason:String(body.reason??"")},auth.principal.userId as any);
+           data={onboardingId,documentId,reviewed:true,decision:String(body.decision??"")};
+         }else if(["community-mf-onboarding-start-review","community-mf-onboarding-approve","community-mf-onboarding-reject","community-mf-onboarding-suspend","community-mf-onboarding-revoke"].includes(r[0])){
+           const groupId=String(r[1]??""),microfinanceId=String(r[2]??""),onboardingId=String(r[3]??"");
+           if(![groupId,microfinanceId,onboardingId].every(value=>/^[0-9a-f-]{36}$/i.test(value)))throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_ID_INVALID");
+           const onboardingService=new CommunityTontineMfPartnerOnboardingService(new PostgresCommunityTontineMfPartnerOnboardingRepository(executor),()=>deps.now?.()??new Date(),deps.privateObjectStorage);
+           const scope={organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,onboardingId:onboardingId as any};
+           let onboarding;
+           if(r[0]==="community-mf-onboarding-start-review")onboarding=await onboardingService.startReview(scope,auth.principal.userId as any);
+           else if(r[0]==="community-mf-onboarding-approve")onboarding=await onboardingService.approve({...scope,reason:String(body.reason??"")},auth.principal.userId as any);
+           else if(r[0]==="community-mf-onboarding-reject")onboarding=await onboardingService.reject({...scope,reason:String(body.reason??"")},auth.principal.userId as any);
+           else if(r[0]==="community-mf-onboarding-suspend")onboarding=await onboardingService.suspend({...scope,reason:String(body.reason??"")},auth.principal.userId as any);
+           else onboarding=await onboardingService.revoke({...scope,reason:String(body.reason??"")},auth.principal.userId as any);
+           data={onboarding};
+         }else if(r[0]==="community-mf-accept"){
+           const microfinanceId=String(body.microfinanceId??""),invitationId=String(r[1]??"");
+           if(!/^[0-9a-f-]{36}$/i.test(microfinanceId)||!/^[0-9a-f-]{36}$/i.test(invitationId))throw new Error("COMMUNITY_TONTINE_MF_SCOPE_REQUIRED");
+           const invitation=await provisioning.accept({tenantId:auth.tenantId,organizationId:organizationId as any,microfinanceId:microfinanceId as any,invitationId:invitationId as any,actorId:auth.principal.userId as any,token:String(body.token??""),consentVersion:String(body.consentVersion??"")});
+           data={invitation};
+         }else{
+           const groupId=String(r[1]??""),microfinanceId=String(r[2]??"");
+           if(!/^[0-9a-f-]{36}$/i.test(groupId)||!/^[0-9a-f-]{36}$/i.test(microfinanceId))throw new Error("COMMUNITY_TONTINE_MF_SCOPE_REQUIRED");
+           const manager=await accessRepository.getActive(organizationId as any,groupId as any,microfinanceId as any,"branch_manager",auth.principal.userId as any);
+           if(!manager)throw new Error("COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED");
+           if(r[0]==="community-mf-invite"){
+             const actorId=String(body.actorId??""),role=String(body.role??""),expiresAt=String(body.expiresAt??"");
+             if(!/^[0-9a-f-]{36}$/i.test(actorId))throw new Error("COMMUNITY_TONTINE_MF_INVITED_ACTOR_INVALID");
+             const created=await provisioning.invite(manager,{tenantId:auth.tenantId,organizationId:organizationId as any,tontineGroupId:groupId as any,microfinanceId:microfinanceId as any,invitedActorId:actorId as any,role:role as any,expiresAt},auth.principal.userId as any);
+             data={invitation:created.invitation,oneTimeToken:created.token,delivery:"caller_must_deliver_over_an_approved_secure_channel"};
+           }else if(r[0]==="community-mf-invitation"){
+             const invitationId=String(r[3]??"");
+             if(!/^[0-9a-f-]{36}$/i.test(invitationId))throw new Error("COMMUNITY_TONTINE_MF_INVITATION_ID_INVALID");
+             await provisioning.revoke(manager,{tenantId:auth.tenantId,organizationId:organizationId as any,microfinanceId:microfinanceId as any,invitationId:invitationId as any},auth.principal.userId as any);
+             data={revoked:true,invitationId};
+           }else if(r[0]==="community-mf-onboarding-create"){
+             const onboardingService=new CommunityTontineMfPartnerOnboardingService(new PostgresCommunityTontineMfPartnerOnboardingRepository(executor),()=>deps.now?.()??new Date(),deps.privateObjectStorage);
+             const onboarding=await onboardingService.createDraftShell({
+               organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,
+               legalName:String(body.legalName??""),registrationNumber:String(body.registrationNumber??""),
+               countryCode:String(body.countryCode??"").toUpperCase(),
+               ...(body.contactEmail?{contactEmail:String(body.contactEmail)}:{}),
+               ...(body.contactPhone?{contactPhone:String(body.contactPhone)}:{})
+             },auth.principal.userId as any);
+             data={onboarding};
+           }else if(r[0]==="community-mf-contract-attach"){
+             const onboardingId=String(r[3]??""),documentId=String(body.documentId??"");
+             const signatoryActorId=String(body.partnerSignatoryActorId??"");
+             if(!/^[0-9a-f-]{36}$/i.test(onboardingId)||!/^[0-9a-f-]{36}$/i.test(documentId)||!/^[0-9a-f-]{36}$/i.test(signatoryActorId))throw new Error("COMMUNITY_TONTINE_MF_CONTRACT_EVIDENCE_INVALID");
+             const onboardingService=new CommunityTontineMfPartnerOnboardingService(new PostgresCommunityTontineMfPartnerOnboardingRepository(executor),()=>deps.now?.()??new Date(),deps.privateObjectStorage);
+             await onboardingService.attachSignedContract({
+               organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,
+               onboardingId:onboardingId as any,documentId:documentId as any,
+               contractVersion:String(body.contractVersion??""),partnerSignatoryActorId:signatoryActorId as any,
+               partnerSignedAt:String(body.partnerSignedAt??"")
+             },auth.principal.userId as any);
+             data={onboardingId,contractAttached:true};
+           }else if(r[0]==="community-mf-onboarding-submit"){
+             const onboardingId=String(r[3]??"");
+             if(!/^[0-9a-f-]{36}$/i.test(onboardingId))throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_ID_INVALID");
+             const onboardingService=new CommunityTontineMfPartnerOnboardingService(new PostgresCommunityTontineMfPartnerOnboardingRepository(executor),()=>deps.now?.()??new Date(),deps.privateObjectStorage);
+             const onboarding=await onboardingService.submit({organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,onboardingId:onboardingId as any},auth.principal.userId as any);
+             data={onboarding};
+           }else{
+             const accessId=String(r[3]??"");
+             if(!/^[0-9a-f-]{36}$/i.test(accessId))throw new Error("COMMUNITY_TONTINE_MF_ACCESS_ID_INVALID");
+             await provisioning.revokeAgentAccess(manager,{organizationId:organizationId as any,groupId:groupId as any,microfinanceId:microfinanceId as any,accessId:accessId as any},auth.principal.userId as any);
+             data={revoked:true,accessId};
+           }
+         }
+       }finally{client.release?.();}
+     }else{
+     if(method!=="GET")throw new Error("COMMUNITY_TONTINE_MF_METHOD_NOT_ALLOWED");
+     const groupId=String(r[1]??"");
+     const url=new URL("https://tpay.invalid"+rawUrl);
+     const microfinanceId=String(r[2]??url.searchParams.get("microfinanceId")??"");
+     if(!/^[0-9a-f-]{36}$/i.test(groupId)||!/^[0-9a-f-]{36}$/i.test(microfinanceId))throw new Error("COMMUNITY_TONTINE_MF_SCOPE_REQUIRED");
+     const client=await deps.syncClient();
+     try{
+       await client.query("BEGIN");
+       await client.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);
+       await client.query("SELECT set_config('tpay.microfinance_id',$1,true)",[microfinanceId]);
+       await client.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[auth.principal.userId]);
+       const grant=await client.query(
+         `SELECT id,role,actor_id FROM community_tontine_mf_access
+          WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3
+            AND actor_id=$4 AND status='active' AND (expires_at IS NULL OR expires_at>now())
+          ORDER BY CASE WHEN $5::boolean AND role='branch_manager' THEN 0
+                             WHEN $6::boolean AND role='reconciliation_officer' THEN 0 ELSE 1 END,
+                   created_at DESC LIMIT 1 FOR SHARE`,
+         [organizationId,groupId,microfinanceId,auth.principal.userId,r[0].startsWith("community-mf-onboarding"),r[0]==="community-mf-reconciliation"]
+       );
+       const grantedRole=String(grant.rows[0]?.role??"");
+       if(r[0]==="community-mf-reconciliation"&&(!grant.rows[0]||!["reconciliation_officer","branch_manager"].includes(grantedRole)))throw new Error("API_AUTH_INSUFFICIENT");
+       if(r[0].startsWith("community-mf-onboarding")&&grantedRole!=="branch_manager"){
+         const communityAdmin=await client.query(
+           "SELECT id FROM community_tontine_role_grants WHERE organization_id=$1 AND group_id=$2 AND actor_id=$3 AND role IN ('FOUNDER','COMMUNITY_ADMIN') AND revoked_at IS NULL AND valid_from<=now() AND expires_at>now() LIMIT 1",
+           [organizationId,groupId,auth.principal.userId]
+         );
+         if(!communityAdmin.rows[0])throw new Error("API_AUTH_INSUFFICIENT");
+       }
+       if(!grant.rows[0]&&!r[0].startsWith("community-mf-onboarding"))throw new Error("API_AUTH_INSUFFICIENT");
+       if(r[0]==="community-mf-onboarding-list"){
+         const result=await client.query(
+           `SELECT id,legal_name,registration_number,country_code,status,submitted_at,created_at,last_modified_at,version,(contract_document_ref IS NOT NULL) AS contract_attached
+            FROM community_tontine_mf_partner_onboarding
+            WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3
+            ORDER BY created_at DESC,id DESC LIMIT 100`,
+           [organizationId,groupId,microfinanceId]
+         );
+         data={items:result.rows};
+       }else if(r[0]==="community-mf-onboarding-detail"){
+         const onboardingId=String(r[3]??"");
+         if(!/^[0-9a-f-]{36}$/i.test(onboardingId))throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_ID_INVALID");
+         const result=await client.query(
+           `SELECT id,legal_name,registration_number,country_code,status,submitted_at,created_at,last_modified_at,
+             community_approved_at,decision_reason,version,(contract_document_ref IS NOT NULL) AS contract_attached
+            FROM community_tontine_mf_partner_onboarding
+            WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3 AND id=$4`,
+           [organizationId,groupId,microfinanceId,onboardingId]
+         );
+         const onboarding=result.rows[0];
+         if(!onboarding)throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_FOUND");
+         const documents=await client.query(
+           `SELECT id,document_type,review_status,uploaded_at,expires_at,supersedes_document_id,document_version,reviewed_at,review_reason
+            FROM community_tontine_mf_partner_documents
+            WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3
+            ORDER BY uploaded_at,id`,
+           [organizationId,groupId,onboardingId]
+         );
+         const kyc=await client.query(
+           "SELECT (o.status='APPROVED' AND public.community_tontine_mf_partner_kyc_valid(o.organization_id,o.tontine_group_id,o.microfinance_id)) AS valid FROM community_tontine_mf_partner_onboarding o WHERE o.organization_id=$1 AND o.tontine_group_id=$2 AND o.microfinance_id=$3 AND o.id=$4",
+           [organizationId,groupId,microfinanceId,onboardingId]
+         );
+         data={onboarding,documents:documents.rows,kycValid:kyc.rows[0]?.valid===true};
+       }else if(r[0]==="community-mf-portfolio"){
+         const result=await client.query(
+           `WITH scoped_group AS (
+             SELECT id,organization_id,currency FROM tontine_groups WHERE organization_id=$1 AND id=$2
+           ), scoped_members AS (
+             SELECT m.id,m.organization_id,m.group_id,m.client_id,m.status FROM tontine_memberships m
+             JOIN scoped_group g ON g.id=m.group_id AND g.organization_id=m.organization_id
+             WHERE m.selected_microfinance_id=$3
+           ), contribution_summary AS (
+             SELECT COALESCE(SUM(s.expected_amount_minor) FILTER(WHERE s.due_status='due'),0) due_minor,
+                    COALESCE(SUM(tc.amount_minor) FILTER(WHERE tc.status='confirmed' AND receipt.receipt_id IS NOT NULL),0) confirmed_minor,
+                    COALESCE(SUM(tc.amount_minor) FILTER(WHERE tc.status='pending'),0) pending_minor,
+                    COUNT(*) FILTER(WHERE s.due_status='missed')::int missed_count
+             FROM tontine_member_schedules s JOIN scoped_members m ON m.id=s.membership_id AND m.organization_id=s.organization_id
+             LEFT JOIN tontine_contributions tc ON tc.id=s.contribution_id AND tc.organization_id=s.organization_id AND tc.group_id=m.group_id AND tc.membership_id=m.id
+             LEFT JOIN tontine_receipts receipt ON receipt.organization_id=tc.organization_id AND receipt.contribution_id=tc.id AND receipt.currency=tc.currency
+           ), payout_summary AS (
+             SELECT COALESCE(SUM(slot.amount_target_minor) FILTER(WHERE slot.status IN ('scheduled','eligible')),0) scheduled_minor,
+                    COALESCE(SUM(slot.amount_target_minor) FILTER(WHERE slot.status='eligible'),0) eligible_minor,
+                    COUNT(*) FILTER(WHERE slot.status='blocked')::int exception_count
+             FROM tontine_beneficiary_slots slot JOIN scoped_group g ON g.id=slot.group_id AND g.organization_id=slot.organization_id
+             JOIN tontine_memberships beneficiary ON beneficiary.id=slot.beneficiary_membership_id AND beneficiary.organization_id=slot.organization_id AND beneficiary.group_id=slot.group_id
+             WHERE beneficiary.selected_microfinance_id=$3
+           ) SELECT g.id tontine_group_id,$3::uuid microfinance_id,g.currency,
+             (SELECT COUNT(*)::int FROM scoped_members WHERE status='active') active_members,
+             cs.due_minor,cs.confirmed_minor,cs.pending_minor,cs.missed_count,ps.scheduled_minor,ps.eligible_minor,ps.exception_count
+           FROM scoped_group g CROSS JOIN contribution_summary cs CROSS JOIN payout_summary ps`,
+           [organizationId,groupId,microfinanceId]
+         );
+         const row=result.rows[0];
+         if(!row)throw new Error("COMMUNITY_TONTINE_GROUP_NOT_FOUND");
+         data={portfolio:{tontineGroupId:row.tontine_group_id,microfinanceId:row.microfinance_id,currency:row.currency,activeMembers:Number(row.active_members),dueContributionMinor:String(row.due_minor),confirmedContributionMinor:String(row.confirmed_minor),pendingContributionMinor:String(row.pending_minor),missedContributionCount:Number(row.missed_count),scheduledPayoutMinor:String(row.scheduled_minor),eligiblePayoutMinor:String(row.eligible_minor),unsettledExceptionCount:Number(row.exception_count)}};
+       }else{
+         const rows=await client.query(
+           `SELECT id,tontine_group_id,microfinance_id,external_reference,expected_minor,observed_minor,currency,state,opened_at
+            FROM community_tontine_mf_reconciliation WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3
+              AND state IN ('open','investigating','escalated') ORDER BY opened_at ASC,id ASC LIMIT 200`,
+           [organizationId,groupId,microfinanceId]
+         );
+         data={items:rows.rows.map(row=>({...row,expected_minor:String(row.expected_minor),observed_minor:String(row.observed_minor)}))};
+       }
+       await client.query("COMMIT");
+     }catch(error){try{await client.query("ROLLBACK");}catch{};throw error;}
+     finally{client.release?.();}
+     }
+   } else if(r[0].startsWith("tontine-")){
      const client=await deps.syncClient();
      const now=(deps.now??(()=>new Date()))().toISOString();
      try{
@@ -543,6 +833,6 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    if(dedupe?.status==="reserved")await gateway.completeIdempotency({requestId:dedupe.requestId,state:"succeeded",responseHash:canonicalRequestHash("RESPONSE",path,JSON.stringify(response)),statusCode:200});
    await gateway.audit({organizationId,requestId:dedupe?.requestId??correlationId,route:path,actorId:auth.principal.userId,authClass:"member",outcome:"accepted",correlationId,metadata:JSON.stringify({method,path})});
    json(res,200,response,correlationId);
-  }catch(error){const status=String(error).startsWith("Error: FORBIDDEN")?403:400;json(res,status,buildApiError(error,correlationId),correlationId);}
+  }catch(error){const envelope=buildApiError(error,correlationId);const status=envelope.status===500?(String(error).startsWith("Error: FORBIDDEN")?403:400):envelope.status;json(res,status,{...envelope,status},correlationId);}
  });
 }

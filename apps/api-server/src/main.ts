@@ -10,6 +10,7 @@ import type { PostgresTransactionClient } from "../../../packages/education/src/
 import { PostgresSchoolRealtimeStore } from "../../../packages/education/src/postgres-realtime-store.js";
 import { SchoolRealtimeHub } from "../../../packages/education/src/school-realtime.js";
 import type { Permission } from "../../../packages/security/src/policy.js";
+import { CloudflareR2PrivateObjectStorage } from "../../../packages/microfinance/src/cloudflare-r2-private-object-storage.js";
 
 const REQUIRED_ENV=["TPAY_DATABASE_URL","TPAY_TLS_KEY_FILE","TPAY_TLS_CERT_FILE"] as const;
 const permissionSet=new Set<Permission>([
@@ -17,7 +18,7 @@ const permissionSet=new Set<Permission>([
   "finance.approve","ledger.read","ledger.post","audit.read","security.manage",
   "community.tontine.read","community.groups.manage","community.members.manage","community.admission.decide",
   "community.contribution.initiate","community.governance.propose","community.governance.vote",
-  "community.payout.approve","community.dispute.manage",
+  "community.payout.approve","community.dispute.manage","community.tontine.invitation.accept",
   "community.commission.propose.tpay","community.commission.propose.microfinance","community.commission.propose.admin"
 ]);
 
@@ -83,7 +84,7 @@ async function authenticateFactory(pool:Pool){
       throw new Error("AUTH_SESSION_INVALID");
     }
     const requestPath=String(request.url??"/").split("?")[0]??"/";
-    if(requestPath==="/v1/tontine"||requestPath.startsWith("/v1/tontine/")){
+    if(requestPath==="/v1/tontine"||requestPath.startsWith("/v1/tontine/")||requestPath==="/v1/community-tontine-mf"||requestPath.startsWith("/v1/community-tontine-mf/")){
       const identity=await resolveCommunityTontineIdentity(pool,{
         sessionId:validated.sessionId,
         actorId:validated.actorId,
@@ -158,6 +159,10 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
   });
   try{
     await pool.query("SELECT 1");
+    const r2Required=["TPAY_R2_ACCOUNT_ID","TPAY_R2_ACCESS_KEY_ID","TPAY_R2_SECRET_ACCESS_KEY","TPAY_R2_BUCKET"] as const;
+    const r2Configured=r2Required.filter(name=>Boolean(process.env[name]?.trim())).length;
+    const privateObjectStorage=r2Configured===r2Required.length?CloudflareR2PrivateObjectStorage.fromEnv():undefined;
+    if(r2Configured>0&&r2Configured<r2Required.length)console.warn("TPAY_R2_CONFIGURATION_INCOMPLETE; private document uploads disabled");
     const authenticate=await authenticateFactory(pool);
     const realtime=new SchoolRealtimeHub(Number(process.env.TPAY_REALTIME_QUEUE_LIMIT??"100"));
     const server=createSchoolApiServer({
@@ -166,6 +171,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
       syncClient:()=>new PooledTransactionClient(pool),
       realtime,
       corsOrigins:config.webOrigins,
+      ...(privateObjectStorage ? {privateObjectStorage} : {}),
       realtimeStore:{
         append:async(event)=>{
           const client=new PooledTransactionClient(pool);
@@ -185,8 +191,8 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
           cert:tlsCert,
           minVersion:"TLSv1.3"
         },handler);
-        server.requestTimeout=30000;
-        server.headersTimeout=10000;
+        server.requestTimeout=120000;
+        server.headersTimeout=15000;
         server.keepAliveTimeout=5000;
         server.maxHeadersCount=100;
         server.maxRequestsPerSocket=100;

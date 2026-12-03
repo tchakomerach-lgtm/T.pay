@@ -31,7 +31,7 @@ test("P047 HTTP rejects oversized payloads and malformed realtime cursors",async
  await new Promise<void>(resolve=>server.listen(0,resolve)); const port=(server.address() as any).port;
  try{
   const oversized=await fetch(`http://127.0.0.1:${port}/v1/education/attendance`,{method:"POST",headers:{"content-type":"application/json","x-idempotency-key":"047-large"},body:JSON.stringify({blob:"x".repeat(1024*1024+1)})});
-  assert.equal(oversized.status,400); const oversizedBody=await oversized.json() as any; assert.equal(oversizedBody.code,"PAYLOAD_TOO_LARGE");
+  assert.equal(oversized.status,413); const oversizedBody=await oversized.json() as any; assert.equal(oversizedBody.code,"PAYLOAD_TOO_LARGE");
   const malformed=await fetch(`http://127.0.0.1:${port}/v1/education/events/stream`,{headers:{"last-event-id":"not-a-sequence"}});
   assert.equal(malformed.status,400);
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
@@ -65,13 +65,17 @@ test("P049 fortress request envelope rejects oversized URL/header and emits hard
  await new Promise<void>(resolve=>server.listen(0,resolve)); const port=(server.address() as any).port;
  try{
   const longUrl=await fetch(`http://127.0.0.1:${port}/v1/education/actors/teacher-1?${"x".repeat(2048)}`);
-  assert.equal(longUrl.status,400);
+  assert.equal(longUrl.status,414);
 
   const longHeader=await fetch(`http://127.0.0.1:${port}/v1/education/actors/teacher-1`,{headers:{"x-correlation-id":"a".repeat(4097)}});
-  assert.equal(longHeader.status,400);
+  assert.equal(longHeader.status,431);
+  const longHeaderBody=await longHeader.json() as any;
+  assert.equal(longHeaderBody.code,"API_HEADER_TOO_LARGE");
+  assert.notEqual(longHeaderBody.correlationId,"a".repeat(4097));
+  assert.ok(String(longHeader.headers.get("x-correlation-id")??"").length<=128);
 
   const oversizedLength=await fetch(`http://127.0.0.1:${port}/v1/education/attendance`,{method:"POST",headers:{"content-type":"application/json","x-idempotency-key":"p049-length"},body:JSON.stringify({blob:"x".repeat(1024*1024+1)})});
-  assert.equal(oversizedLength.status,400); const oversizedLengthBody=await oversizedLength.json() as any; assert.equal(oversizedLengthBody.code,"PAYLOAD_TOO_LARGE");
+  assert.equal(oversizedLength.status,413); const oversizedLengthBody=await oversizedLength.json() as any; assert.equal(oversizedLengthBody.code,"PAYLOAD_TOO_LARGE");
 
   const sse=await fetch(`http://127.0.0.1:${port}/v1/education/events/stream`,{headers:{accept:"text/event-stream"}});
   assert.equal(sse.status,200);
@@ -79,5 +83,224 @@ test("P049 fortress request envelope rejects oversized URL/header and emits hard
   assert.equal(sse.headers.get("x-frame-options"),"DENY");
   assert.equal(sse.headers.get("cross-origin-resource-policy"),"same-origin");
   sse.body?.cancel();
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
+
+
+test("Community MF portfolio API binds the authenticated actor and tenant scope",async()=>{
+ const calls:any[]=[];
+ const scopedClient={
+  async query(sql:string,values:any[]=[]){
+   calls.push({sql,values});
+   if(sql.includes("SELECT id,role,actor_id FROM community_tontine_mf_access"))return {rows:[{id:"grant-1",role:"portfolio_manager",actor_id:"teacher-1"}],rowCount:1};
+   if(sql.includes("WITH scoped_group AS"))return {rows:[{tontine_group_id:"11111111-1111-4111-8111-111111111111",microfinance_id:"22222222-2222-4222-8222-222222222222",currency:"XOF",active_members:3,due_minor:"1500",confirmed_minor:"500",pending_minor:"1000",missed_count:0,scheduled_minor:"5000",eligible_minor:"0",exception_count:0}],rowCount:1};
+   return {rows:[],rowCount:0};
+  },
+  release(){}
+ };
+ const server=createSchoolApiServer({
+  db:{query:async()=>({rows:[],rowCount:0})} as any,
+  authenticate:async()=>({...auth(),principal:{...auth().principal,permissions:["community.tontine.read"] as any}}),
+  syncClient:()=>scopedClient as any
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve)); const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/11111111-1111-4111-8111-111111111111/portfolio?microfinanceId=22222222-2222-4222-8222-222222222222`);
+  const body=await response.json() as any;
+  assert.equal(response.status,200,JSON.stringify(body));
+  assert.equal(body.data.portfolio.activeMembers,3);
+  assert.equal(body.data.portfolio.confirmedContributionMinor,"500");
+  assert.deepEqual(calls[1].values,["org-1"]);
+  assert.deepEqual(calls[2].values,["22222222-2222-4222-8222-222222222222"]);
+  assert.deepEqual(calls[3].values,["teacher-1"]);
+  assert.deepEqual(calls[4].values,["org-1","11111111-1111-4111-8111-111111111111","22222222-2222-4222-8222-222222222222","teacher-1",false,false]);
+  assert.match(calls[4].sql,/actor_id=\$4/);
+  assert.match(calls[4].sql,/reconciliation_officer/);
+  assert.match(calls[5].sql,/selected_microfinance_id=\$3/);
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
+
+test("Community MF reconciliation endpoint denies portfolio-only roles",async()=>{
+ const scopedClient={
+  async query(sql:string){if(sql.includes("SELECT id,role,actor_id FROM community_tontine_mf_access"))return {rows:[{id:"grant-1",role:"portfolio_manager",actor_id:"teacher-1"}],rowCount:1};return {rows:[],rowCount:0};},
+  release(){}
+ };
+ const server=createSchoolApiServer({
+  db:{query:async()=>({rows:[],rowCount:0})} as any,
+  authenticate:async()=>({...auth(),principal:{...auth().principal,permissions:["community.tontine.read"] as any}}),
+  syncClient:()=>scopedClient as any
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve)); const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/11111111-1111-4111-8111-111111111111/reconciliation?microfinanceId=22222222-2222-4222-8222-222222222222`);
+  assert.equal(response.status,403);
+  const body=await response.json() as any;
+  assert.equal(body.code,"API_AUTH_INSUFFICIENT");
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
+
+
+test("Community MF staff invitation API requires a persisted branch_manager grant and returns a one-time token",async()=>{
+ const manager="11111111-1111-4111-8111-111111111111",org="22222222-2222-4222-8222-222222222222";
+ const group="33333333-3333-4333-8333-333333333333",partner="44444444-4444-4444-8444-444444444444";
+ const invited="55555555-5555-4555-8555-555555555555";
+ const calls:string[]=[];
+ const client:any={async query(sql:string){calls.push(sql);if(sql.includes("community_tontine_mf_partner_kyc_valid"))return {rows:[{valid:true}],rowCount:1};
+   if(sql.includes("FROM identity_actor_links invited_link"))return {rows:[{membership_id:"88888888-8888-4888-8888-888888888888",invited_subject_id:invited,invited_actor_id:invited,inviter_subject_id:manager,inviter_actor_id:manager,valid_from:new Date(Date.now()-60000).toISOString(),valid_until:new Date(Date.now()+3600000).toISOString()}],rowCount:1};
+   if(sql.includes("SELECT * FROM community_tontine_mf_access"))return {rows:[{id:"66666666-6666-4666-8666-666666666666",organization_id:org,tontine_group_id:group,microfinance_id:partner,actor_id:manager,role:"branch_manager",status:"active",granted_by:manager,created_at:new Date().toISOString()}],rowCount:1};
+   if(sql.includes("SELECT id FROM community_tontine_mf_access"))return {rows:[{id:"66666666-6666-4666-8666-666666666666"}],rowCount:1};
+   return {rows:[],rowCount:0};
+ },release(){}};
+ const server=createSchoolApiServer({
+  db:{async query(sql:string){return sql.startsWith("INSERT INTO api_request_deduplication")?{rows:[{id:"77777777-7777-4777-8777-777777777777"}],rowCount:1}:{rows:[],rowCount:1};}} as any,
+  authenticate:async()=>({principal:{userId:manager,organizationId:org,permissions:["community.members.manage"] as any,sessionId:"s1"},tenantId:"tenant-1",session:{sessionId:"s1",userId:manager,organizationId:org,createdAt:0,expiresAt:Date.now()+60000,assurance:"standard"}}),
+  syncClient:()=>client
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/${group}/partners/${partner}/invitations`,{
+   method:"POST",headers:{"content-type":"application/json","x-idempotency-key":"mf-invite-0001"},
+   body:JSON.stringify({actorId:invited,role:"kyc_officer",expiresAt:new Date(Date.now()+3600000).toISOString()})
+  });
+  const body=await response.json() as any;
+  assert.equal(response.status,200,JSON.stringify(body));
+  assert.equal(body.data.invitation.invitedActorId,invited);
+  assert.equal(body.data.invitation.status,"pending");
+  assert.equal(body.data.oneTimeToken.length,43);
+  assert.ok(calls.some(sql=>sql.includes("INSERT INTO community_tontine_mf_invitations")));
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
+
+test("Community MF staff invitation API rejects callers without a persisted branch_manager grant",async()=>{
+ const manager="11111111-1111-4111-8111-111111111111",org="22222222-2222-4222-8222-222222222222";
+ const group="33333333-3333-4333-8333-333333333333",partner="44444444-4444-4444-8444-444444444444";
+ const client:any={async query(sql:string){if(sql.includes("SELECT * FROM community_tontine_mf_access"))return {rows:[],rowCount:0};return {rows:[],rowCount:0};},release(){}};
+ const server=createSchoolApiServer({
+  db:{async query(sql:string){return sql.startsWith("INSERT INTO api_request_deduplication")?{rows:[{id:"77777777-7777-4777-8777-777777777777"}],rowCount:1}:{rows:[],rowCount:1};}} as any,
+  authenticate:async()=>({principal:{userId:manager,organizationId:org,permissions:["community.members.manage"] as any,sessionId:"s1"},tenantId:"tenant-1",session:{sessionId:"s1",userId:manager,organizationId:org,createdAt:0,expiresAt:Date.now()+60000,assurance:"standard"}}),
+  syncClient:()=>client
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/${group}/partners/${partner}/invitations`,{
+   method:"POST",headers:{"content-type":"application/json","x-idempotency-key":"mf-invite-0002"},
+   body:JSON.stringify({actorId:"55555555-5555-4555-8555-555555555555",role:"kyc_officer",expiresAt:new Date(Date.now()+3600000).toISOString()})
+  });
+  const body=await response.json() as any;
+  assert.equal(response.status,403);
+  assert.equal(body.code,"COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED");
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
+
+
+test("Community MF invitation mutation is denied at HTTP boundary without member-management permission",async()=>{
+ const org="22222222-2222-4222-8222-222222222222",group="33333333-3333-4333-8333-333333333333",partner="44444444-4444-4444-8444-444444444444";
+ let clientOpened=false;
+ const server=createSchoolApiServer({
+  db:{async query(){return {rows:[],rowCount:0};}} as any,
+  authenticate:async()=>({principal:{userId:"11111111-1111-4111-8111-111111111111",organizationId:org,permissions:["community.tontine.read"] as any,sessionId:"s1"},tenantId:"tenant-1",session:{sessionId:"s1",userId:"11111111-1111-4111-8111-111111111111",organizationId:org,createdAt:0,expiresAt:Date.now()+60000,assurance:"standard"}}),
+  syncClient:()=>{clientOpened=true;return {query:async()=>({rows:[],rowCount:0}),release(){}} as any;}
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/${group}/partners/${partner}/invitations`,{
+   method:"POST",headers:{"content-type":"application/json","x-idempotency-key":"mf-invite-denied-01"},
+   body:JSON.stringify({actorId:"55555555-5555-4555-8555-555555555555",role:"kyc_officer",expiresAt:new Date(Date.now()+3600000).toISOString()})
+  });
+  const body=await response.json() as any;
+  assert.equal(response.status,403);
+  assert.equal(body.code,"API_AUTH_INSUFFICIENT");
+  assert.equal(clientOpened,false,"HTTP permission denial occurs before opening a database workflow");
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
+
+
+test("Community MF invitation acceptance requires its dedicated permission",async()=>{
+ const org="22222222-2222-4222-8222-222222222222";
+ const invitation="33333333-3333-4333-8333-333333333333";
+ let clientOpened=false;
+ const server=createSchoolApiServer({
+  db:{async query(){return {rows:[],rowCount:0};}} as any,
+  authenticate:async()=>({principal:{userId:"11111111-1111-4111-8111-111111111111",organizationId:org,permissions:["community.tontine.read"] as any,sessionId:"s1"},tenantId:"tenant-1",session:{sessionId:"s1",userId:"11111111-1111-4111-8111-111111111111",organizationId:org,createdAt:0,expiresAt:Date.now()+60000,assurance:"standard"}}),
+  syncClient:()=>{clientOpened=true;return {query:async()=>({rows:[],rowCount:0}),release(){}} as any;}
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/invitations/${invitation}/accept`,{
+   method:"POST",headers:{"content-type":"application/json","x-idempotency-key":"mf-accept-denied-01"},
+   body:JSON.stringify({microfinanceId:"44444444-4444-4444-8444-444444444444",token:"opaque-token",consentVersion:"v1"})
+  });
+  const body=await response.json() as any;
+  assert.equal(response.status,403);
+  assert.equal(body.code,"API_AUTH_INSUFFICIENT");
+  assert.equal(clientOpened,false);
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
+
+
+test("Community MF document upload fails closed when private R2 storage is not configured",async()=>{
+ const managerAuth={...auth(),principal:{...auth().principal,permissions:["community.members.manage"] as any}};
+ const server=createSchoolApiServer({db:db() as any,authenticate:async()=>managerAuth,syncClient:()=>({query:async()=>({rows:[],rowCount:0}),release(){}}) as any});
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/22222222-2222-4222-8222-222222222222/partners/33333333-3333-4333-8333-333333333333/onboarding/44444444-4444-4444-8444-444444444444/documents`,{
+   method:"POST",headers:{"content-type":"application/pdf","x-idempotency-key":"private-upload-key-01","x-tpay-document-type":"LICENSE"},body:"%PDF-1.7"
+  });
+  const body=await response.json() as any;
+  assert.equal(response.status,503);
+  assert.equal(body.code,"COMMUNITY_TONTINE_MF_PRIVATE_STORAGE_NOT_CONFIGURED");
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
+
+
+test("Community MF binary upload enforces the 15 MiB streaming ceiling before opening PostgreSQL",async()=>{
+ const managerAuth={...auth(),principal:{...auth().principal,permissions:["community.members.manage"] as any}};
+ let databaseOpened=false;
+ const server=createSchoolApiServer({db:db() as any,authenticate:async()=>managerAuth,syncClient:()=>{databaseOpened=true;throw new Error("DATABASE_SHOULD_NOT_OPEN_FOR_OVERSIZE_BODY");},privateObjectStorage:{} as any});
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const oversized=new Uint8Array(15*1024*1024+1);
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/22222222-2222-4222-8222-222222222222/partners/33333333-3333-4333-8333-333333333333/onboarding/44444444-4444-4444-8444-444444444444/documents`,{
+   method:"POST",headers:{"content-type":"application/pdf","x-idempotency-key":"private-upload-key-02","x-tpay-document-type":"LICENSE"},body:oversized
+  });
+  const body=await response.json() as any;
+  assert.equal(response.status,413);
+  assert.equal(body.code,"PAYLOAD_TOO_LARGE");
+  assert.equal(databaseOpened,false);
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
+
+
+test("branch-manager member permission cannot review or approve partner evidence",async()=>{
+ const managerAuth={...auth(),principal:{...auth().principal,permissions:["community.members.manage"] as any}};
+ let databaseOpened=false;
+ const server=createSchoolApiServer({db:db() as any,authenticate:async()=>managerAuth,syncClient:()=>{databaseOpened=true;throw new Error("DATABASE_SHOULD_NOT_OPEN");}});
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/22222222-2222-4222-8222-222222222222/partners/33333333-3333-4333-8333-333333333333/onboarding/44444444-4444-4444-8444-444444444444/approve`,{
+   method:"POST",headers:{"content-type":"application/json","x-idempotency-key":"approval-denied-001"},body:JSON.stringify({reason:"Approval test"})
+  });
+  const body=await response.json() as any;
+  assert.equal(response.status,403);
+  assert.equal(body.code,"API_AUTH_INSUFFICIENT");
+  assert.equal(databaseOpened,false);
+ }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
+
+
+test("community admission decision makers can read onboarding evidence without branch-manager access",async()=>{
+ const reviewerAuth={...auth(),principal:{...auth().principal,permissions:["community.admission.decide"] as any}};
+ const client:any={async query(sql:string){
+  if(sql.includes("FROM community_tontine_role_grants"))return {rows:[{id:"community-admin-grant"}],rowCount:1};
+  if(sql.includes("FROM community_tontine_mf_partner_onboarding"))return {rows:[],rowCount:0};
+  return {rows:[],rowCount:0};
+ },release(){}};
+ const server=createSchoolApiServer({db:db() as any,authenticate:async()=>reviewerAuth,syncClient:()=>client});
+ await new Promise<void>(resolve=>server.listen(0,resolve));const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/22222222-2222-4222-8222-222222222222/partners/33333333-3333-4333-8333-333333333333/onboarding`);
+  const body=await response.json() as any;
+  assert.equal(response.status,200,JSON.stringify(body));
+  assert.deepEqual(body.data.items,[]);
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
 });

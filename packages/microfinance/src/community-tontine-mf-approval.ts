@@ -27,9 +27,9 @@ export class CommunityTontineMfApprovalService {
   ): Promise<CommunityTontineMfSettlementInstruction> {
     if (!approverId?.trim()) throw new Error("COMMUNITY_TONTINE_SETTLEMENT_APPROVER_REQUIRED");
     const persistedAccess = await this.accessRepository.getActive(
-      organizationId, instruction.tontineGroupId, instruction.microfinanceId, access.role
+      organizationId, instruction.tontineGroupId, instruction.microfinanceId, access.role, approverId
     );
-    if (!persistedAccess || persistedAccess.id !== access.id) throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_ACTIVE");
+    if (!persistedAccess || persistedAccess.id !== access.id || persistedAccess.actorId !== approverId) throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_ACTIVE");
     assertMfScope(persistedAccess, organizationId, instruction.tontineGroupId, instruction.microfinanceId, now);
     assertMfCapability(persistedAccess, "payout.approve");
     if (instruction.state !== "prepared") throw new Error("COMMUNITY_TONTINE_PAYOUT_NOT_PREPARED");

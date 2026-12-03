@@ -8,6 +8,8 @@ function fixture() {
   let protectionPolicy: Record<string,unknown>|null=null;
   const protectionEvidence: Array<Record<string,unknown>>=[];
   const sqlCalls: Array<{ sql: string; values?: unknown[] }> = [];
+  let partnerRole="branch_manager";
+  const onboardingId="88888888-8888-4888-8888-888888888888";
   const db = {
     async query(sql: string, values?: unknown[]) {
       sqlCalls.push({ sql, ...(values === undefined ? {} : { values }) });
@@ -33,6 +35,18 @@ function fixture() {
   const syncClient = {
     async query(sql: string, values?: unknown[]) {
       sqlCalls.push({ sql, ...(values === undefined ? {} : { values }) });
+      if (sql.startsWith("SELECT id,role,actor_id FROM community_tontine_mf_access")) {
+        return { rows: [{ id: "99999999-9999-4999-8999-999999999999", role: partnerRole, actor_id: values?.[3] }], rowCount: 1 };
+      }
+      if (sql.startsWith("SELECT id,legal_name,registration_number,country_code,status,submitted_at,created_at,last_modified_at,version")) {
+        return { rows: [{ id: onboardingId, legal_name: "Institution test", registration_number: "TG-REG-001", country_code: "TG", status: "SUBMITTED", submitted_at: "2026-11-29T10:00:00.000Z", created_at: "2026-11-29T09:00:00.000Z", last_modified_at: "2026-11-29T10:00:00.000Z", version: 2 }], rowCount: 1 };
+      }
+      if (sql.startsWith("SELECT id,legal_name,registration_number,country_code,status,submitted_at,created_at,last_modified_at,") && sql.includes("community_approved_at")) {
+        return { rows: [{ id: onboardingId, legal_name: "Institution test", registration_number: "TG-REG-001", country_code: "TG", status: "SUBMITTED", submitted_at: "2026-11-29T10:00:00.000Z", created_at: "2026-11-29T09:00:00.000Z", last_modified_at: "2026-11-29T10:00:00.000Z", community_approved_at: null, decision_reason: null, version: 2 }], rowCount: 1 };
+      }
+      if (sql.startsWith("SELECT id,document_type,review_status,uploaded_at,expires_at,supersedes_document_id,document_version,reviewed_at,review_reason")) {
+        return { rows: [{ id: "77777777-7777-4777-8777-777777777777", document_type: "LICENSE", review_status: "PENDING", uploaded_at: "2026-11-29T09:30:00.000Z", reviewed_at: null, review_reason: null }], rowCount: 1 };
+      }
       if (sql.startsWith("SELECT id FROM tontine_groups WHERE organization_id=$1 AND id=$2")) {
         const row = [...groups.values()].find(x => x.id === values?.[1]);
         return { rows: row ? [{ id: row.id }] : [], rowCount: row ? 1 : 0 };
@@ -131,8 +145,40 @@ function fixture() {
     syncClient: async () => syncClient as any,
     now: () => new Date("2026-11-17T07:00:00.000Z")
   });
-  return { server, sqlCalls, setActor:(id:string)=>{auth.principal.userId=id;auth.session.userId=id;} };
+  return { server, sqlCalls, setActor:(id:string)=>{auth.principal.userId=id;auth.session.userId=id;}, setPartnerRole:(role:string)=>{partnerRole=role;} };
 }
+
+
+test("Community Tontine MF partner onboarding reads require branch-manager scope and never expose private object references", async () => {
+  const { server, sqlCalls, setPartnerRole } = fixture();
+  await new Promise<void>(resolve => server.listen(0, resolve));
+  const port = (server.address() as any).port;
+  const groupId = "22222222-2222-4222-8222-222222222222";
+  const microfinanceId = "44444444-4444-4444-8444-444444444444";
+  try {
+    const list = await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/${groupId}/partners/${microfinanceId}/onboarding`);
+    const listBody = await list.json() as any;
+    assert.equal(list.status, 200, JSON.stringify(listBody));
+    assert.equal(listBody.data.items.length, 1);
+    assert.equal(listBody.data.items[0].status, "SUBMITTED");
+    assert.equal(JSON.stringify(listBody).includes("private_object_ref"), false);
+
+    const detail = await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/${groupId}/partners/${microfinanceId}/onboarding/88888888-8888-4888-8888-888888888888`);
+    const detailBody = await detail.json() as any;
+    assert.equal(detail.status, 200, JSON.stringify(detailBody));
+    assert.equal(detailBody.data.onboarding.id, "88888888-8888-4888-8888-888888888888");
+    assert.equal(detailBody.data.documents[0].document_type, "LICENSE");
+    assert.equal(JSON.stringify(detailBody).includes("private_object_ref"), false);
+
+    setPartnerRole("portfolio_manager");
+    const denied = await fetch(`http://127.0.0.1:${port}/v1/community-tontine-mf/groups/${groupId}/partners/${microfinanceId}/onboarding`);
+    assert.equal(denied.status, 403);
+    assert.ok(sqlCalls.some(call => call.sql.includes("set_config('tpay.microfinance_actor_id'")));
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  }
+});
 
 test("Community Tontine group create, idempotent replay and list use scoped PostgreSQL transactions", async () => {
   const { server, sqlCalls } = fixture();

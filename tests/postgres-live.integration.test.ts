@@ -8,6 +8,7 @@ import { applyMigrations } from "../packages/finance/src/postgres-migrations.js"
 import { PostgresDurableTontineSettlementRepository } from "../packages/finance/src/postgres-settlement-uow.js";
 import { executeDurableTontineSettlement } from "../packages/microfinance/src/tontine-settlement-uow.js";
 import { PostgresCommunityTontineMfSettlementRepository } from "../packages/microfinance/src/community-tontine-mf-settlement-repository.js";
+import { CommunityTontineMfPartnerOnboardingService, PostgresCommunityTontineMfPartnerOnboardingRepository, type PrivateObjectVerifier } from "../packages/microfinance/src/community-tontine-mf-partner-onboarding.js";
 
 const databaseUrl = process.env.TPAY_DATABASE_URL;
 
@@ -697,6 +698,8 @@ test("Community Tontine partner settlement is payout-bound, maker-checker protec
   const slotId = randomUUID();
   const payoutId = randomUUID();
   const microfinanceId = randomUUID();
+  let onboardingId = randomUUID();
+  const signatoryId = randomUUID();
   const preparerId = randomUUID();
   const approverId = randomUUID();
   const instructionId = randomUUID();
@@ -748,6 +751,53 @@ test("Community Tontine partner settlement is payout-bound, maker-checker protec
        VALUES ($1,$2,$3,$4,'member','active',now(),$5)`,
       [membershipId,organizationId,groupId,clientId,microfinanceId]
     );
+    await client.query(
+      "INSERT INTO community_tontine_mf_access(id,organization_id,tontine_group_id,microfinance_id,role,status,granted_by,actor_id,created_at) VALUES($1,$2,$3,$4,'branch_manager','active',$5,$6,now())",
+      [randomUUID(),organizationId,groupId,microfinanceId,approverId,preparerId]
+    );
+    await client.query(
+      "INSERT INTO community_tontine_role_grants(id,organization_id,group_id,actor_id,role,permissions,granted_by,valid_from,expires_at) VALUES($1,$2,$3,$4,'COMMUNITY_ADMIN','{}',$5,now()-interval '1 minute',now()+interval '1 day')",
+      [randomUUID(),organizationId,groupId,approverId,preparerId]
+    );
+    const onboardingVerifier:PrivateObjectVerifier={
+      verify:async input=>({privateObjectRef:input.privateObjectRef,sha256:input.expectedSha256,mediaType:input.expectedMediaType})
+    };
+    const onboardingService=new CommunityTontineMfPartnerOnboardingService(
+      new PostgresCommunityTontineMfPartnerOnboardingRepository(db as any),undefined,onboardingVerifier
+    );
+    const contractRef="tpay-private://settlement-live/"+onboardingId+"/contract";
+    const contractSha="a".repeat(64);
+    const onboarding=await onboardingService.createDraft({
+      organizationId:organizationId as never,groupId:groupId as never,microfinanceId:microfinanceId as never,
+      legalName:"Settlement partner test",registrationNumber:"TG-MF-"+onboardingId.slice(0,12),countryCode:"TG",
+      contractVersion:"settlement-v1",contractSha256:contractSha,contractDocumentRef:contractRef,
+      partnerSignatoryActorId:signatoryId as never,partnerSignedAt:new Date(Date.now()-60_000).toISOString()
+    },preparerId as never);
+    onboardingId=onboarding.id;
+    const evidence=[
+      {type:"LICENSE" as const,ref:"tpay-private://settlement-live/"+onboardingId+"/license",hash:"b".repeat(64),expiresAt:new Date(Date.now()+365*24*60*60*1000).toISOString()},
+      {type:"REGISTRATION_CERTIFICATE" as const,ref:"tpay-private://settlement-live/"+onboardingId+"/registration",hash:"c".repeat(64)},
+      {type:"SIGNATORY_MANDATE" as const,ref:"tpay-private://settlement-live/"+onboardingId+"/mandate",hash:"d".repeat(64)},
+      {type:"CONTRACT_SIGNED" as const,ref:contractRef,hash:contractSha}
+    ];
+    for(const item of evidence){
+      await onboardingService.addDocument({
+        organizationId:organizationId as never,groupId:groupId as never,microfinanceId:microfinanceId as never,
+        onboardingId:onboarding.id as never,documentType:item.type,privateObjectRef:item.ref,sha256:item.hash,
+        mediaType:"application/pdf",...(item.expiresAt?{expiresAt:item.expiresAt}:{})
+      },preparerId as never);
+    }
+    await onboardingService.submit({organizationId:organizationId as never,groupId:groupId as never,microfinanceId:microfinanceId as never,onboardingId:onboarding.id as never},preparerId as never);
+    await onboardingService.startReview({organizationId:organizationId as never,groupId:groupId as never,microfinanceId:microfinanceId as never,onboardingId:onboarding.id as never},approverId as never);
+    for(const item of evidence){
+      const documents=await client.query("SELECT id FROM community_tontine_mf_partner_documents WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3 AND document_type=$4",[organizationId,groupId,onboarding.id,item.type]);
+      await onboardingService.reviewDocument({
+        organizationId:organizationId as never,groupId:groupId as never,onboardingId:onboarding.id as never,
+        documentId:documents.rows[0].id as never,decision:"VERIFIED",reason:"Verified in settlement integration"
+      },approverId as never);
+    }
+    await onboardingService.approve({organizationId:organizationId as never,groupId:groupId as never,microfinanceId:microfinanceId as never,onboardingId:onboarding.id as never,reason:"KYC verified for settlement integration"},approverId as never);
+
     await client.query(
       `INSERT INTO tontine_cycles
        (id,organization_id,group_id,cycle_number,starts_on,ends_on,status,rules_version,minimum_amount_minor,currency,created_at)
@@ -844,6 +894,17 @@ test("Community Tontine partner settlement is payout-bound, maker-checker protec
     await client.query("ALTER TABLE community_tontine_mf_settlement_instructions DISABLE TRIGGER trg_community_tontine_mf_settlement_no_delete").catch(()=>undefined);
     await client.query("DELETE FROM community_tontine_mf_settlement_instructions WHERE id=$1",[instructionId]).catch(()=>undefined);
     await client.query("ALTER TABLE community_tontine_mf_settlement_instructions ENABLE TRIGGER trg_community_tontine_mf_settlement_no_delete").catch(()=>undefined);
+    await client.query("ALTER TABLE community_tontine_mf_partner_onboarding_audit DISABLE TRIGGER ALL").catch(()=>undefined);
+    await client.query("DELETE FROM community_tontine_mf_partner_onboarding_audit WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3",[organizationId,groupId,onboardingId]).catch(()=>undefined);
+    await client.query("ALTER TABLE community_tontine_mf_partner_onboarding_audit ENABLE TRIGGER ALL").catch(()=>undefined);
+    await client.query("ALTER TABLE community_tontine_mf_partner_documents DISABLE TRIGGER ALL").catch(()=>undefined);
+    await client.query("DELETE FROM community_tontine_mf_partner_documents WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3",[organizationId,groupId,onboardingId]).catch(()=>undefined);
+    await client.query("ALTER TABLE community_tontine_mf_partner_documents ENABLE TRIGGER ALL").catch(()=>undefined);
+    await client.query("ALTER TABLE community_tontine_mf_partner_onboarding DISABLE TRIGGER ALL").catch(()=>undefined);
+    await client.query("DELETE FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1 AND tontine_group_id=$2 AND id=$3",[organizationId,groupId,onboardingId]).catch(()=>undefined);
+    await client.query("ALTER TABLE community_tontine_mf_partner_onboarding ENABLE TRIGGER ALL").catch(()=>undefined);
+    await client.query("DELETE FROM community_tontine_mf_access WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3",[organizationId,groupId,microfinanceId]).catch(()=>undefined);
+    await client.query("DELETE FROM community_tontine_role_grants WHERE organization_id=$1 AND group_id=$2 AND actor_id=$3",[organizationId,groupId,approverId]).catch(()=>undefined);
     await client.query("DELETE FROM payout_intents WHERE payout_id=$1",[payoutId]).catch(()=>undefined);
     await client.query("DELETE FROM tontine_beneficiary_slots WHERE id=$1",[slotId]).catch(()=>undefined);
     await client.query("DELETE FROM tontine_cycles WHERE id=$1",[cycleId]).catch(()=>undefined);
