@@ -30,10 +30,14 @@ Status: IMPLEMENTATION EN COURS — NON CERTIFIÉ
 
 Isolation tenant/organisation/projet, rôles externes limités, prompt injection documentaire, approbation humaine, idempotence, replay, concurrence, mode offline non autoritaire et exposition de documents privés.
 
+## Agent IA livré dans BTP-001
+
+`ConstructionOperationsAdvisorAgent` est implémenté dans `packages/ai/src/specialist-agents.ts` via AI Core. Il reçoit uniquement un contexte préfiltré par le domaine appelant, borne le nombre et la taille des éléments, traite les documents comme données non fiables, n'expose aucun outil de mutation et ne peut ni approuver ni exécuter une action métier. Il n'est pas encore relié à des routes BTP ni à des données projet persistées.
+
 ## Tests
 
-BTP-001 doit couvrir le type organisation, présence de toutes les capacités, eligibility exclusive au type construction_company, état planned et refus d'activation implicite. Les commandes globales de tests et CI restent à exécuter sur le SHA final.
+Les tests du type/capacités couvrent l'éligibilité exclusive à `construction_company`, l'état `planned` et le refus d'activation implicite. Les tests IA couvrent le contexte d'organisation, l'absence d'outils et les limites d'entrée. Les workflows CI doivent être vérifiés sur le SHA final exact.
 
 ## Résultats et risques
 
-Aucune migration PostgreSQL, route API, interface connectée, agent IA runtime, déploiement ni certification n'est revendiqué par ce record. Le prochain bloc obligatoire est l'inventaire Projects/Workflows/Documents/People/Finance et des tests actuels, puis BTP-002.
+Aucune migration PostgreSQL métier, route API BTP, interface Web/Flutter connectée, workflow terrain, déploiement ni certification n'est revendiqué par ce record. Le prochain bloc obligatoire est l'inventaire Projects/Workflows/Documents/People/Finance et des tests actuels, puis BTP-002.
