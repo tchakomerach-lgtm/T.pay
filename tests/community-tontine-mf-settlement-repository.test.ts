@@ -20,10 +20,11 @@ test("settlement approval is a compare-and-set transition scoped to organization
   const approved = await repository.markApproved(id,id,id,"prepared");
   assert.equal(approved.state,"approved");
   assert.match(calls[2]!.sql,/organization_id=\$1 AND id=\$2 AND state=\$4/);
-  assert.match(calls[0]!.sql,/prepared_by IS NOT NULL AND prepared_by <> \$3/);
+  assert.match(calls[2]!.sql,/prepared_by IS NOT NULL AND prepared_by <> \$3/);
   assert.match(calls[3]!.sql,/pi\.state='approved'/);
-  assert.match(calls[0]!.sql,/beneficiary\.client_id=community_tontine_mf_settlement_instructions\.beneficiary_client_id/);
+  assert.match(calls[2]!.sql,/beneficiary\.client_id=community_tontine_mf_settlement_instructions\.beneficiary_client_id/);
   assert.deepEqual(calls[2]!.values,[id,id,id,"prepared"]);
+  assert.match(calls[2]!.sql,/community_tontine_mf_partner_kyc_lock_valid/);
 });
 
 test("settlement approval fails closed when a concurrent worker changed the state", async () => {
@@ -44,7 +45,8 @@ test("preparation cannot overwrite an already approved instruction", async () =>
   await assert.rejects(() => repository.savePrepared(id,instruction), /PERSISTENCE_CONFLICT/);
   assert.match(calls[3]!.sql,/ON CONFLICT DO NOTHING/);
   assert.match(calls[3]!.sql,/FROM payout_intents pi/);
-  assert.match(calls[0]!.sql,/pi\.state='approved'/);
+  assert.match(calls[3]!.sql,/pi\.state='approved'/);
+  assert.match(calls[3]!.sql,/community_tontine_mf_partner_kyc_lock_valid/);
   assert.match(calls[4]!.sql,/state='prepared'/);
   assert.match(calls[4]!.sql,/beneficiary_client_id=\$6/);
   assert.match(calls[4]!.sql,/destination_ref=\$9/);
