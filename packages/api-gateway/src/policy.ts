@@ -37,6 +37,12 @@ export const API_ROUTE_POLICIES:readonly ApiRoutePolicy[]=[
  {route:"/v1/education/service-requests/:requestId/transition",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/construction/commands",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/construction/commands/:commandId/approve",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/dashboard",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/projects",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/projects/:projectId",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/sites",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/tasks",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/site-diary",methods:["GET"],auth:"member",financial:false},
  {route:"/v1/construction/events/stream",methods:["GET"],auth:"member",financial:false},
  {route:"/v1/education/events/stream",methods:["GET"],auth:"member",financial:false},
 ];
