@@ -19,7 +19,15 @@ class MemoryStore implements ConstructionCommandStore {
   approvals: unknown[] = [];
   audits: Readonly<Record<string,string>>[] = [];
   executed = new Set<string>();
-  async createPending(plan: ConstructionCommandPlan) { this.plans.set(plan.id, plan); }
+  async createPending(plan: ConstructionCommandPlan) {
+    const existing = [...this.plans.values()].find(item => item.idempotencyKey === plan.idempotencyKey);
+    if (existing) {
+      if (existing.payloadSha256 !== plan.payloadSha256 || existing.kind !== plan.kind || existing.createdBy !== plan.createdBy) throw new Error("BTP_AI_IDEMPOTENCY_COLLISION");
+      return existing;
+    }
+    this.plans.set(plan.id, plan);
+    return plan;
+  }
   async findById(_tenant: string, _org: string, id: string) { return this.plans.get(id) ?? null; }
   async appendApproval(_tenant: string, _org: string, _id: string, approval: import("../packages/construction/src/command-governance.js").ConstructionCommandApproval) { this.approvals.push(approval); }
   async executeOnce<T>(_tenant: string, _org: string, id: string, hash: string, operation: (transaction: unknown) => Promise<T>): Promise<T> {
