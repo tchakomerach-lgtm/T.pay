@@ -292,3 +292,36 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+
+
+-- Hold a shared lock on the approved onboarding row for the duration of the
+-- protected operational statement. Renewal/approval takes FOR UPDATE on the
+-- same row, eliminating the check-then-act race for new payout instructions.
+CREATE OR REPLACE FUNCTION public.community_tontine_mf_partner_kyc_lock_valid(
+  p_organization_id uuid,
+  p_group_id uuid,
+  p_microfinance_id uuid
+) RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $$
+DECLARE v_onboarding_id uuid;
+BEGIN
+  SELECT o.id INTO v_onboarding_id
+  FROM community_tontine_mf_partner_onboarding o
+  WHERE o.organization_id=p_organization_id
+    AND o.tontine_group_id=p_group_id
+    AND o.microfinance_id=p_microfinance_id
+    AND o.status='APPROVED'
+  FOR SHARE;
+
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+  RETURN public.community_tontine_mf_partner_kyc_valid(
+    p_organization_id,p_group_id,p_microfinance_id
+  );
+END $$;
+
+COMMENT ON FUNCTION public.community_tontine_mf_partner_kyc_lock_valid(uuid,uuid,uuid) IS
+  'Atomic operational KYC gate. Holds a shared onboarding-row lock so a concurrent renewal or status decision cannot race a new payout preparation.';
