@@ -138,6 +138,7 @@ AS $$
         WHERE d.organization_id=o.organization_id AND d.tontine_group_id=o.tontine_group_id
           AND d.onboarding_id=o.id AND d.document_type='REGISTRATION_CERTIFICATE'
           AND d.review_status='VERIFIED'
+          AND (d.expires_at IS NULL OR d.expires_at > clock_timestamp())
           AND NOT EXISTS (SELECT 1 FROM community_tontine_mf_partner_documents s WHERE s.supersedes_document_id=d.id)
       )
       AND EXISTS (
@@ -179,7 +180,7 @@ BEFORE UPDATE OF status ON community_tontine_mf_partner_onboarding
 FOR EACH ROW EXECUTE FUNCTION public.community_tontine_mf_partner_approval_kyc_guard();
 
 COMMENT ON FUNCTION public.community_tontine_mf_partner_kyc_valid(uuid,uuid,uuid) IS
-  'Returns true only when an approved partner has current verified mandatory evidence and an unexpired verified licence. Expiry is evaluated at request time; no scheduled job is required.';
+  'Returns true only when an approved partner has current verified mandatory evidence, an unexpired licence, and no expired mandatory document. Expiry is evaluated at request time; no scheduled job is required.';
 
 
 -- Permit a branch manager to submit replacement evidence after approval while
