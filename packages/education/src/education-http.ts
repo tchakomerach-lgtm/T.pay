@@ -8,7 +8,7 @@ import { buildApiError, buildApiSuccess } from "../../api-gateway/src/api-contra
 import { canonicalRequestHash, newCorrelationId, ApiGatewayRepository, type ApiDb } from "../../api-gateway/src/repository.js";
 import { PostgresEducationSyncStore } from "./postgres-sync-fabric.js";
 import { computeSyncPayloadHash } from "./sync-fabric.js";
-import { SchoolRealtimeHub, toSseMessage, type SchoolRealtimeEvent } from "./school-realtime.js";
+import { CONSTRUCTION_REALTIME_EVENT_TYPES, EDUCATION_REALTIME_EVENT_TYPES, SchoolRealtimeHub, toSseMessage, type SchoolRealtimeEvent } from "./school-realtime.js";
 import { PostgresSchoolRealtimeStore } from "./postgres-realtime-store.js";
 import type { SchoolRealtimeMessage } from "./school-realtime.js";
 import type { ConstructionCommandPrincipal } from "../../construction/src/command-governance.js";
@@ -199,6 +199,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
     };
     unsubscribe=deps.realtime.subscribe({
       id:correlationId,tenantId:auth.tenantId,organizationId,
+      eventTypes:constructionStream?CONSTRUCTION_REALTIME_EVENT_TYPES:EDUCATION_REALTIME_EVENT_TYPES,
       send:message=>{if(replaying){if(message.kind==="event")buffered.push(message.event);else sendNow(message);}else sendNow(message);},
       close:()=>{cleanup();res.end();}
     });
