@@ -51,6 +51,7 @@ export interface ConstructionCommandApproval {
   readonly approvedAt: string;
   readonly payloadSha256: string;
   readonly reason: string;
+  readonly mfaVerifiedAt: string;
 }
 
 export interface ConstructionCommandStore {
@@ -176,7 +177,8 @@ export class ConstructionCommandGovernance {
     if (!rule) throw new Error("BTP_AI_COMMAND_NOT_ALLOWED");
     requirePermission(principal, rule.permission);
     if (!intent.userInstruction.trim() || intent.userInstruction.length > 4000) throw new Error("BTP_AI_USER_INSTRUCTION_INVALID");
-    validatePayload(intent.payload, this.policy.maxPayloadBytes);\n    assertAllowedFields(intent.kind, intent.payload);
+    validatePayload(intent.payload, this.policy.maxPayloadBytes);
+    assertAllowedFields(intent.kind, intent.payload);
 
     const now = this.policy.now();
     const payloadSha256 = digest(intent.payload);
@@ -247,7 +249,8 @@ export class ConstructionCommandGovernance {
       approverId: approver.actorId,
       approvedAt: now.toISOString(),
       payloadSha256: plan.payloadSha256,
-      reason: reason.trim()
+      reason: reason.trim(),
+      mfaVerifiedAt: approver.mfaVerifiedAt!
     };
     await this.store.appendApproval(approver.tenantId, approver.organizationId, commandId, approval);
     const result = await this.store.executeOnce(approver.tenantId, approver.organizationId, commandId, plan.payloadSha256,
