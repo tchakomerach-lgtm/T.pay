@@ -230,7 +230,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
         planLifetimeMs:15*60_000,
         maxMfaAgeMs:5*60_000
       });
-      const service=new ConstructionNaturalLanguageCommandService(planner,governance);
+      const service=new ConstructionNaturalLanguageCommandService(planner,governance,store);
       constructionCommands={
         handle:(instruction,principal,requestId)=>contextRepository.getAuthorizedFacts(principal).then(
           facts=>service.handle(instruction,principal,requestId,facts)
