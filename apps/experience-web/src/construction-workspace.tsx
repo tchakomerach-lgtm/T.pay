@@ -168,7 +168,7 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
 
     <section className="construction-metrics" aria-busy={loading}>
       <article><span>Projets</span><strong>{loading?"…":metrics?count(metrics.project_count):"—"}</strong><small>{metrics?count(metrics.active_project_count)+" actifs":"Données non chargées"}</small></article>
-      <article><span>Chantiers</span><strong>{loading?"…":metrics?count(metrics.site_count):"—"}</strong><small>{metrics?count(metrics.active_site_count)+" actifs · "+sites.length+" visibles":"Données non chargées"}</small></article>
+      <article><span>Chantiers</span><strong>{loading?"…":metrics?count(metrics.site_count):"—"}</strong><small>{metrics?count(metrics.active_site_count)+" actifs":"Données non chargées"}</small></article>
       <article><span>Tâches en cours</span><strong>{loading?"…":metrics?count(metrics.in_progress_task_count):"—"}</strong><small>{metrics?count(metrics.blocked_task_count)+" bloquées":"Données non chargées"}</small></article>
       <article><span>Journaux · 7 jours</span><strong>{loading?"…":metrics?count(metrics.diary_last_7_days):"—"}</strong><small>Écritures confirmées</small></article>
     </section>
@@ -186,8 +186,8 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
       </article>
       <article className="construction-panel">
         <div className="construction-panel-heading"><div><small>RISQUES OPÉRATIONNELS</small><h2>À surveiller</h2></div></div>
-        <div className="construction-risk-row"><span className="risk-dot warning"/><div><b>{blockedTasks.length} tâche(s) bloquée(s)</b><small>Suivi et résolution par le responsable</small></div></div>
-        <div className="construction-risk-row"><span className="risk-dot neutral"/><div><b>{activeTasks.length} tâche(s) en cours</b><small>Avancement confirmé par les services métier</small></div></div>
+        <div className="construction-risk-row"><span className="risk-dot warning"/><div><b>{metrics ? count(metrics.blocked_task_count)+" tâche(s) bloquée(s)" : "Indicateur non autorisé"}</b><small>Suivi et résolution par le responsable</small></div></div>
+        <div className="construction-risk-row"><span className="risk-dot neutral"/><div><b>{metrics ? count(metrics.in_progress_task_count)+" tâche(s) en cours" : "Indicateur non autorisé"}</b><small>Avancement confirmé par les services métier</small></div></div>
         <div className="construction-risk-row"><span className="risk-dot good"/><div><b>{projects.length} projet(s) enregistré(s)</b><small>Portefeuille de l'organisation active</small></div></div>
       </article>
     </section>
@@ -200,6 +200,11 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
       </tbody></table></div>
     </section>
 
+    <section className="construction-panel">
+      <div className="construction-panel-heading"><div><small>TERRAIN</small><h2>Chantiers</h2></div><span>{sites.length} visible(s)</span></div>
+      {sites.slice(0,8).map(site=><div className="construction-list-row" key={site.id}><div><b>{site.name}</b><small>{site.code} · {site.project_id}</small></div><span className={"construction-status "+site.status}>{statusLabel(site.status)}</span></div>)}
+      {!loading&&sites.length===0&&<p className="construction-empty">Aucun chantier visible avec les permissions actuelles.</p>}
+    </section>
     <section className="construction-secondary-grid">
       <article className="construction-panel"><div className="construction-panel-heading"><div><small>EXÉCUTION</small><h2>Tâches récentes</h2></div><span>{tasks.length}</span></div>
         {tasks.slice(0,6).map(task=><div className="construction-list-row" key={task.id}><div><b>{task.title}</b><small>{task.priority} · {task.due_date??"Sans échéance"}</small></div><span className={"construction-status "+task.status}>{statusLabel(task.status)}</span></div>)}
