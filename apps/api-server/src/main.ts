@@ -194,7 +194,7 @@ async function authenticateFactory(pool:Pool){
  * Provision TPAY_DATABASE_URL as a least-privilege runtime credential.
  * Apply schema changes separately with TPAY_MIGRATION_DATABASE_URL via npm run db:migrate.
  */
-export async function buildProductionApiServer(config:RuntimeConfig):Promise<{server:Server;pool:Pool}>{
+export async function buildProductionApiServer(config:RuntimeConfig):Promise<{server:Server;pool:Pool;stopOutbox:()=>Promise<void>}>{
   const tlsKey=await readFile(config.tlsKeyFile);
   const tlsCert=await readFile(config.tlsCertFile);
   const localInsecureDb=process.env.TPAY_ALLOW_INSECURE_LOCAL_DB==="true" && process.env.TPAY_ALLOW_LOCAL_TEST_SEED==="true";
@@ -277,9 +277,8 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
     });
     if(outboxDispatcher){
       outboxDispatcher.start();
-      server.once("close",()=>{void outboxDispatcher.stop();});
     }
-    return {server,pool};
+    return {server,pool,stopOutbox:()=>outboxDispatcher?.stop()??Promise.resolve()};
   }catch(error){
     await pool.end();
     throw error;
@@ -288,8 +287,9 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
 
 export async function startProductionApi():Promise<void>{
   const config=readRuntimeConfig();
-  const {server,pool}=await buildProductionApiServer(config);
+  const {server,pool,stopOutbox}=await buildProductionApiServer(config);
   const shutdown=async(signal:string)=>{
+    await stopOutbox();
     server.close();
     await pool.end();
     process.exit(signal==="SIGINT"?130:143);
