@@ -203,6 +203,7 @@ export class ConstructionCommandGovernance {
       expiresAt: new Date(now.getTime() + this.policy.planLifetimeMs).toISOString()
     };
 
+    if (!/^[A-Za-z0-9._:-]{16,200}$/.test(plan.idempotencyKey)) throw new Error("BTP_AI_IDEMPOTENCY_KEY_INVALID");
     const persistedPlan = await this.store.createPending(plan);
     if (persistedPlan.status === "executed") {
       const result = await this.store.executeOnce(principal.tenantId, principal.organizationId, persistedPlan.id, persistedPlan.payloadSha256,
