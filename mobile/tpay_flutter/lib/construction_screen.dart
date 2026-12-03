@@ -140,13 +140,11 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
     };
     return labels[value]??value??'—';
   }
-  int _number(String key)=>int.tryParse((_metrics?[key]??0).toString())??0;
+  int? _number(String key)=>_metrics==null?null:int.tryParse((_metrics?[key]??0).toString());
 
   @override
   Widget build(BuildContext context){
     final api=widget.apiClient;
-    final blocked=_tasks.where((item)=>item['status']=='blocked').length;
-    final inProgress=_tasks.where((item)=>item['status']=='in_progress').length;
     return SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,28),children:[
       Container(
         padding:const EdgeInsets.all(20),
@@ -178,10 +176,10 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
         if(_error!=null)_notice('Opération interrompue',_error!,error:true),
         if(_updatedAt!=null)Padding(padding:const EdgeInsets.only(bottom:8),child:Text('Actualisé à '+TimeOfDay.fromDateTime(_updatedAt!).format(context),style:const TextStyle(fontSize:9,color:_btpMuted))),
         GridView.count(crossAxisCount:2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),mainAxisSpacing:8,crossAxisSpacing:8,childAspectRatio:1.75,children:[
-          _metric('Projets',_number('project_count'),_number('active_project_count').toString()+' actifs'),
-          _metric('Chantiers',_number('site_count'),_number('active_site_count').toString()+' actifs · '+_sites.length.toString()+' visibles'),
-          _metric('Tâches en cours',inProgress,blocked.toString()+' bloquées'),
-          _metric('Journaux · 7 jours',_number('diary_last_7_days'),'Écritures confirmées'),
+          _metric('Projets',_number('project_count'),_metrics==null?'Indicateur non autorisé':(_number('active_project_count')??0).toString()+' actifs'),
+          _metric('Chantiers',_number('site_count'),_metrics==null?'Indicateur non autorisé':(_number('active_site_count')??0).toString()+' actifs'),
+          _metric('Tâches en cours',_number('in_progress_task_count'),_metrics==null?'Indicateur non autorisé':(_number('blocked_task_count')??0).toString()+' bloquées'),
+          _metric('Journaux · 7 jours',_number('diary_last_7_days'),_metrics==null?'Indicateur non autorisé':'Écritures confirmées'),
         ]),
         const SizedBox(height:12),
         Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -200,6 +198,16 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
         _section('PORTEFEUILLE','Projets récents',_projects.length),
         if(_projects.isEmpty)_empty('Aucun projet enregistré.')
         else ..._projects.take(8).map(_projectTile),
+        const SizedBox(height:12),
+        _section('TERRAIN','Chantiers',_sites.length),
+        if(_sites.isEmpty)_empty('Aucun chantier visible avec les permissions actuelles.')
+        else ..._sites.take(8).map((site)=>ListTile(
+          contentPadding:EdgeInsets.zero,
+          leading:const CircleAvatar(backgroundColor:Color(0xffe8f5ee),child:Icon(Icons.construction,color:_btpGreen,size:18)),
+          title:Text((site['name']??'Chantier').toString(),style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700)),
+          subtitle:Text((site['code']??'—').toString(),style:const TextStyle(fontSize:9,color:_btpMuted)),
+          trailing:_statusChip((site['status']??'').toString()),
+        )),
         const SizedBox(height:12),
         _section('EXÉCUTION','Tâches récentes',_tasks.length),
         if(_tasks.isEmpty)_empty('Aucune tâche enregistrée.')
@@ -223,10 +231,10 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
     ]));
   }
 
-  Widget _metric(String title,int value,String note)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[
+  Widget _metric(String title,int? value,String note)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[
     Text(title,style:const TextStyle(fontSize:10,color:_btpMuted)),
     const SizedBox(height:5),
-    Text(_loading?'…':value.toString(),style:const TextStyle(fontSize:23,fontWeight:FontWeight.w900,color:Color(0xff18382c))),
+    Text(_loading?'…':value?.toString()??'—',style:const TextStyle(fontSize:23,fontWeight:FontWeight.w900,color:Color(0xff18382c))),
     Text(note,style:const TextStyle(fontSize:9,color:_btpMuted),maxLines:1,overflow:TextOverflow.ellipsis),
   ])));
 
