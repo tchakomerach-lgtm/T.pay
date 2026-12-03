@@ -20,6 +20,7 @@ export class PostgresEducationSyncStore {
 
     await this.client.query("BEGIN");
     try {
+      await this.client.query("SELECT set_config('tpay.tenant_id',$1,true), set_config('tpay.organization_id',$2,true)",[event.tenantId,event.organizationId]);
       await this.client.query(
         `INSERT INTO education_sync_device_cursors
            (tenant_id,organization_id,device_id,last_accepted_sequence)
