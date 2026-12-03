@@ -59,7 +59,7 @@ export function parseConstructionOutboxScopes(raw: string | undefined): Construc
   });
 }
 
-function toRealtimeEvent(row: ClaimedOutboxRow): SchoolRealtimeEvent {
+export function mapConstructionOutboxRow(row: ClaimedOutboxRow): SchoolRealtimeEvent {
   if (!EVENT_TYPES.has(row.event_type) || !isRecord(row.payload)) throw new Error("BTP_OUTBOX_EVENT_INVALID");
   const entityId = row.payload.entityId;
   const version = Number(row.aggregate_version);
@@ -135,7 +135,7 @@ export class ConstructionOutboxDispatcher {
       const rows = await this.claim(scope);
       for (const row of rows) {
         try {
-          const event = toRealtimeEvent(row);
+          const event = mapConstructionOutboxRow(row);
           const streamSequence = await this.persistAndAcknowledge(scope, row, event);
           this.hub.publish({ ...event, streamSequence: streamSequence.toString() });
           delivered += 1;
