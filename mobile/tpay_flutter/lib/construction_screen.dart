@@ -58,17 +58,26 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
     if(widget.apiClient==null)return;
     if(mounted)setState(()=>_loading=true);
     try{
-      final results=await Future.wait([
-        _read('/v1/construction/dashboard'),
-        _read('/v1/construction/projects'),
-        _read('/v1/construction/sites'),
-        _read('/v1/construction/tasks'),
+      final failures=<String>[];
+      Future<Map<String,dynamic>?> safeRead(String path) async {
+        try{return await _read(path);}catch(error){failures.add(error.toString());return null;}
+      }
+      final results=await Future.wait<Map<String,dynamic>?>([
+        safeRead('/v1/construction/dashboard'),
+        safeRead('/v1/construction/projects'),
+        safeRead('/v1/construction/sites'),
+        safeRead('/v1/construction/tasks'),
       ]);
       if(!mounted)return;
+      final dashboard=results[0];
+      final metrics=dashboard?['metrics'];
       setState((){
-        _metrics=Map<String,dynamic>.from(results[0]['metrics'] as Map? ??const {});
-        _projects=_items(results[1]);_sites=_items(results[2]);_tasks=_items(results[3]);
-        _updatedAt=DateTime.now();_error=null;
+        _metrics=metrics is Map?Map<String,dynamic>.from(metrics):null;
+        _projects=results[1]==null?<Map<String,dynamic>>[]:_items(results[1]!);
+        _sites=results[2]==null?<Map<String,dynamic>>[]:_items(results[2]!);
+        _tasks=results[3]==null?<Map<String,dynamic>>[]:_items(results[3]!);
+        _updatedAt=DateTime.now();
+        _error=failures.isEmpty?null:'Certaines vues sont indisponibles selon les permissions du rôle : '+failures.join(' · ');
       });
     }catch(error){if(mounted)setState(()=>_error=error.toString());}
     finally{if(mounted)setState(()=>_loading=false);}
