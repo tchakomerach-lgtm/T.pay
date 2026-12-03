@@ -42,7 +42,8 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
     final body=jsonDecode(raw) as Map<String,dynamic>;
     if(response.statusCode<200||response.statusCode>=300){
       final error=body['error'];
-      throw StateError(error is Map?(error['code']??'BTP_HTTP_'+response.statusCode.toString()).toString():'BTP_HTTP_'+response.statusCode.toString());
+      final code=error is Map?(error['code']??'BTP_HTTP_${response.statusCode}'):'BTP_HTTP_${response.statusCode}';
+      throw StateError(code.toString());
     }
     final data=body['data'];
     return data is Map<String,dynamic>?data:<String,dynamic>{};
@@ -77,7 +78,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
         _sites=results[2]==null?<Map<String,dynamic>>[]:_items(results[2]!);
         _tasks=results[3]==null?<Map<String,dynamic>>[]:_items(results[3]!);
         _updatedAt=DateTime.now();
-        _error=failures.isEmpty?null:'Certaines vues sont indisponibles selon les permissions du rôle : '+failures.join(' · ');
+        _error=failures.isEmpty?null:'Certaines vues sont indisponibles selon les permissions du rôle : ${failures.join(' · ')}';
       });
     }catch(error){if(mounted)setState(()=>_error=error.toString());}
     finally{if(mounted)setState(()=>_loading=false);}
@@ -104,7 +105,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
     },onError:(Object error){if(mounted)setState(()=>_streamState='Flux indisponible');});
   }
 
-  String _newIdempotencyKey()=> 'btp-'+DateTime.now().microsecondsSinceEpoch.toString()+'-'+Random.secure().nextInt(1<<32).toString();
+  String _newIdempotencyKey()=> 'btp-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1<<32)}';
 
   Future<void> _submitCommand() async {
     final instruction=_instruction.text.trim();
@@ -119,7 +120,8 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
       final body=jsonDecode(raw) as Map<String,dynamic>;
       if(response.statusCode<200||response.statusCode>=300){
         final error=body['error'];
-        throw StateError(error is Map?(error['code']??'BTP_COMMAND_HTTP_'+response.statusCode.toString()).toString():'BTP_COMMAND_HTTP_'+response.statusCode.toString());
+        final code=error is Map?(error['code']??'BTP_COMMAND_HTTP_${response.statusCode}'):'BTP_COMMAND_HTTP_${response.statusCode}';
+        throw StateError(code.toString());
       }
       _pendingKeys.complete(path,payload);
       if(!mounted)return;
@@ -162,7 +164,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
             Text('Projets, exécution terrain et commandes IA gouvernées.',style:TextStyle(fontSize:10,color:Colors.white70)),
           ])),
           const SizedBox(width:10),
-          Container(width:66,height:66,decoration:BoxDecoration(color:Colors.white.withOpacity(.14),borderRadius:BorderRadius.circular(18),border:Border.all(color:Colors.white54)),alignment:Alignment.center,child:const Text('BTP',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Colors.white))),
+          Container(width:66,height:66,decoration:BoxDecoration(color:Colors.white.withValues(alpha:.14),borderRadius:BorderRadius.circular(18),border:Border.all(color:Colors.white54)),alignment:Alignment.center,child:const Text('BTP',style:TextStyle(fontSize:20,fontWeight:FontWeight.w900,color:Colors.white))),
         ]),
       ),
       const SizedBox(height:14),
@@ -174,11 +176,11 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
           IconButton(onPressed:_loading?null:_load,icon:const Icon(Icons.refresh),tooltip:'Actualiser'),
         ]),
         if(_error!=null)_notice('Opération interrompue',_error!,error:true),
-        if(_updatedAt!=null)Padding(padding:const EdgeInsets.only(bottom:8),child:Text('Actualisé à '+TimeOfDay.fromDateTime(_updatedAt!).format(context),style:const TextStyle(fontSize:9,color:_btpMuted))),
+        if(_updatedAt!=null)Padding(padding:const EdgeInsets.only(bottom:8),child:Text('Actualisé à ${TimeOfDay.fromDateTime(_updatedAt!).format(context)}',style:const TextStyle(fontSize:9,color:_btpMuted))),
         GridView.count(crossAxisCount:2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),mainAxisSpacing:8,crossAxisSpacing:8,childAspectRatio:1.75,children:[
-          _metric('Projets',_number('project_count'),_metrics==null?'Indicateur non autorisé':(_number('active_project_count')??0).toString()+' actifs'),
-          _metric('Chantiers',_number('site_count'),_metrics==null?'Indicateur non autorisé':(_number('active_site_count')??0).toString()+' actifs'),
-          _metric('Tâches en cours',_number('in_progress_task_count'),_metrics==null?'Indicateur non autorisé':(_number('blocked_task_count')??0).toString()+' bloquées'),
+          _metric('Projets',_number('project_count'),_metrics==null?'Indicateur non autorisé':'${_number('active_project_count')??0} actifs'),
+          _metric('Chantiers',_number('site_count'),_metrics==null?'Indicateur non autorisé':'${_number('active_site_count')??0} actifs'),
+          _metric('Tâches en cours',_number('in_progress_task_count'),_metrics==null?'Indicateur non autorisé':'${_number('blocked_task_count')??0} bloquées'),
           _metric('Journaux · 7 jours',_number('diary_last_7_days'),_metrics==null?'Indicateur non autorisé':'Écritures confirmées'),
         ]),
         const SizedBox(height:12),
@@ -215,7 +217,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
           contentPadding:EdgeInsets.zero,
           leading:const CircleAvatar(backgroundColor:Color(0xffe8f5ee),child:Icon(Icons.task_alt,color:_btpGreen,size:18)),
           title:Text((task['title']??'Tâche').toString(),style:const TextStyle(fontSize:11,fontWeight:FontWeight.w700)),
-          subtitle:Text((task['priority']??'—').toString()+' · '+(task['due_date']??'Sans échéance').toString(),style:const TextStyle(fontSize:9,color:_btpMuted)),
+          subtitle:Text('${task['priority']??'—'} · ${task['due_date']??'Sans échéance'}',style:const TextStyle(fontSize:9,color:_btpMuted)),
           trailing:_statusChip((task['status']??'').toString()),
         )),
         const SizedBox(height:12),
@@ -251,7 +253,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
     contentPadding:const EdgeInsets.symmetric(horizontal:12,vertical:3),
     leading:const CircleAvatar(backgroundColor:Color(0xffe8f5ee),child:Icon(Icons.apartment,color:_btpGreen,size:18)),
     title:Text((project['name']??'Projet').toString(),style:const TextStyle(fontSize:11,fontWeight:FontWeight.w800)),
-    subtitle:Text((project['code']??'—').toString()+' · '+(project['currency']??'').toString(),style:const TextStyle(fontSize:9,color:_btpMuted)),
+    subtitle:Text('${project['code']??'—'} · ${project['currency']??''}',style:const TextStyle(fontSize:9,color:_btpMuted)),
     trailing:_statusChip((project['status']??'').toString()),
   ));
 
