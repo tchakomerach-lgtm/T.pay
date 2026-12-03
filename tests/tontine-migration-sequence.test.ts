@@ -34,6 +34,7 @@ test("SQL migration numeric versions are unique and stable", async () => {
     "157_community_tontine_mf_partner_upload_intents.sql",
     "158_community_tontine_mf_partner_upload_leases.sql",
     "159_community_tontine_mf_invitation_identity_grants.sql",
-    "160_community_tontine_mf_invitation_grant_partner_rls.sql"
+    "160_community_tontine_mf_invitation_grant_partner_rls.sql",
+    "161_community_tontine_mf_partner_kyc_validity.sql"
   ]) assert.ok(files.includes(file), "missing ordered tontine migration: " + file);
 });
