@@ -59,6 +59,7 @@ test("upload rejects invalid scope, key, document type, media type and oversize 
  const base={...scope,idempotencyKey:"upload-key-0006",documentType:"LICENSE",documentExpiresAt:"2030-01-01T00:00:00Z",mediaType:"application/pdf",bytes:pdf};
  await assert.rejects(()=>service.upload({...base,organizationId:"bad" as any}),/UPLOAD_SCOPE_INVALID/);
  await assert.rejects(()=>service.upload({...base,idempotencyKey:"short"}),/IDEMPOTENCY_KEY_INVALID/);
+ await assert.rejects(()=>service.upload({...base,documentExpiresAt:undefined}),/LICENSE_EXPIRY_REQUIRED/);
  await assert.rejects(()=>service.upload({...base,documentType:"ADMIN"}),/DOCUMENT_TYPE_INVALID/);
  await assert.rejects(()=>service.upload({...base,mediaType:"text/plain"}),/MEDIA_TYPE_DENIED/);
  await assert.rejects(()=>service.upload({...base,bytes:new Uint8Array(15*1024*1024+1)}),/SIZE_INVALID/);
