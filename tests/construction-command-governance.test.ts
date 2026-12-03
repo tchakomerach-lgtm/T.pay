@@ -19,6 +19,7 @@ class MemoryStore implements ConstructionCommandStore {
   approvals: unknown[] = [];
   audits: Readonly<Record<string,string>>[] = [];
   executed = new Set<string>();
+  results = new Map<string, unknown>();
   async createPending(plan: ConstructionCommandPlan) {
     const existing = [...this.plans.values()].find(item => item.idempotencyKey === plan.idempotencyKey);
     if (existing) {
@@ -32,9 +33,11 @@ class MemoryStore implements ConstructionCommandStore {
   async appendApproval(_tenant: string, _org: string, _id: string, approval: import("../packages/construction/src/command-governance.js").ConstructionCommandApproval) { this.approvals.push(approval); }
   async executeOnce<T>(_tenant: string, _org: string, id: string, hash: string, operation: (transaction: unknown) => Promise<T>): Promise<T> {
     const key = id + ":" + hash;
-    if (this.executed.has(key)) throw new Error("TEST_DUPLICATE_EXECUTION");
+    if (this.executed.has(key)) return this.results.get(key) as T;
+    const result = await operation({});
     this.executed.add(key);
-    return operation({});
+    this.results.set(key, result);
+    return result;
   }
   async appendAudit(event: Readonly<Record<string,string>>) { this.audits.push(event); }
 }
@@ -89,6 +92,23 @@ test("server request id becomes a bounded idempotency key", async () => {
     kind: "project.create", userInstruction: "Create", requestId: "request-1234567890", payload: { name: "X" }
   }, creator);
   assert.equal(store.plans.get("command-1")?.idempotencyKey, "btp-ai:request-1234567890");
+});
+
+test("same server request ID replays the persisted result without a second execution", async () => {
+  const { governance, executions } = setup();
+  const intent = {
+    kind: "project.create" as const, userInstruction: "Create project",
+    requestId: "request-idempotency-001", payload: { name: "Project A", code: "PA" }
+  };
+  const first = await governance.submit(intent, creator);
+  const replay = await governance.submit(intent, creator);
+  assert.equal(first.status, "executed");
+  assert.equal(replay.status, "executed");
+  if (first.status === "executed" && replay.status === "executed") {
+    assert.equal(first.commandId, replay.commandId);
+    assert.deepEqual(first.result, replay.result);
+  }
+  assert.equal(executions(), 1);
 });
 
 test("model cannot smuggle authority, tenant or ledger fields into a payload", async () => {
