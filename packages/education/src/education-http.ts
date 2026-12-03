@@ -247,6 +247,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        if(typeof instruction!=="string"||!instruction.trim()||instruction.length>4000)throw new Error("BTP_COMMAND_INSTRUCTION_INVALID");
        data=await deps.constructionCommands.handle(instruction,principal,idem,[]);
      }else{
+       if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(r[1]))throw new Error("BTP_COMMAND_ID_INVALID");
        const payloadSha256=(body as Record<string,unknown>).payloadSha256;
        const reason=(body as Record<string,unknown>).reason;
        if(typeof payloadSha256!=="string"||!/^[a-f0-9]{64}$/.test(payloadSha256))throw new Error("BTP_COMMAND_PAYLOAD_HASH_INVALID");
