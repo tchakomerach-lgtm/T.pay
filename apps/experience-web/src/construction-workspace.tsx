@@ -167,7 +167,7 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
 
     <section className="construction-metrics" aria-busy={loading}>
       <article><span>Projets</span><strong>{loading?"…":metrics?count(metrics.project_count):"—"}</strong><small>{metrics?count(metrics.active_project_count)+" actifs":"Données non chargées"}</small></article>
-      <article><span>Chantiers</span><strong>{loading?"…":metrics?count(metrics.site_count):"—"}</strong><small>{metrics?count(metrics.active_site_count)+" actifs":"Données non chargées"}</small></article>
+      <article><span>Chantiers</span><strong>{loading?"…":metrics?count(metrics.site_count):"—"}</strong><small>{metrics?count(metrics.active_site_count)+" actifs · "+sites.length+" visibles":"Données non chargées"}</small></article>
       <article><span>Tâches en cours</span><strong>{loading?"…":metrics?count(metrics.in_progress_task_count):"—"}</strong><small>{metrics?count(metrics.blocked_task_count)+" bloquées":"Données non chargées"}</small></article>
       <article><span>Journaux · 7 jours</span><strong>{loading?"…":metrics?count(metrics.diary_last_7_days):"—"}</strong><small>Écritures confirmées</small></article>
     </section>
