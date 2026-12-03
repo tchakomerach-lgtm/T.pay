@@ -31,8 +31,6 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-        with:
-          ref: main
 
       - name: Validate local terrain environment
         shell: bash
