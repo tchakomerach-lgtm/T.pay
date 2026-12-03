@@ -15,6 +15,7 @@ import { ConstructionNaturalLanguageCommandService } from "../../../packages/con
 import { ConstructionCommandGovernance } from "../../../packages/construction/src/command-governance.js";
 import { PostgresConstructionCommandStore } from "../../../packages/construction/src/postgres-command-store.js";
 import { PostgresConstructionCommandExecutor } from "../../../packages/construction/src/postgres-command-executor.js";
+import { PostgresConstructionContextRepository } from "../../../packages/construction/src/postgres-context-repository.js";
 import { createSchoolApiServer } from "../../../packages/education/src/education-http.js";
 import type { PostgresTransactionClient } from "../../../packages/education/src/postgres-sync-fabric.js";
 import { PostgresSchoolRealtimeStore } from "../../../packages/education/src/postgres-realtime-store.js";
@@ -220,6 +221,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
       });
       const planner=new AiCoreConstructionIntentPlanner(aiCore,model);
       const store=new PostgresConstructionCommandStore(pool);
+      const contextRepository=new PostgresConstructionContextRepository(pool);
       const governance=new ConstructionCommandGovernance(store,new PostgresConstructionCommandExecutor(),{
         now:()=>new Date(),
         newId:randomUUID,
@@ -229,7 +231,12 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
         maxMfaAgeMs:5*60_000
       });
       const service=new ConstructionNaturalLanguageCommandService(planner,governance);
-      constructionCommands={handle:service.handle.bind(service),approve:governance.approve.bind(governance)};
+      constructionCommands={
+        handle:(instruction,principal,requestId)=>contextRepository.getAuthorizedFacts(principal).then(
+          facts=>service.handle(instruction,principal,requestId,facts)
+        ),
+        approve:governance.approve.bind(governance)
+      };
     }
     const realtime=new SchoolRealtimeHub(Number(process.env.TPAY_REALTIME_QUEUE_LIMIT??"100"));
     const server=createSchoolApiServer({
