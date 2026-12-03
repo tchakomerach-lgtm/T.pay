@@ -20,6 +20,7 @@ class MemoryStore implements ConstructionCommandStore {
   audits: Readonly<Record<string,string>>[] = [];
   executed = new Set<string>();
   results = new Map<string, unknown>();
+  async reserveAiRequest(_tenant: string, _org: string, _actor: string, _requestId: string) {}
   async createPending(plan: ConstructionCommandPlan) {
     const existing = [...this.plans.values()].find(item => item.idempotencyKey === plan.idempotencyKey);
     if (existing) {
