@@ -763,7 +763,7 @@ test("Community Tontine partner settlement is payout-bound, maker-checker protec
       verify:async input=>({privateObjectRef:input.privateObjectRef,sha256:input.expectedSha256,mediaType:input.expectedMediaType})
     };
     const onboardingService=new CommunityTontineMfPartnerOnboardingService(
-      new PostgresCommunityTontineMfPartnerOnboardingRepository(db as any),onboardingVerifier
+      new PostgresCommunityTontineMfPartnerOnboardingRepository(db as any),undefined,onboardingVerifier
     );
     const contractRef="tpay-private://settlement-live/"+onboardingId+"/contract";
     const contractSha="a".repeat(64);
@@ -773,7 +773,7 @@ test("Community Tontine partner settlement is payout-bound, maker-checker protec
       contractVersion:"settlement-v1",contractSha256:contractSha,contractDocumentRef:contractRef,
       partnerSignatoryActorId:signatoryId as never,partnerSignedAt:new Date(Date.now()-60_000).toISOString()
     },preparerId as never);
-    onboardingId=String(onboarding.id);
+    onboardingId=onboarding.id;
     const evidence=[
       {type:"LICENSE" as const,ref:"tpay-private://settlement-live/"+onboardingId+"/license",hash:"b".repeat(64),expiresAt:new Date(Date.now()+365*24*60*60*1000).toISOString()},
       {type:"REGISTRATION_CERTIFICATE" as const,ref:"tpay-private://settlement-live/"+onboardingId+"/registration",hash:"c".repeat(64)},
