@@ -90,6 +90,12 @@ function route(path:string){
    if(parts.length===7&&parts[3]&&parts[4]==="protection-policies"&&parts[5]&&["verify-insurer","approve","activate"].includes(parts[6]??""))return ["tontine-protection-governance",parts[3],parts[5],parts[6]] as const;
    if(parts.length===5&&parts[3]&&parts[4]==="protection-policies")return ["tontine-protection",parts[3]] as const;
  }
+ if(parts[1]==="construction"&&parts[2]==="dashboard"&&parts.length===3)return ["construction-read-dashboard"] as const;
+ if(parts[1]==="construction"&&parts[2]==="projects"&&parts.length===3)return ["construction-read-projects"] as const;
+ if(parts[1]==="construction"&&parts[2]==="projects"&&parts.length===4&&parts[3])return ["construction-read-project",parts[3]] as const;
+ if(parts[1]==="construction"&&parts[2]==="sites"&&parts.length===3)return ["construction-read-sites"] as const;
+ if(parts[1]==="construction"&&parts[2]==="tasks"&&parts.length===3)return ["construction-read-tasks"] as const;
+ if(parts[1]==="construction"&&parts[2]==="site-diary"&&parts.length===3)return ["construction-read-site-diary"] as const;
  if(parts[1]==="construction"&&parts[2]==="events"&&parts[3]==="stream"&&parts.length===4)return ["construction-stream"] as const;
  if(parts[1]==="construction"&&parts[2]==="commands"&&parts.length===3)return ["construction-command"] as const;
  if(parts[1]==="construction"&&parts[2]==="commands"&&parts.length===5&&parts[3]&&parts[4]==="approve")return ["construction-command-approve",parts[3]] as const;
@@ -105,6 +111,9 @@ function route(path:string){
  return null;
 }
 function permissionFor(kind:string,method="POST",action=""):Permission{
+ if(kind==="construction-read-dashboard"||kind==="construction-read-projects"||kind==="construction-read-project")return "btp.project.read";
+ if(kind==="construction-read-sites"||kind==="construction-read-site-diary")return "btp.site.read";
+ if(kind==="construction-read-tasks")return "btp.schedule.read";
  if(kind==="construction-stream")return "btp.realtime.read";
  if(kind==="construction-command")return "btp.ai.use";
  if(kind==="construction-command-approve")return "btp.ai.command.approve";
@@ -246,6 +255,89 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
       }
     }catch(error){
       replaying=false;cleanup();res.end();return;
+    }
+    return;
+   }
+   if(r[0].startsWith("construction-read-")){
+    if(method!=="GET")throw new Error("CONSTRUCTION_READ_METHOD_NOT_ALLOWED");
+    const client=await deps.syncClient();
+    let responseStatus=200;
+    let responseData:Record<string,unknown>={};
+    try{
+      await client.query("BEGIN");
+      await client.query("SELECT set_config('tpay.tenant_id',$1,true), set_config('tpay.organization_id',$2,true)",[auth.tenantId,organizationId]);
+      if(r[0]==="construction-read-dashboard"){
+        const result=await client.query(
+          `SELECT
+             (SELECT count(*)::int FROM construction_projects WHERE tenant_id=$1 AND organization_id=$2) AS project_count,
+             (SELECT count(*)::int FROM construction_projects WHERE tenant_id=$1 AND organization_id=$2 AND status='active') AS active_project_count,
+             (SELECT count(*)::int FROM construction_sites WHERE tenant_id=$1 AND organization_id=$2) AS site_count,
+             (SELECT count(*)::int FROM construction_sites WHERE tenant_id=$1 AND organization_id=$2 AND status='active') AS active_site_count,
+             (SELECT count(*)::int FROM construction_tasks WHERE tenant_id=$1 AND organization_id=$2) AS task_count,
+             (SELECT count(*)::int FROM construction_tasks WHERE tenant_id=$1 AND organization_id=$2 AND status='todo') AS todo_task_count,
+             (SELECT count(*)::int FROM construction_tasks WHERE tenant_id=$1 AND organization_id=$2 AND status='in_progress') AS in_progress_task_count,
+             (SELECT count(*)::int FROM construction_tasks WHERE tenant_id=$1 AND organization_id=$2 AND status='blocked') AS blocked_task_count,
+             (SELECT count(*)::int FROM construction_tasks WHERE tenant_id=$1 AND organization_id=$2 AND status='done') AS done_task_count,
+             (SELECT count(*)::int FROM construction_site_diary_entries WHERE tenant_id=$1 AND organization_id=$2 AND entry_date>=CURRENT_DATE-7) AS diary_last_7_days`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={metrics:result.rows[0]??{}};
+      }else if(r[0]==="construction-read-projects"){
+        const result=await client.query(
+          `SELECT id,code,name,description,client_id,status,currency,planned_start_date,planned_end_date,site_address,version,created_at,updated_at
+             FROM construction_projects WHERE tenant_id=$1 AND organization_id=$2
+             ORDER BY updated_at DESC,id LIMIT 200`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-project"){
+        const projectId=String(r[1]??"");
+        if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId)){
+          throw new Error("CONSTRUCTION_PROJECT_ID_INVALID");
+        }
+        const result=await client.query(
+          `SELECT id,code,name,description,client_id,status,currency,planned_start_date,planned_end_date,site_address,version,created_at,updated_at
+             FROM construction_projects WHERE tenant_id=$1 AND organization_id=$2 AND id=$3`,
+          [auth.tenantId,organizationId,projectId]
+        );
+        if(!result.rows[0])responseStatus=404;
+        else responseData={project:result.rows[0]};
+      }else if(r[0]==="construction-read-sites"){
+        const result=await client.query(
+          `SELECT id,project_id,code,name,address,status,version,created_at,updated_at
+             FROM construction_sites WHERE tenant_id=$1 AND organization_id=$2
+             ORDER BY updated_at DESC,id LIMIT 200`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-tasks"){
+        const result=await client.query(
+          `SELECT id,project_id,site_id,title,description,status,priority,assigned_to,due_date,version,created_at,updated_at
+             FROM construction_tasks WHERE tenant_id=$1 AND organization_id=$2
+             ORDER BY updated_at DESC,id LIMIT 300`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-site-diary"){
+        const result=await client.query(
+          `SELECT id,project_id,site_id,entry_date,weather_summary,work_summary,blockers,crew_count,status,version,created_at,updated_at
+             FROM construction_site_diary_entries WHERE tenant_id=$1 AND organization_id=$2
+             ORDER BY entry_date DESC,created_at DESC LIMIT 200`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }
+      await client.query("COMMIT");
+    }catch(error){
+      await client.query("ROLLBACK").catch(()=>undefined);
+      throw error;
+    }finally{
+      client.release?.();
+    }
+    if(responseStatus===404){
+      json(res,404,buildApiError(new Error("CONSTRUCTION_PROJECT_NOT_FOUND"),correlationId),correlationId);
+    }else{
+      json(res,200,buildApiSuccess("v1",correlationId,responseData),correlationId);
     }
     return;
    }
