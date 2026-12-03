@@ -198,10 +198,26 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen> {
       return;
     }
 
+    String? documentExpiresAt;
+    if (_documentType == 'LICENSE') {
+      final today = DateTime.now();
+      final selectedExpiry = await showDatePicker(
+        context: context,
+        initialDate: DateTime(today.year + 1, today.month, today.day),
+        firstDate: DateTime(today.year, today.month, today.day),
+        lastDate: DateTime(today.year + 30, today.month, today.day),
+        helpText: 'Date d’expiration de la licence',
+      );
+      if (selectedExpiry == null) return;
+      documentExpiresAt = DateTime.utc(
+        selectedExpiry.year, selectedExpiry.month, selectedExpiry.day, 23, 59, 59, 999,
+      ).toIso8601String();
+    }
+
     final id = onboarding['id'].toString();
     final digest = crypto.sha256.convert(bytes).toString();
     final path = '$_onboardingPath/${Uri.encodeComponent(id)}/documents';
-    final payload = <String, dynamic>{'documentType': _documentType, 'sha256': digest};
+    final payload = <String, dynamic>{'documentType': _documentType, 'sha256': digest, if (documentExpiresAt != null) 'documentExpiresAt': documentExpiresAt};
     final key = _pendingKeys.forCommand(path, payload);
     setState(() {
       _busy = true;
@@ -214,6 +230,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen> {
         mediaType: mediaType,
         documentType: _documentType,
         idempotencyKey: key,
+        documentExpiresAt: documentExpiresAt,
       );
       final raw = await response.transform(utf8.decoder).join();
       final decoded = jsonDecode(raw);
@@ -392,7 +409,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen> {
                         title: Text((doc['document_type'] ?? 'Document')
                             .toString()),
                         subtitle: Text(
-                            (doc['review_status'] ?? 'PENDING').toString()),
+                            '${(doc['review_status'] ?? 'PENDING')} · ${doc['expires_at'] ?? 'Validité non renseignée'} · v${doc['document_version'] ?? 1}'),
                       ),
                     DropdownButtonFormField<String>(
                       initialValue: _documentType,
