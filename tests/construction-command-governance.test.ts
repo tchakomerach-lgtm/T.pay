@@ -21,7 +21,7 @@ class MemoryStore implements ConstructionCommandStore {
   executed = new Set<string>();
   async createPending(plan: ConstructionCommandPlan) { this.plans.set(plan.id, plan); }
   async findById(_org: string, id: string) { return this.plans.get(id) ?? null; }
-  async appendApproval(_org: string, _id: string, approval: never) { this.approvals.push(approval); }
+  async appendApproval(_org: string, _id: string, approval: import("../packages/construction/src/command-governance.js").ConstructionCommandApproval) { this.approvals.push(approval); }
   async executeOnce<T>(_org: string, id: string, hash: string, operation: () => Promise<T>): Promise<T> {
     const key = id + ":" + hash;
     if (this.executed.has(key)) throw new Error("TEST_DUPLICATE_EXECUTION");
@@ -65,7 +65,7 @@ test("low-risk natural-language request executes only after server permission an
 test("high-risk budget revision is queued and cannot be self-approved", async () => {
   const { governance, executions, store } = setup();
   const result = await governance.submit({
-    kind: "budget_revision.propose", userInstruction: "Révise le budget", payload: { projectId: "p1", amountMinor: 500000 }
+    kind: "budget_revision.propose", userInstruction: "Révise le budget", payload: { projectId: "p1", reason: "Nouveau matériau", deltaAmountMinor: 500000, currency: "XOF", expectedBudgetVersion: 2 }
   }, creator);
   assert.equal(result.status, "pending_approval");
   if (result.status !== "pending_approval") return;
@@ -88,6 +88,14 @@ test("model cannot smuggle authority, tenant or ledger fields into a payload", a
       payload: { name: "X", organizationId: "other-org" }
     }, creator),
     /BTP_AI_FORBIDDEN_FIELD/
+  );
+});
+
+test("unknown model-proposed fields are rejected by operation-specific allowlists", async () => {
+  const { governance } = setup();
+  await assert.rejects(
+    governance.submit({ kind: "project.create", userInstruction: "Create", payload: { name: "X", isApproved: true } }, creator),
+    /BTP_AI_FIELD_NOT_ALLOWED/
   );
 });
 
