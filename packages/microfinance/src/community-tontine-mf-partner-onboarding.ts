@@ -34,6 +34,7 @@ export interface PartnerOnboardingDocument {
   sha256: string;
   mediaType: string;
   uploadedBy: UUID;
+  expiresAt?: string;
 }
 export interface PartnerOnboardingRecord {
   id: UUID;
@@ -327,9 +328,9 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
       await this.assertPartnerManager(tx,{organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId},actorId);
       await tx.query(
         `INSERT INTO community_tontine_mf_partner_documents
-         (id,organization_id,tontine_group_id,onboarding_id,document_type,private_object_ref,sha256,media_type,uploaded_by)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [input.id,input.organizationId,input.groupId,input.onboardingId,input.documentType,input.privateObjectRef,input.sha256,input.mediaType,actorId]
+         (id,organization_id,tontine_group_id,onboarding_id,document_type,private_object_ref,sha256,media_type,uploaded_by,expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::timestamptz)`,
+        [input.id,input.organizationId,input.groupId,input.onboardingId,input.documentType,input.privateObjectRef,input.sha256,input.mediaType,actorId,input.expiresAt??null]
       );
     });
   }
