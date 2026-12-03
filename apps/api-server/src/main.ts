@@ -36,7 +36,7 @@ const permissionSet=new Set<Permission>([
 ]);
 
 const CONSTRUCTION_PERMISSIONS=new Set<Permission>([
-  "btp.ai.use","btp.ai.command.approve","btp.project.manage","btp.schedule.manage","btp.site.manage",
+  "btp.realtime.read","btp.ai.use","btp.ai.command.approve","btp.project.manage","btp.schedule.manage","btp.site.manage",
   "btp.purchase.request","btp.purchase.approve","btp.cost.manage","btp.invoice.prepare","btp.invoice.approve"
 ]);
 
