@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { TPayApi } from "./api.js";
 
 type Project = {
@@ -141,8 +141,6 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
     }
   };
 
-  const activeTasks = useMemo(() => tasks.filter(task => task.status === "in_progress"), [tasks]);
-  const blockedTasks = useMemo(() => tasks.filter(task => task.status === "blocked"), [tasks]);
 
   return <div className="content construction-workspace">
     <section className="construction-hero">
