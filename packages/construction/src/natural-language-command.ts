@@ -29,7 +29,8 @@ export class ConstructionNaturalLanguageCommandService {
       kind: plan.kind,
       ...(plan.targetId ? { targetId: plan.targetId } : {}),
       payload: plan.payload,
-      userInstruction: instruction
+      userInstruction: instruction,
+      requestId
     }, principal);
   }
 }
