@@ -22,7 +22,7 @@ Ne jamais committer les secrets. Configurer dans le gestionnaire de secrets du r
 - `OPENAI_API_KEY=<secret fourni au runtime>`
 - `TPAY_BTP_AI_MODEL=<identifiant du modèle autorisé pour le projet>`
 
-Si le flag est faux, les routes renvoient un service non configuré. Si le flag est vrai et qu'une variable obligatoire manque, le démarrage échoue explicitement. Le fournisseur utilise l'API Responses sur HTTPS, sans redirection, avec timeout, limite d'entrée/sortie et erreurs sans corps sensible. Le store limite les commandes à 20 par minute et par acteur et 100 par minute et par organisation, avec verrous transactionnels PostgreSQL pour sérialiser les contrôles.
+Si le flag est faux, les routes renvoient un service non configuré. Si le flag est vrai et qu'une variable obligatoire manque, le démarrage échoue explicitement. Le fournisseur utilise l'API Responses sur HTTPS, sans redirection, avec timeout, limite d'entrée/sortie et erreurs sans corps sensible. Un registre append-only PostgreSQL réserve chaque requête avant l'appel modèle, limite à 20 par minute et par acteur et 100 par minute et par organisation, avec verrous transactionnels et replay idempotent. Le planner reçoit un contexte réduit de projets, chantiers et tâches, lu en transaction read-only et filtré par tenant/organisation.
 
 ## Provisionnement Identity
 
