@@ -91,10 +91,12 @@ CREATE TABLE IF NOT EXISTS construction_ai_commands (
   )),
   risk text NOT NULL CHECK (risk IN ('low','medium','high')),
   required_permission text NOT NULL,
+  target_id text,
   payload jsonb NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
   payload_sha256 char(64) NOT NULL CHECK (payload_sha256 ~ '^[0-9a-f]{64}$'),
   idempotency_key text NOT NULL CHECK (length(btrim(idempotency_key)) BETWEEN 16 AND 200),
-  status text NOT NULL DEFAULT 'pending_approval' CHECK (status IN ('pending_approval','executed','rejected','expired')),
+  status text NOT NULL DEFAULT 'pending_approval' CHECK (status IN ('ready','pending_approval','executed','rejected','expired')),
+  result_jsonb jsonb,
   expires_at timestamptz NOT NULL,
   executed_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -105,7 +107,8 @@ CREATE TABLE IF NOT EXISTS construction_ai_commands (
   UNIQUE (tenant_id, organization_id, id),
   UNIQUE (tenant_id, organization_id, idempotency_key),
   CHECK (expires_at > created_at),
-  CHECK ((status = 'executed') = (executed_at IS NOT NULL))
+  CHECK ((status = 'executed') = (executed_at IS NOT NULL)),
+  CHECK (status <> 'executed' OR result_jsonb IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS idx_construction_ai_commands_pending
   ON construction_ai_commands(tenant_id, organization_id, created_at)
@@ -166,6 +169,7 @@ BEGIN
      OR OLD.command_kind IS DISTINCT FROM NEW.command_kind
      OR OLD.risk IS DISTINCT FROM NEW.risk
      OR OLD.required_permission IS DISTINCT FROM NEW.required_permission
+     OR OLD.target_id IS DISTINCT FROM NEW.target_id
      OR OLD.payload IS DISTINCT FROM NEW.payload
      OR OLD.payload_sha256 IS DISTINCT FROM NEW.payload_sha256
      OR OLD.idempotency_key IS DISTINCT FROM NEW.idempotency_key
@@ -177,7 +181,7 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'CONSTRUCTION_AI_COMMAND_TRANSITION_DENIED';
   END IF;
-  IF OLD.status = 'executed' AND NEW.executed_at IS DISTINCT FROM OLD.executed_at THEN
+  IF OLD.status = 'executed' AND (NEW.executed_at IS DISTINCT FROM OLD.executed_at OR NEW.result_jsonb IS DISTINCT FROM OLD.result_jsonb) THEN
     RAISE EXCEPTION 'CONSTRUCTION_AI_COMMAND_EXECUTION_IMMUTABLE';
   END IF;
   NEW.version := OLD.version + 1;
