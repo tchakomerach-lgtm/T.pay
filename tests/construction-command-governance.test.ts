@@ -61,7 +61,7 @@ function setup() {
   return { store, governance, executions: () => executions };
 }
 
-test("low-risk natural-language request executes only after server permission and produces audit", async () => {
+test("low-risk natural-language request executes only after server permission and persists its command plan", async () => {
   const { governance, executions, store } = setup();
   const result = await governance.submit({
     kind: "project.create", userInstruction: "Crée le chantier du bâtiment A", payload: { name: "Bâtiment A", code: "BAT-A" }
