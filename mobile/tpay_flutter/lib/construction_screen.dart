@@ -107,6 +107,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
         final error=body['error'];
         throw StateError(error is Map?(error['code']??'BTP_COMMAND_HTTP_'+response.statusCode.toString()).toString():'BTP_COMMAND_HTTP_'+response.statusCode.toString());
       }
+      if(!mounted)return;
       final data=body['data'];
       setState((){
         _commandResult=data is Map?(data['status']??'Commande reçue').toString():'Commande reçue';
