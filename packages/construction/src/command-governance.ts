@@ -61,7 +61,7 @@ export interface ConstructionCommandStore {
   findById(tenantId: string, organizationId: string, commandId: string): Promise<ConstructionCommandPlan | null>;
   appendApproval(tenantId: string, organizationId: string, commandId: string, approval: ConstructionCommandApproval): Promise<void>;
   /** Must lock the command row and atomically guarantee one execution per commandId/payload hash. */
-  executeOnce<T>(tenantId: string, organizationId: string, commandId: string, payloadSha256: string, operation: (transaction: unknown) => Promise<T>): Promise<T>;
+  executeOnce<T>(tenantId: string, organizationId: string, commandId: string, payloadSha256: string, actorId: string, operation: (transaction: unknown) => Promise<T>): Promise<T>;
 }
 
 export interface ConstructionCommandExecutor {
@@ -206,7 +206,7 @@ export class ConstructionCommandGovernance {
     if (!/^[A-Za-z0-9._:-]{16,200}$/.test(plan.idempotencyKey)) throw new Error("BTP_AI_IDEMPOTENCY_KEY_INVALID");
     const persistedPlan = await this.store.createPending(plan);
     if (persistedPlan.status === "executed") {
-      const result = await this.store.executeOnce(principal.tenantId, principal.organizationId, persistedPlan.id, persistedPlan.payloadSha256,
+      const result = await this.store.executeOnce(principal.tenantId, principal.organizationId, persistedPlan.id, persistedPlan.payloadSha256, principal.actorId,
         async () => { throw new Error("BTP_AI_EXECUTED_REPLAY_SHOULD_NOT_EXECUTE"); });
       return { status: "executed", result, commandId: persistedPlan.id };
     }
@@ -215,7 +215,7 @@ export class ConstructionCommandGovernance {
       return { status: "pending_approval", plan: persistedPlan };
     }
 
-    const result = await this.store.executeOnce(principal.tenantId, principal.organizationId, persistedPlan.id, persistedPlan.payloadSha256,
+    const result = await this.store.executeOnce(principal.tenantId, principal.organizationId, persistedPlan.id, persistedPlan.payloadSha256, principal.actorId,
       transaction => this.executor.execute(persistedPlan, principal, transaction));
     return { status: "executed", result, commandId: persistedPlan.id };
   }
@@ -229,7 +229,7 @@ export class ConstructionCommandGovernance {
     if (plan.tenantId !== approver.tenantId || plan.organizationId !== approver.organizationId) throw new Error("BTP_AI_SCOPE_MISMATCH");
     if (plan.payloadSha256 !== expectedPayloadSha256) throw new Error("BTP_AI_PAYLOAD_CHANGED");
     if (plan.status === "executed") {
-      return this.store.executeOnce(approver.tenantId, approver.organizationId, commandId, plan.payloadSha256,
+      return this.store.executeOnce(approver.tenantId, approver.organizationId, commandId, plan.payloadSha256, approver.actorId,
         async () => { throw new Error("BTP_AI_EXECUTED_REPLAY_SHOULD_NOT_EXECUTE"); });
     }
     if (plan.status !== "pending_approval") throw new Error("BTP_AI_COMMAND_NOT_PENDING");
@@ -249,7 +249,7 @@ export class ConstructionCommandGovernance {
       mfaVerifiedAt: approver.mfaVerifiedAt!
     };
     await this.store.appendApproval(approver.tenantId, approver.organizationId, commandId, approval);
-    const result = await this.store.executeOnce(approver.tenantId, approver.organizationId, commandId, plan.payloadSha256,
+    const result = await this.store.executeOnce(approver.tenantId, approver.organizationId, commandId, plan.payloadSha256, approver.actorId,
       transaction => this.executor.execute(plan, approver, transaction));
     return result;
   }
