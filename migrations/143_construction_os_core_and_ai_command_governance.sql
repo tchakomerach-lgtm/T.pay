@@ -80,6 +80,31 @@ CREATE INDEX IF NOT EXISTS idx_construction_tasks_assignee
   ON construction_tasks(tenant_id, organization_id, assigned_to, due_date)
   WHERE assigned_to IS NOT NULL;
 
+CREATE TABLE IF NOT EXISTS construction_site_diary_entries (
+  id uuid PRIMARY KEY,
+  tenant_id text NOT NULL,
+  organization_id uuid NOT NULL,
+  project_id uuid NOT NULL,
+  site_id uuid NOT NULL,
+  entry_date date NOT NULL,
+  weather_summary text,
+  work_summary text NOT NULL CHECK (length(btrim(work_summary)) BETWEEN 1 AND 8000),
+  blockers jsonb NOT NULL DEFAULT '[]'::jsonb CHECK (jsonb_typeof(blockers) = 'array'),
+  crew_count integer CHECK (crew_count IS NULL OR crew_count BETWEEN 0 AND 10000),
+  status text NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','submitted','approved','rejected')),
+  version integer NOT NULL DEFAULT 1 CHECK (version > 0),
+  created_by uuid NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  FOREIGN KEY (tenant_id, organization_id, project_id)
+    REFERENCES construction_projects(tenant_id, organization_id, id) ON DELETE RESTRICT,
+  FOREIGN KEY (tenant_id, organization_id, project_id, site_id)
+    REFERENCES construction_sites(tenant_id, organization_id, project_id, id) ON DELETE RESTRICT,
+  UNIQUE (tenant_id, organization_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_construction_site_diary_site_date
+  ON construction_site_diary_entries(tenant_id, organization_id, site_id, entry_date DESC);
+
 CREATE TABLE IF NOT EXISTS construction_ai_commands (
   id uuid PRIMARY KEY,
   tenant_id text NOT NULL,
@@ -254,6 +279,7 @@ $$;
 COMMENT ON TABLE construction_projects IS 'BTP projects; every row is fenced by verified tenant and organization scope.';
 COMMENT ON TABLE construction_sites IS 'BTP sites; composite FK guarantees the site belongs to its scoped project.';
 COMMENT ON TABLE construction_tasks IS 'BTP tasks; composite FKs prevent cross-project site and parent-task references.';
+COMMENT ON TABLE construction_site_diary_entries IS 'Appendable BTP site diary drafts scoped to the exact project and site.';
 COMMENT ON TABLE construction_ai_commands IS 'Immutable AI command proposals; only execution state may transition after approval policy.';
 COMMENT ON TABLE construction_ai_command_approvals IS 'Append-only human approvals bound to exact payload hash, different approver and recent MFA.';
 COMMENT ON TABLE construction_audit IS 'Append-only audit for Construction OS business and AI command actions.';
