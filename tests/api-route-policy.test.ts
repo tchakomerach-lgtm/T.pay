@@ -41,3 +41,36 @@ test("CT-042 verification, approval, and activation require separate explicit pe
  const activator={...base,permissions:["community.protection.activate"]} as const;
  assert.doesNotThrow(()=>assertAuthorized(activator,{organizationId:base.organizationId,requestedPermission:"community.protection.activate"}));
 });
+
+test("Construction OS command and approval routes are explicitly allowlisted and non-financial",()=>{
+ const command=authorizeRoute({method:"POST",route:"/v1/construction/commands",authClass:"member"});
+ const approval=authorizeRoute({
+  method:"POST",
+  route:"/v1/construction/commands/11111111-1111-4111-8111-111111111111/approve",
+  authClass:"member"
+ });
+ assert.equal(command.allowed,true);
+ assert.equal(approval.allowed,true);
+ assert.equal(command.policy?.financial,false);
+ assert.equal(approval.policy?.financial,false);
+ assert.equal(authorizeRoute({method:"GET",route:"/v1/construction/commands",authClass:"member"}).allowed,false);
+ assert.equal(authorizeRoute({method:"POST",route:"/v1/construction/commands/11111111/execute",authClass:"member"}).allowed,false);
+});
+
+test("Construction AI usage and approval are distinct from project mutation permissions",()=>{
+ const actor={
+  userId:"20000000-0000-4000-8000-000000000001",
+  organizationId:"20000000-0000-4000-8000-000000000002",
+  sessionId:"session-btp",
+  permissions:["btp.ai.use"]
+ } as const;
+ assert.doesNotThrow(()=>assertAuthorized(actor,{
+  organizationId:actor.organizationId,requestedPermission:"btp.ai.use"
+ }));
+ assert.throws(()=>assertAuthorized(actor,{
+  organizationId:actor.organizationId,requestedPermission:"btp.project.manage"
+ }),/FORBIDDEN/);
+ assert.throws(()=>assertAuthorized(actor,{
+  organizationId:actor.organizationId,requestedPermission:"btp.ai.command.approve"
+ }),/FORBIDDEN/);
+});
