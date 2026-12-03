@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS construction_outbox (
   FOREIGN KEY (tenant_id, organization_id)
     REFERENCES tpay_organization_tenants(tenant_id, organization_id) ON DELETE RESTRICT,
   UNIQUE (tenant_id, organization_id, aggregate_type, aggregate_id, aggregate_version, event_type),
-  CHECK ((status = 'leased') = (lease_token IS NOT NULL AND lease_expires_at IS NOT NULL)),
+  CHECK ((status = 'leased' AND lease_token IS NOT NULL AND lease_expires_at IS NOT NULL) OR (status <> 'leased' AND lease_token IS NULL AND lease_expires_at IS NULL)),
   CHECK ((status = 'published') = (published_at IS NOT NULL))
 );
 
@@ -61,6 +61,12 @@ BEGIN
   END IF;
   IF OLD.status = 'dead' AND NEW.status <> 'dead' THEN
     RAISE EXCEPTION 'CONSTRUCTION_OUTBOX_DEAD_LETTER_IMMUTABLE';
+  END IF;
+  IF NOT (
+    (OLD.status = 'pending' AND NEW.status = 'leased')
+    OR (OLD.status = 'leased' AND NEW.status IN ('leased','pending','published','dead'))
+  ) THEN
+    RAISE EXCEPTION 'CONSTRUCTION_OUTBOX_DELIVERY_TRANSITION_DENIED';
   END IF;
   RETURN NEW;
 END;
