@@ -182,7 +182,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     for(const item of evidence){
       await service.addDocument({
         organizationId,groupId,microfinanceId:partnerId,onboardingId:draft.id,documentType:item.type,
-        privateObjectRef:item.ref,sha256:item.hash,mediaType:"application/pdf",...(item.type==="LICENSE"?{expiresAt:new Date(Date.now()+365*24*60*60*1000).toISOString()}: {}),...(item.type==="LICENSE"?{expiresAt:new Date(Date.now()+365*24*60*60*1000).toISOString()}: {})
+        privateObjectRef:item.ref,sha256:item.hash,mediaType:"application/pdf",...(item.type==="LICENSE"?{expiresAt:new Date(Date.now()+365*24*60*60*1000).toISOString()}: {})
       },managerId);
     }
     await service.submit({organizationId,groupId,microfinanceId:partnerId,onboardingId:draft.id},managerId);
@@ -193,7 +193,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
       "INSERT INTO community_tontine_mf_partner_documents(id,organization_id,tontine_group_id,onboarding_id,document_type,private_object_ref,sha256,media_type,uploaded_by) VALUES($1,$2,$3,$4,'OTHER',$5,$6,'application/pdf',$7)",
       [randomUUID(),organizationId,groupId,draft.id,"tpay-private://integration/"+suffix+"/late","e".repeat(64),managerId]
     ));
-    assert.match(String(lateUploadError),/COMMUNITY_TONTINE_MF_DOCUMENT_UPLOAD_DRAFT_ONLY/);
+    assert.match(String(lateUploadError),/COMMUNITY_TONTINE_MF_DOCUMENT_RENEWAL_STATE_DENIED/);
 
     const listed=await db.query(
       "SELECT id FROM community_tontine_mf_partner_documents WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3 ORDER BY id",
@@ -219,6 +219,38 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     const approved=await service.approve({organizationId,groupId,microfinanceId:partnerId,onboardingId:draft.id,reason:"All mandatory documents verified"},communityAdminId);
     assert.equal(approved.status,"APPROVED");
     assert.equal(approved.approvedBy,communityAdminId);
+    const initiallyValid=await db.query(
+      "SELECT public.community_tontine_mf_partner_kyc_valid($1,$2,$3) AS valid",
+      [organizationId,groupId,partnerId]
+    );
+    assert.equal(initiallyValid.rows[0]?.valid,true,"approved partner has a current verified licence");
+
+    const renewedLicenceId=randomUUID();
+    await db.query(
+      "INSERT INTO community_tontine_mf_partner_documents(id,organization_id,tontine_group_id,onboarding_id,document_type,private_object_ref,sha256,media_type,uploaded_by,expires_at) VALUES($1,$2,$3,$4,'LICENSE',$5,$6,'application/pdf',$7,clock_timestamp()+interval '30 days')",
+      [renewedLicenceId,organizationId,groupId,draft.id,"tpay-private://integration/"+suffix+"/renewed-license","9".repeat(64),managerId]
+    );
+    const pendingRenewal=await db.query(
+      "SELECT document_version,supersedes_document_id,review_status FROM community_tontine_mf_partner_documents WHERE id=$1",
+      [renewedLicenceId]
+    );
+    assert.equal(Number(pendingRenewal.rows[0]?.document_version),2,"renewal creates a new immutable version");
+    assert.ok(pendingRenewal.rows[0]?.supersedes_document_id,"renewal points to the prior licence version");
+    assert.equal(pendingRenewal.rows[0]?.review_status,"PENDING");
+    const blockedDuringReview=await db.query(
+      "SELECT public.community_tontine_mf_partner_kyc_valid($1,$2,$3) AS valid",
+      [organizationId,groupId,partnerId]
+    );
+    assert.equal(blockedDuringReview.rows[0]?.valid,false,"pending replacement suspends operations until independent review");
+    await service.reviewDocument({
+      organizationId,groupId,onboardingId:draft.id,documentId:renewedLicenceId,
+      decision:"VERIFIED",reason:"Renewed licence verified"
+    },communityAdminId);
+    const validAfterRenewal=await db.query(
+      "SELECT public.community_tontine_mf_partner_kyc_valid($1,$2,$3) AS valid",
+      [organizationId,groupId,partnerId]
+    );
+    assert.equal(validAfterRenewal.rows[0]?.valid,true,"verified renewal restores KYC validity");
 
     const audit=await db.query(
       "SELECT action FROM community_tontine_mf_partner_onboarding_audit WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3 ORDER BY id",
@@ -228,8 +260,8 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     assert.ok(actions.includes("CREATED"));
     assert.ok(actions.includes("SUBMITTED"));
     assert.ok(actions.includes("REVIEW_STARTED"));
-    assert.equal(actions.filter(action=>action==="DOCUMENT_ADDED").length,4);
-    assert.equal(actions.filter(action=>action==="DOCUMENT_REVIEWED").length,4);
+    assert.equal(actions.filter(action=>action==="DOCUMENT_ADDED").length,5);
+    assert.equal(actions.filter(action=>action==="DOCUMENT_REVIEWED").length,5);
     assert.ok(actions.includes("APPROVED"));
 
     const contractTamperError=await captureSqlError("contract_tamper",()=>db.query(
@@ -257,7 +289,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     const managerRows=await db.query("SELECT id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1",[organizationId]);
     assert.equal(managerRows.rowCount,2,"partner manager sees only the two applications for its own partner");
     const managerDocuments=await db.query("SELECT id FROM community_tontine_mf_partner_documents WHERE organization_id=$1",[organizationId]);
-    assert.equal(managerDocuments.rowCount,5,"partner manager sees all five documents belonging to its own partner, including the finalized upload-intent document");
+    assert.equal(managerDocuments.rowCount,6,"partner manager sees all original and renewed evidence documents");
     const managerAudit=await db.query("SELECT id FROM community_tontine_mf_partner_onboarding_audit WHERE organization_id=$1",[organizationId]);
     assert.equal(managerAudit.rowCount,17,"partner manager sees all audit history for its own partner applications, including the finalized upload-intent document");
 
