@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createSchoolApiServer } from "../packages/education/src/education-http.js";
+import type { ConstructionCommandPrincipal } from "../packages/construction/src/command-governance.js";
 
 test("POST construction command route authenticates, enforces permission and passes server principal", async () => {
   const organizationId = "11111111-1111-4111-8111-111111111111";
   const actorId = "22222222-2222-4222-8222-222222222222";
-  let received: { instruction: string; principal: Record<string, unknown>; requestId: string } | undefined;
+  let received: { instruction: string; principal: ConstructionCommandPrincipal; requestId: string } | undefined;
   const server = createSchoolApiServer({
     db: {
       async query() { return { rows: [], rowCount: 1 }; }
