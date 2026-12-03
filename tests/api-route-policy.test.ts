@@ -95,3 +95,30 @@ test("Construction realtime stream is explicitly allowlisted and read-only",()=>
   organizationId:principal.organizationId,requestedPermission:"btp.realtime.read"
  }),/FORBIDDEN/);
 });
+
+
+test("Construction read APIs require explicit non-financial read permissions",()=>{
+ const cases=[
+  ["/v1/construction/dashboard","btp.project.read"],
+  ["/v1/construction/projects","btp.project.read"],
+  ["/v1/construction/projects/11111111-1111-4111-8111-111111111111","btp.project.read"],
+  ["/v1/construction/sites","btp.site.read"],
+  ["/v1/construction/tasks","btp.schedule.read"],
+  ["/v1/construction/site-diary","btp.site.read"]
+ ] as const;
+ for(const [route,permission] of cases){
+  const policy=authorizeRoute({method:"GET",route,authClass:"member"});
+  assert.equal(policy.allowed,true,route);
+  assert.equal(policy.policy?.financial,false,route);
+  const principal={
+   userId:"20000000-0000-4000-8000-000000000001",
+   organizationId:"20000000-0000-4000-8000-000000000002",
+   sessionId:"session-btp-read",
+   permissions:[permission]
+  } as const;
+  assert.doesNotThrow(()=>assertAuthorized(principal,{
+   organizationId:principal.organizationId,requestedPermission:permission
+  }));
+ }
+ assert.equal(authorizeRoute({method:"POST",route:"/v1/construction/projects",authClass:"member"}).allowed,false);
+});
