@@ -107,7 +107,7 @@ test("BTP-003 PostgreSQL creates scoped projects, sites, tasks and immutable AI 
       client.query("UPDATE construction_ai_command_approvals SET reason='tampered' WHERE command_id=$1", [commandId]),
       /CONSTRUCTION_AI_APPROVAL_IMMUTABLE/
     );
-    await client.query("UPDATE construction_ai_commands SET status='executed',executed_at=now() WHERE id=$1", [commandId]);
+    await client.query("UPDATE construction_ai_commands SET status='executed',executed_at=now(),result_jsonb='{}'::jsonb WHERE id=$1", [commandId]);
     await assert.rejects(
       client.query("UPDATE construction_ai_commands SET status='pending_approval',executed_at=NULL WHERE id=$1", [commandId]),
       /CONSTRUCTION_AI_COMMAND_TRANSITION_DENIED/
