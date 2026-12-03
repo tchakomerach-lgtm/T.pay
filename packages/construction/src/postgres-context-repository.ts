@@ -1,4 +1,4 @@
-import type { Pool, PoolClient } from "pg";
+import type { Pool } from "pg";
 import type { ConstructionCommandPrincipal } from "./command-governance.js";
 
 /** Returns only minimal, tenant-scoped facts needed to resolve a user's natural-language reference. */
