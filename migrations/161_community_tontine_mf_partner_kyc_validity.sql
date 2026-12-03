@@ -119,7 +119,6 @@ AS $$
     WHERE o.organization_id=p_organization_id
       AND o.tontine_group_id=p_group_id
       AND o.microfinance_id=p_microfinance_id
-      AND o.status='APPROVED'
       AND EXISTS (
         SELECT 1 FROM community_tontine_mf_partner_documents d
         WHERE d.organization_id=o.organization_id
