@@ -29,6 +29,18 @@ test("settlement preparation requires a persisted, scoped grant and durable stor
   await assert.rejects(() => service.prepareSettlement(access,id,instruction,"" as any), /PREPARER_REQUIRED/);
 });
 
+test("partner operations fail closed when the approved KYC evidence is no longer current", async () => {
+  const expiredRepository = {...accessRepository, isKycValid: async () => false};
+  const service = new CommunityTontineMfOperationsService(expiredRepository as any, reconciliationRepository as any, settlementRepository as any);
+  const instruction = {
+    id, tontineGroupId:id, microfinanceId:id, payoutId:id, beneficiaryClientId:id,
+    amountMinor:1000n, currency:"XOF", destinationRef:"mf:c1",
+    requiresHumanApproval:true, state:"prepared" as const, createdAt:"2026-10-05T12:00:00Z"
+  };
+  await assert.rejects(() => service.prepareSettlement(access,id,instruction,other), /KYC_NOT_CURRENT/);
+  await assert.rejects(() => service.listReconciliation(access,id,id,other), /KYC_NOT_CURRENT/);
+});
+
 test("reconciliation queue is capability protected by the persisted grant", async () => {
   const service = new CommunityTontineMfOperationsService(accessRepository as any, reconciliationRepository as any, settlementRepository as any);
   await assert.rejects(() => service.listReconciliation(access,id,id,other), /CAPABILITY_DENIED/);
