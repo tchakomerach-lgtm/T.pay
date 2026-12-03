@@ -183,6 +183,7 @@ export class CommunityTontineMfPartnerOnboardingService {
   async addDocument(input: Omit<PartnerOnboardingDocument, "id" | "uploadedBy">, actorId: UUID): Promise<void> {
     if (!UUID_PATTERN.test(actorId) || !HEX_SHA256.test(input.sha256)) throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_METADATA_INVALID");
     if (!PRIVATE_REF_PATTERN.test(input.privateObjectRef)) throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_REF_REQUIRED");
+    if(input.documentType==="LICENSE"&&(!input.expiresAt||!Number.isFinite(Date.parse(input.expiresAt))||Date.parse(input.expiresAt)<=this.now().getTime()))throw new Error("COMMUNITY_TONTINE_MF_LICENSE_EXPIRY_REQUIRED");
     if (!/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/i.test(input.mediaType)) throw new Error("COMMUNITY_TONTINE_MF_MEDIA_TYPE_INVALID");
     const sha256=input.sha256.toLowerCase();
     const privateObjectRef=input.privateObjectRef.trim();
@@ -344,7 +345,7 @@ export class PostgresCommunityTontineMfPartnerOnboardingRepository implements Pa
         [input.organizationId,input.groupId,input.onboardingId]
       );
       const row = parent.rows[0];
-      if (!row || row.status !== "UNDER_REVIEW") throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_UNDER_REVIEW");
+      if (!row || !["UNDER_REVIEW","APPROVED"].includes(String(row.status))) throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_REVIEWABLE");
       if (row.submitted_by === actorId || row.partner_signatory_actor_id === actorId) throw new Error("COMMUNITY_TONTINE_MF_REVIEWER_INDEPENDENCE_REQUIRED");
       const updated = await tx.query(
         `UPDATE community_tontine_mf_partner_documents SET review_status=$5,reviewed_by=$6,reviewed_at=now(),review_reason=$7
