@@ -36,6 +36,8 @@ test("BTP-004 live PostgreSQL AI command executes, audits, replays idempotently 
       authenticatedAt: new Date().toISOString()
     };
     const store = new PostgresConstructionCommandStore(pool);
+    await store.reserveAiRequest(tenantId, organizationId, actorId, "request-limit-123456789");
+    await store.reserveAiRequest(tenantId, organizationId, actorId, "request-limit-123456789");
     const executor = new PostgresConstructionCommandExecutor();
     const governance = new ConstructionCommandGovernance(store, executor, {
       now: () => new Date(),
@@ -95,6 +97,11 @@ test("BTP-004 live PostgreSQL AI command executes, audits, replays idempotently 
         [tenantId, organizationId, projectId]
       );
       assert.deepEqual(persisted.rows[0], { code: projectCode, name: "Chantier pilote IA — phase 2", version: 2 });
+      const requestEvents = await scoped.query(
+        "SELECT count(*)::int AS count FROM construction_ai_request_events WHERE tenant_id=$1 AND organization_id=$2 AND actor_id=$3 AND request_id=$4",
+        [tenantId, organizationId, actorId, "request-limit-123456789"]
+      );
+      assert.equal(requestEvents.rows[0]?.count, 1);
       const audit = await scoped.query(
         "SELECT action FROM construction_audit WHERE tenant_id=$1 AND organization_id=$2 AND entity_id=$3 ORDER BY id",
         [tenantId, organizationId, created.commandId]
