@@ -64,6 +64,27 @@ export class PostgresConstructionCommandStore implements ConstructionCommandStor
 
   async createPending(plan: ConstructionCommandPlan): Promise<ConstructionCommandPlan> {
     return this.scoped(plan.tenantId, plan.organizationId, async client => {
+      const existing = await client.query(
+        "SELECT * FROM construction_ai_commands WHERE tenant_id=$1 AND organization_id=$2 AND idempotency_key=$3 FOR UPDATE",
+        [plan.tenantId, plan.organizationId, plan.idempotencyKey]
+      );
+      if (existing.rows[0]) {
+        const existingPlan = mapPlan(existing.rows[0] as DbRow);
+        if (existingPlan.payloadSha256 !== plan.payloadSha256 || existingPlan.kind !== plan.kind || existingPlan.createdBy !== plan.createdBy) {
+          throw new Error("BTP_AI_IDEMPOTENCY_COLLISION");
+        }
+        return existingPlan;
+      }
+      const actorRate = await client.query(
+        "SELECT count(*)::int AS count FROM construction_ai_commands WHERE tenant_id=$1 AND organization_id=$2 AND created_by=$3 AND created_at>now()-interval '1 minute'",
+        [plan.tenantId, plan.organizationId, plan.createdBy]
+      );
+      if (Number(actorRate.rows[0]?.count ?? 0) >= 20) throw new Error("BTP_AI_RATE_LIMITED");
+      const organizationRate = await client.query(
+        "SELECT count(*)::int AS count FROM construction_ai_commands WHERE tenant_id=$1 AND organization_id=$2 AND created_at>now()-interval '1 minute'",
+        [plan.tenantId, plan.organizationId]
+      );
+      if (Number(organizationRate.rows[0]?.count ?? 0) >= 100) throw new Error("BTP_AI_ORGANIZATION_RATE_LIMITED");
       const inserted = await client.query(
         "INSERT INTO construction_ai_commands (id,tenant_id,organization_id,created_by,command_kind,risk,required_permission,target_id,payload,payload_sha256,idempotency_key,status,created_at,expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13::timestamptz,$14::timestamptz) ON CONFLICT (tenant_id,organization_id,idempotency_key) DO NOTHING RETURNING id",
         [
@@ -72,23 +93,23 @@ export class PostgresConstructionCommandStore implements ConstructionCommandStor
           plan.payloadSha256, plan.idempotencyKey, plan.status, plan.createdAt, plan.expiresAt
         ]
       );
-      if (inserted.rows[0]) {
-        await client.query(
-          "INSERT INTO construction_audit (tenant_id,organization_id,actor_id,entity_type,entity_id,action,reason,correlation_id) VALUES ($1,$2,$3,'ai_command',$4,'btp.ai.command.proposed',$5,$6)",
-          [plan.tenantId, plan.organizationId, plan.createdBy, plan.id, plan.kind, plan.idempotencyKey]
+      if (!inserted.rows[0]) {
+        const raced = await client.query(
+          "SELECT * FROM construction_ai_commands WHERE tenant_id=$1 AND organization_id=$2 AND idempotency_key=$3 FOR UPDATE",
+          [plan.tenantId, plan.organizationId, plan.idempotencyKey]
         );
-        return plan;
+        if (!raced.rows[0]) throw new Error("BTP_AI_IDEMPOTENCY_LOOKUP_FAILED");
+        const racedPlan = mapPlan(raced.rows[0] as DbRow);
+        if (racedPlan.payloadSha256 !== plan.payloadSha256 || racedPlan.kind !== plan.kind || racedPlan.createdBy !== plan.createdBy) {
+          throw new Error("BTP_AI_IDEMPOTENCY_COLLISION");
+        }
+        return racedPlan;
       }
-      const existing = await client.query(
-        "SELECT * FROM construction_ai_commands WHERE tenant_id=$1 AND organization_id=$2 AND idempotency_key=$3 FOR UPDATE",
-        [plan.tenantId, plan.organizationId, plan.idempotencyKey]
+      await client.query(
+        "INSERT INTO construction_audit (tenant_id,organization_id,actor_id,entity_type,entity_id,action,reason,correlation_id) VALUES ($1,$2,$3,'ai_command',$4,'btp.ai.command.proposed',$5,$6)",
+        [plan.tenantId, plan.organizationId, plan.createdBy, plan.id, plan.kind, plan.idempotencyKey]
       );
-      if (!existing.rows[0]) throw new Error("BTP_AI_IDEMPOTENCY_LOOKUP_FAILED");
-      const existingPlan = mapPlan(existing.rows[0] as DbRow);
-      if (existingPlan.payloadSha256 !== plan.payloadSha256 || existingPlan.kind !== plan.kind || existingPlan.createdBy !== plan.createdBy) {
-        throw new Error("BTP_AI_IDEMPOTENCY_COLLISION");
-      }
-      return existingPlan;
+      return plan;
     });
   }
 
