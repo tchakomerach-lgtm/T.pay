@@ -99,7 +99,7 @@ test("Construction realtime stream is explicitly allowlisted and read-only",()=>
 
 test("Construction read APIs require explicit non-financial read permissions",()=>{
  const cases=[
-  ["/v1/construction/dashboard","btp.project.read"],
+  ["/v1/construction/dashboard","btp.dashboard.read"],
   ["/v1/construction/projects","btp.project.read"],
   ["/v1/construction/projects/11111111-1111-4111-8111-111111111111","btp.project.read"],
   ["/v1/construction/sites","btp.site.read"],
