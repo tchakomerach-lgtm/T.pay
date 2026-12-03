@@ -453,7 +453,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
          const onboarding=result.rows[0];
          if(!onboarding)throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_NOT_FOUND");
          const documents=await client.query(
-           `SELECT id,document_type,review_status,uploaded_at,reviewed_at,review_reason
+           `SELECT id,document_type,review_status,uploaded_at,expires_at,supersedes_document_id,document_version,reviewed_at,review_reason
             FROM community_tontine_mf_partner_documents
             WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3
             ORDER BY uploaded_at,id`,
