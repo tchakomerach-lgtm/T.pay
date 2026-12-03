@@ -145,6 +145,7 @@ AS $$
         WHERE d.organization_id=o.organization_id AND d.tontine_group_id=o.tontine_group_id
           AND d.onboarding_id=o.id AND d.document_type='SIGNATORY_MANDATE'
           AND d.review_status='VERIFIED'
+          AND (d.expires_at IS NULL OR d.expires_at > clock_timestamp())
           AND NOT EXISTS (SELECT 1 FROM community_tontine_mf_partner_documents s WHERE s.supersedes_document_id=d.id)
       )
       AND EXISTS (
@@ -153,6 +154,7 @@ AS $$
           AND d.onboarding_id=o.id AND d.document_type='CONTRACT_SIGNED'
           AND d.sha256=o.contract_sha256 AND d.private_object_ref=o.contract_document_ref
           AND d.review_status='VERIFIED'
+          AND (d.expires_at IS NULL OR d.expires_at > clock_timestamp())
           AND NOT EXISTS (SELECT 1 FROM community_tontine_mf_partner_documents s WHERE s.supersedes_document_id=d.id)
       )
   );
@@ -220,6 +222,9 @@ BEGIN
       OR NEW.content_sha256 IS NOT NULL OR NEW.actual_size_bytes IS NOT NULL
       OR NEW.upload_attempt_id IS NOT NULL OR NEW.lease_expires_at IS NOT NULL THEN
       RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_UPLOAD_INTENT_MUST_START_RESERVED';
+    END IF;
+    IF v_status='APPROVED' AND NEW.document_type='CONTRACT_SIGNED' THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_CONTRACT_AMENDMENT_FLOW_REQUIRED';
     END IF;
     IF NEW.document_type='LICENSE'
       AND (NEW.document_expires_at IS NULL OR NEW.document_expires_at<=clock_timestamp()) THEN
@@ -357,6 +362,9 @@ BEGIN
     END IF;
     IF v_status NOT IN ('DRAFT','APPROVED') THEN
       RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_DOCUMENT_RENEWAL_STATE_DENIED';
+    END IF;
+    IF v_status='APPROVED' AND NEW.document_type='CONTRACT_SIGNED' THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_CONTRACT_AMENDMENT_FLOW_REQUIRED';
     END IF;
     IF NOT EXISTS (
       SELECT 1 FROM community_tontine_mf_access a
