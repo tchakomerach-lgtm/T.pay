@@ -6,9 +6,9 @@ import { CommunityTontineMfStaffProvisioningService } from "../packages/microfin
 const uid=()=>randomUUID() as any;
 const org=uid(),group=uid(),partner=uid(),managerId=uid(),agentId=uid(),tenantId="tenant-community-mf-test";
 const manager:any={id:uid(),organizationId:org,tontineGroupId:group,microfinanceId:partner,actorId:managerId,role:"branch_manager",status:"active",grantedBy:managerId,createdAt:new Date().toISOString()};
-function fixture(){
+function fixture(kycValid=true){
  const persisted:any[]=[];
- const access:any={getActive:async(_o:string,_g:string,_p:string,role:string,actor:string)=>role==="branch_manager"&&actor===managerId?manager:null};
+ const access:any={getActive:async(_o:string,_g:string,_p:string,role:string,actor:string)=>role==="branch_manager"&&actor===managerId?manager:null,isKycValid:async()=>kycValid};
  const invitations:any={
   createPending:async(row:any)=>{persisted.push(row);},
   accept:async(input:any)=>({id:input.invitationId,organizationId:input.organizationId,tontineGroupId:group,microfinanceId:input.microfinanceId,invitedActorId:input.actorId,role:"portfolio_manager",invitedBy:managerId,status:"accepted",expiresAt:new Date(Date.now()+60000).toISOString(),consentVersion:input.consentVersion}),
@@ -25,6 +25,12 @@ test("branch manager creates a hashed, short-lived invitation for a distinct act
  assert.equal(result.invitation.invitedBy,managerId);
  assert.notEqual(persisted[0].tokenHash.toString("hex"),result.token);
  assert.equal(result.token.length>=40,true);
+});
+test("expired partner KYC blocks creation of new staff invitations",async()=>{
+ const {service,persisted}=fixture(false);
+ const expiresAt=new Date(Date.now()+60*60*1000).toISOString();
+ await assert.rejects(()=>service.invite(manager,{tenantId,organizationId:org,tontineGroupId:group,microfinanceId:partner,invitedActorId:agentId,role:"kyc_officer",expiresAt},managerId),/KYC_NOT_CURRENT/);
+ assert.equal(persisted.length,0,"no invitation or permission grant is created when KYC is invalid");
 });
 test("provisioning rejects a non-manager, self-invitation, privileged manager delegation and excessive expiry",async()=>{
  const {service}=fixture();
