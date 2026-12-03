@@ -1,10 +1,20 @@
 import { createServer as createHttpsServer } from "node:https";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import pg, { type Pool, type PoolClient, type QueryResultRow } from "pg";
 import type { IncomingMessage, Server, RequestListener } from "node:http";
 import { DeviceTrustRepository } from "../../../packages/api-gateway/src/auth-device.js";
-import { resolveCommunityTontineIdentity } from "../../../packages/identity/src/postgres-runtime.js";
+import { resolveCommunityTontineIdentity, resolveOrganizationDomainIdentity } from "../../../packages/identity/src/postgres-runtime.js";
+import { AiCore } from "../../../packages/ai/src/ai-core.js";
+import { AiProviderRegistry } from "../../../packages/ai/src/provider.js";
+import { AiToolRegistry } from "../../../packages/ai/src/tool-registry.js";
+import { OpenAiResponsesProvider } from "../../../packages/ai/src/openai-responses-provider.js";
+import { AiCoreConstructionIntentPlanner } from "../../../packages/ai/src/construction-command-planner.js";
+import { ConstructionNaturalLanguageCommandService } from "../../../packages/construction/src/natural-language-command.js";
+import { ConstructionCommandGovernance } from "../../../packages/construction/src/command-governance.js";
+import { PostgresConstructionCommandStore } from "../../../packages/construction/src/postgres-command-store.js";
+import { PostgresConstructionCommandExecutor } from "../../../packages/construction/src/postgres-command-executor.js";
 import { createSchoolApiServer } from "../../../packages/education/src/education-http.js";
 import type { PostgresTransactionClient } from "../../../packages/education/src/postgres-sync-fabric.js";
 import { PostgresSchoolRealtimeStore } from "../../../packages/education/src/postgres-realtime-store.js";
@@ -18,7 +28,14 @@ const permissionSet=new Set<Permission>([
   "community.tontine.read","community.groups.manage","community.members.manage","community.admission.decide",
   "community.contribution.initiate","community.governance.propose","community.governance.vote",
   "community.payout.approve","community.dispute.manage",
-  "community.commission.propose.tpay","community.commission.propose.microfinance","community.commission.propose.admin"
+  "community.commission.propose.tpay","community.commission.propose.microfinance","community.commission.propose.admin",
+  "btp.ai.use","btp.ai.command.approve","btp.project.manage","btp.schedule.manage","btp.site.manage",
+  "btp.purchase.request","btp.purchase.approve","btp.cost.manage","btp.invoice.prepare","btp.invoice.approve"
+]);
+
+const CONSTRUCTION_PERMISSIONS=new Set<Permission>([
+  "btp.ai.use","btp.ai.command.approve","btp.project.manage","btp.schedule.manage","btp.site.manage",
+  "btp.purchase.request","btp.purchase.approve","btp.cost.manage","btp.invoice.prepare","btp.invoice.approve"
 ]);
 
 export interface RuntimeConfig{
@@ -109,6 +126,33 @@ async function authenticateFactory(pool:Pool){
         }
       };
     }
+    if(requestPath==="/v1/construction"||requestPath.startsWith("/v1/construction/")){
+      const identity=await resolveOrganizationDomainIdentity(pool,{
+        sessionId:validated.sessionId,
+        actorId:validated.actorId,
+        organizationId:validated.organizationId,
+        issuedAt:validated.issuedAt,
+        expiresAt:validated.expiresAt
+      },"construction",CONSTRUCTION_PERMISSIONS);
+      return {
+        principal:{
+          userId:identity.subjectId,
+          organizationId:identity.organizationId,
+          permissions:identity.permissions,
+          sessionId:identity.sessionId
+        },
+        tenantId:identity.tenantId,
+        session:{
+          sessionId:identity.sessionId,
+          userId:identity.subjectId,
+          organizationId:identity.organizationId,
+          createdAt:identity.issuedAt,
+          expiresAt:identity.expiresAt,
+          assurance:identity.assurance
+        },
+        ...(identity.assurance==="step_up"?{mfaVerifiedAt:new Date(identity.issuedAt).toISOString()}: {})
+      };
+    }
     const actor=await pool.query(
       "SELECT tenant_id,organization_id,active FROM education_actors WHERE actor_id=$1 AND organization_id=$2 LIMIT 1",
       [validated.actorId,validated.organizationId]
@@ -159,6 +203,32 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
   try{
     await pool.query("SELECT 1");
     const authenticate=await authenticateFactory(pool);
+    let constructionCommands: {
+      handle: ConstructionNaturalLanguageCommandService["handle"];
+      approve: ConstructionCommandGovernance["approve"];
+    } | undefined;
+    if(process.env.TPAY_BTP_AI_ENABLED==="true"){
+      const apiKey=process.env.OPENAI_API_KEY?.trim();
+      const model=process.env.TPAY_BTP_AI_MODEL?.trim();
+      if(!apiKey||!model)throw new Error("TPAY_BTP_AI_CONFIGURATION_REQUIRED");
+      const providers=new AiProviderRegistry();
+      providers.register(new OpenAiResponsesProvider({apiKey,timeoutMs:20000,maxResponseBytes:1_000_000}));
+      const aiCore=new AiCore(providers,new AiToolRegistry(),[],{
+        maxAgentHops:1,allowedProviders:["openai"],defaultMaxOutputTokens:700
+      });
+      const planner=new AiCoreConstructionIntentPlanner(aiCore,model);
+      const store=new PostgresConstructionCommandStore(pool);
+      const governance=new ConstructionCommandGovernance(store,new PostgresConstructionCommandExecutor(),{
+        now:()=>new Date(),
+        newId:randomUUID,
+        newIdempotencyKey:()=>"btp-ai-idem-"+randomUUID(),
+        maxPayloadBytes:8192,
+        planLifetimeMs:15*60_000,
+        maxMfaAgeMs:5*60_000
+      });
+      const service=new ConstructionNaturalLanguageCommandService(planner,governance);
+      constructionCommands={handle:service.handle.bind(service),approve:governance.approve.bind(governance)};
+    }
     const realtime=new SchoolRealtimeHub(Number(process.env.TPAY_REALTIME_QUEUE_LIMIT??"100"));
     const server=createSchoolApiServer({
       db:pool,
@@ -166,6 +236,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
       syncClient:()=>new PooledTransactionClient(pool),
       realtime,
       corsOrigins:config.webOrigins,
+      ...(constructionCommands?{constructionCommands}:{}),
       realtimeStore:{
         append:async(event)=>{
           const client=new PooledTransactionClient(pool);
