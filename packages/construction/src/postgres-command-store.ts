@@ -72,6 +72,10 @@ export class PostgresConstructionCommandStore implements ConstructionCommandStor
           plan.payloadSha256, plan.idempotencyKey, plan.status, plan.createdAt, plan.expiresAt
         ]
       );
+      await client.query(
+        "INSERT INTO construction_audit (tenant_id,organization_id,actor_id,entity_type,entity_id,action,reason,correlation_id) VALUES ($1,$2,$3,'ai_command',$4,'btp.ai.command.proposed',$5,$6)",
+        [plan.tenantId, plan.organizationId, plan.createdBy, plan.id, plan.kind, plan.idempotencyKey]
+      );
     });
   }
 
@@ -145,17 +149,4 @@ export class PostgresConstructionCommandStore implements ConstructionCommandStor
     });
   }
 
-  async appendAudit(event: Readonly<Record<string, string>>): Promise<void> {
-    const tenantId = event.tenantId;
-    const organizationId = event.organizationId;
-    const actorId = event.actorId;
-    const commandId = event.commandId;
-    if (!tenantId || !organizationId || !actorId || !commandId) throw new Error("BTP_AI_AUDIT_CONTEXT_REQUIRED");
-    await this.scoped(tenantId, organizationId, async client => {
-      await client.query(
-        "INSERT INTO construction_audit (tenant_id,organization_id,actor_id,entity_type,entity_id,action,reason,correlation_id) VALUES ($1,$2,$3,'ai_command',$4,$5,$6,$7)",
-        [tenantId, organizationId, actorId, commandId, event.event ?? "btp.ai.command", event.commandKind ?? "unknown", event.payloadSha256 ?? null]
-      );
-    });
-  }
 }
