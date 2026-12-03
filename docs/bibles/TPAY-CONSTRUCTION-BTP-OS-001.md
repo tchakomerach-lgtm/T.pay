@@ -188,4 +188,4 @@ Pilote sur une entreprise et un chantier réel avec données autorisées: créat
 
 ## 13. État initial
 
-À l'ajout de cette Bible, seul le type d'organisation et le catalogue de capacités déclaratif peuvent être intégrés dans BTP-001. Les modules métier BTP, migrations, API, UI connectées, agents IA et intégrations terrain restent planifiés jusqu'à implémentation et preuves exactes.
+Dans BTP-001, le type d'organisation, le catalogue déclaratif et un agent IA consultatif sans outil de mutation sont intégrés. Les modules métier BTP persistés, migrations, API, UI connectées, workflows terrain et agents IA reliés aux données autorisées restent planifiés jusqu'à implémentation et preuves exactes.
