@@ -104,7 +104,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
   setBusy(true);setError(null);
   try{
    const bytes=new Uint8Array(await file.arrayBuffer());
-   const prefix=new TextEncoder().encode(documentType+"|");
+   const prefix=new TextEncoder().encode(documentType+"|"+(documentExpiresAt??"")+"|");
    const fingerprintBytes=new Uint8Array(prefix.length+bytes.length);
    fingerprintBytes.set(prefix);fingerprintBytes.set(bytes,prefix.length);
    const digest=new Uint8Array(await crypto.subtle.digest("SHA-256",fingerprintBytes.buffer as ArrayBuffer));
@@ -208,7 +208,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
    <p>Référence : {selectedOnboarding.registration_number} · Version {selectedOnboarding.version}</p>
    <h3>Justificatifs privés</h3>
    {documents.length===0?<p>Aucun justificatif enregistré.</p>:documents.map(doc=><div key={doc.id} className="module-grid">
-    <p>{doc.document_type} · <span className="state">{doc.review_status}</span>{doc.review_reason?" · "+doc.review_reason:""}</p>
+    <p>{doc.document_type} · <span className="state">{doc.review_status}</span> · v{doc.document_version??1}{doc.expires_at?" · Expire le "+new Date(doc.expires_at).toLocaleDateString("fr-FR"):""}{doc.review_reason?" · "+doc.review_reason:""}</p>
     {selectedOnboarding.status==="DRAFT"&&doc.document_type==="CONTRACT_SIGNED"&&!selectedOnboarding.contract_attached&&<button type="button" disabled={busy} onClick={()=>void attachContract(doc.id)}>Lier le contrat signé</button>}
     {(selectedOnboarding.status==="UNDER_REVIEW"||selectedOnboarding.status==="APPROVED")&&doc.review_status==="PENDING"&&<div className="module-grid"><button type="button" disabled={busy} onClick={()=>void reviewDocument(doc.id,"VERIFIED")}>Valider</button><button type="button" disabled={busy} onClick={()=>void reviewDocument(doc.id,"REJECTED")}>Rejeter</button></div>}
    </div>)}
@@ -216,7 +216,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
     <label>Type de justificatif<select value={documentType} onChange={event=>setDocumentType(event.target.value)}>{DOCUMENT_TYPES.map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>
     {documentType==="LICENSE"&&<label>Date d’expiration de la licence<input type="date" value={documentExpiresOn} min={new Date().toISOString().slice(0,10)} disabled={busy} onChange={event=>setDocumentExpiresOn(event.target.value)}/></label>}
     <label>Choisir un PDF, JPEG ou PNG (15 Mio maximum)<input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={busy} onChange={event=>{const file=event.currentTarget.files?.[0]??null;void uploadDocument(file);event.currentTarget.value="";}}/></label>
-    <button type="button" disabled={busy} onClick={()=>void transition("submit")}>Soumettre le dossier</button>
+    {selectedOnboarding.status==="DRAFT"&&<button type="button" disabled={busy} onClick={()=>void transition("submit")}>Soumettre le dossier</button>}
    </>}
    {selectedOnboarding.status==="SUBMITTED"&&<button type="button" disabled={busy} onClick={()=>void transition("start-review")}>Démarrer l’examen communautaire</button>}
    {selectedOnboarding.status==="UNDER_REVIEW"&&<div className="module-grid"><button type="button" disabled={busy} onClick={()=>void decision("approve")}>Approuver</button><button type="button" disabled={busy} onClick={()=>void decision("reject")}>Rejeter</button></div>}
