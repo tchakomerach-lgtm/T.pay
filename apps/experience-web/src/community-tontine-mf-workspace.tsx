@@ -54,7 +54,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  },[api]);
  const loadOnboardingDetail=useCallback(async(id:string)=>{
   if(!api)return;
-  setDetailLoading(true);setError(null);setSelectedOnboarding(null);setDocuments([]);setKycValid(null);
+  setDetailLoading(true);setError(null);setSelectedOnboarding(null);setDocuments([]);setKycValid(null);setKycValid(null);
   try{
    const path=onboardingRoot+"/"+encodeURIComponent(id);
    const body=await readEnvelope<Onboarding>(await api.request(path),"COMMUNITY_TONTINE_MF_ONBOARDING_DETAIL_UNAVAILABLE");
