@@ -22,6 +22,7 @@ This registry makes the project's Bibles discoverable before implementation and 
 | Organization branding | relevant organization ADR + design/brand registry |
 | UX/UI/motion/accessibility | `docs/bibles/TPAY-DESIGN-BIBLE-IMPLEMENTATION.md` |
 | Community Tontine | `docs/architecture/ADR-004-community-tontine.md` + MF + FIN + SEC skills |
+| Construction BTP | `docs/bibles/TPAY-CONSTRUCTION-BTP-OS-001.md` + `docs/architecture/ADR-026-construction-os-btp.md` + Organization + AI + FIN + SEC + Design skills |
 | Cross-domain feature | all affected domain references before implementation |
 
 ## Consultation rule
