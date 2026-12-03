@@ -25,7 +25,7 @@ export interface SchoolApiDependencies {
   realtimeStore?: Pick<PostgresSchoolRealtimeStore,"replay"|"append">;
   corsOrigins?: readonly string[];
   constructionCommands?: {
-    handle(instruction: string, principal: ConstructionCommandPrincipal, requestId: string, authorizedFacts?: readonly string[]): Promise<unknown>;
+    handle(instruction: string, principal: ConstructionCommandPrincipal, requestId: string, authorizedFacts?: readonly string[] | (() => Promise<readonly string[]>)): Promise<unknown>;
     approve(commandId: string, payloadSha256: string, reason: string, principal: ConstructionCommandPrincipal): Promise<unknown>;
   };
 }
