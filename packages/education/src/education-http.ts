@@ -163,6 +163,8 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    if(r[0]==="stream"||r[0]==="construction-stream"){
     if(method!=="GET")throw new Error("REALTIME_METHOD_NOT_ALLOWED");
     if(!deps.realtime)throw new Error("REALTIME_NOT_CONFIGURED");
+    const constructionStream=r[0]==="construction-stream";
+    if(constructionStream&&!deps.realtimeStore)throw new Error("REALTIME_DURABLE_REPLAY_NOT_CONFIGURED");
     const lastEventId=String(req.headers["last-event-id"]??"").trim();
     let replayCursor:bigint|undefined;
     if(lastEventId){
@@ -172,36 +174,79 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
     }
     res.statusCode=200;res.setHeader("content-type","text/event-stream; charset=utf-8");res.setHeader("cache-control","no-cache, no-transform");res.setHeader("x-content-type-options","nosniff");res.setHeader("x-frame-options","DENY");res.setHeader("cross-origin-resource-policy","same-origin");res.setHeader("x-permitted-cross-domain-policies","none");res.setHeader("strict-transport-security","max-age=31536000; includeSubDomains");res.setHeader("connection","keep-alive");res.write(": connected\\n\\n");
     let replaying=true;
-    const buffered: SchoolRealtimeEvent[]=[];
+    let pollCursor=replayCursor??0n;
+    let polling=false;
+    let pollTimer:ReturnType<typeof setInterval>|undefined;
+    let unsubscribe=()=>{};
+    let cleaned=false;
+    const buffered:SchoolRealtimeEvent[]=[];
     const seen=new Set<string>();
+    const cleanup=()=>{
+      if(cleaned)return;
+      cleaned=true;
+      if(pollTimer)clearInterval(pollTimer);
+      unsubscribe();
+    };
     const sendNow=(message:SchoolRealtimeMessage)=>{
+      if(res.writableEnded)return;
       if(message.kind==="event"){
         if(seen.has(message.event.id))return;
         seen.add(message.event.id);
+        if(seen.size>2000){const oldest=seen.values().next().value as string|undefined;if(oldest)seen.delete(oldest);}
       }
       const accepted=res.write(toSseMessage(message));
       if(accepted)deps.realtime?.ack(correlationId);else res.once("drain",()=>deps.realtime?.ack(correlationId));
     };
-    const unsubscribe=deps.realtime.subscribe({
+    unsubscribe=deps.realtime.subscribe({
       id:correlationId,tenantId:auth.tenantId,organizationId,
       send:message=>{if(replaying){if(message.kind==="event")buffered.push(message.event);else sendNow(message);}else sendNow(message);},
-      close:()=>res.end()
+      close:()=>{cleanup();res.end();}
     });
+    res.on("close",cleanup);
     try{
       if(replayCursor!==undefined){
         const replay=await deps.realtimeStore!.replay(auth.tenantId,organizationId,replayCursor);
         if(replay.state==="CURSOR_EXPIRED"){
           sendNow({kind:"resync_required",reason:"CURSOR_EXPIRED",lastEventId:lastEventId});
-          unsubscribe();res.end();return;
+          cleanup();res.end();return;
         }
-        for(const event of replay.events)sendNow({kind:"event",event});
+        for(const event of replay.events){
+          if(event.streamSequence)pollCursor=BigInt(event.streamSequence);
+          sendNow({kind:"event",event});
+        }
+      }else if(constructionStream){
+        // New construction subscribers start at the current durable head; old
+        // events are replayed only when the client explicitly supplies a cursor.
+        const snapshot=await deps.realtimeStore!.replay(auth.tenantId,organizationId,0n,1);
+        pollCursor=snapshot.latestSequence??0n;
       }
       replaying=false;
       for(const event of buffered)sendNow({kind:"event",event});
+      if(constructionStream){
+        // Poll the durable stream as well as listening to the local hub. This
+        // keeps SSE subscribers current when another API replica owns the lease.
+        pollTimer=setInterval(()=>{
+          if(polling||res.writableEnded||cleaned)return;
+          polling=true;
+          void deps.realtimeStore!.replay(auth.tenantId,organizationId,pollCursor,100)
+            .then(replay=>{
+              if(replay.state==="CURSOR_EXPIRED"){
+                sendNow({kind:"resync_required",reason:"CURSOR_EXPIRED",lastEventId:pollCursor.toString()});
+                cleanup();res.end();return;
+              }
+              for(const event of replay.events){
+                if(event.streamSequence)pollCursor=BigInt(event.streamSequence);
+                sendNow({kind:"event",event});
+              }
+            })
+            .catch(()=>{cleanup();res.end();})
+            .finally(()=>{polling=false;});
+        },1000);
+      }
     }catch(error){
-      replaying=false;unsubscribe();res.end();return;
+      replaying=false;cleanup();res.end();return;
     }
-    req.on("close",()=>unsubscribe());return;
+    return;
    }
    const bodyText=await readBody(req);
    if(method!=="GET"){
