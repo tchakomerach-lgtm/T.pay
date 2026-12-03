@@ -1,4 +1,4 @@
-import type { ConstructionCommandGovernance, ConstructionCommandPrincipal } from "./command-governance.js";
+import type { ConstructionCommandGovernance, ConstructionCommandPrincipal, ConstructionCommandStore } from "./command-governance.js";
 import type { ConstructionPlanningContext, PlannedConstructionIntent } from "../../ai/src/construction-command-planner.js";
 
 export interface ConstructionIntentPlanner {
@@ -10,7 +10,7 @@ export interface ConstructionIntentPlanner {
  * The principal and authorized facts must be resolved server-side, never copied from the prompt.
  */
 export class ConstructionNaturalLanguageCommandService {
-  constructor(private readonly planner: ConstructionIntentPlanner, private readonly governance: ConstructionCommandGovernance) {}
+  constructor(private readonly planner: ConstructionIntentPlanner, private readonly governance: ConstructionCommandGovernance, private readonly limiter: Pick<ConstructionCommandStore, "reserveAiRequest">) {}
 
   async handle(
     instruction: string,
@@ -19,6 +19,7 @@ export class ConstructionNaturalLanguageCommandService {
     authorizedFacts: readonly string[] = []
   ) {
     if (!requestId.trim()) throw new Error("BTP_AI_REQUEST_ID_REQUIRED");
+    await this.limiter.reserveAiRequest(principal.tenantId, principal.organizationId, principal.actorId, requestId);
     const plan = await this.planner.plan(instruction, {
       organizationId: principal.organizationId,
       actorId: principal.actorId,
