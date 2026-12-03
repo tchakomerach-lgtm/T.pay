@@ -20,6 +20,7 @@ import { createSchoolApiServer } from "../../../packages/education/src/education
 import type { PostgresTransactionClient } from "../../../packages/education/src/postgres-sync-fabric.js";
 import { PostgresSchoolRealtimeStore } from "../../../packages/education/src/postgres-realtime-store.js";
 import { SchoolRealtimeHub } from "../../../packages/education/src/school-realtime.js";
+import { createConstructionOutboxDispatcherFromEnv } from "./construction-outbox-dispatcher.js";
 import type { Permission } from "../../../packages/security/src/policy.js";
 
 const REQUIRED_ENV=["TPAY_DATABASE_URL","TPAY_TLS_KEY_FILE","TPAY_TLS_CERT_FILE"] as const;
@@ -30,7 +31,7 @@ const permissionSet=new Set<Permission>([
   "community.contribution.initiate","community.governance.propose","community.governance.vote",
   "community.payout.approve","community.dispute.manage",
   "community.commission.propose.tpay","community.commission.propose.microfinance","community.commission.propose.admin",
-  "btp.ai.use","btp.ai.command.approve","btp.project.manage","btp.schedule.manage","btp.site.manage",
+  "btp.realtime.read","btp.ai.use","btp.ai.command.approve","btp.project.manage","btp.schedule.manage","btp.site.manage",
   "btp.purchase.request","btp.purchase.approve","btp.cost.manage","btp.invoice.prepare","btp.invoice.approve"
 ]);
 
@@ -239,6 +240,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
       };
     }
     const realtime=new SchoolRealtimeHub(Number(process.env.TPAY_REALTIME_QUEUE_LIMIT??"100"));
+    const outboxDispatcher=createConstructionOutboxDispatcherFromEnv(pool,realtime);
     const server=createSchoolApiServer({
       db:pool,
       authenticate,
@@ -273,6 +275,10 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
         return server;
       }
     });
+    if(outboxDispatcher){
+      outboxDispatcher.start();
+      server.once("close",()=>{void outboxDispatcher.stop();});
+    }
     return {server,pool};
   }catch(error){
     await pool.end();
