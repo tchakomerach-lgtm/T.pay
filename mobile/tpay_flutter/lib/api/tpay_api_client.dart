@@ -25,7 +25,7 @@ class TPayApiClient{
     }
     if(response.statusCode!=200){
       await Future<void>.delayed(Duration(seconds:backoff));
-      backoff=(backoff*2).clamp(1,30);
+      backoff=(backoff*2).clamp(1,30).toInt();
       continue;
     }
     backoff=1;
@@ -57,7 +57,7 @@ class TPayApiClient{
     if(error is StateError&&error.message.startsWith('TPAY_STREAM_HTTP_'))rethrow;
    }
    await Future<void>.delayed(Duration(seconds:backoff));
-   backoff=(backoff*2).clamp(1,30);
+   backoff=(backoff*2).clamp(1,30).toInt();
   }
  }
  void _valid(){if(!expiresAt.isAfter(DateTime.now()))throw StateError('TPAY_SESSION_EXPIRED');}void close()=>_client.close(force:true);
