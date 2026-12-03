@@ -41,7 +41,7 @@ export interface ConstructionCommandPlan {
   readonly payload: Readonly<Record<string, unknown>>;
   readonly payloadSha256: string;
   readonly idempotencyKey: string;
-  readonly status: "pending_approval" | "executed" | "rejected" | "expired";
+  readonly status: "ready" | "pending_approval" | "executed" | "rejected" | "expired";
   readonly createdAt: string;
   readonly expiresAt: string;
 }
@@ -55,17 +55,16 @@ export interface ConstructionCommandApproval {
 
 export interface ConstructionCommandStore {
   createPending(plan: ConstructionCommandPlan): Promise<void>;
-  findById(organizationId: string, commandId: string): Promise<ConstructionCommandPlan | null>;
-  appendApproval(organizationId: string, commandId: string, approval: ConstructionCommandApproval): Promise<void>;
+  findById(tenantId: string, organizationId: string, commandId: string): Promise<ConstructionCommandPlan | null>;
+  appendApproval(tenantId: string, organizationId: string, commandId: string, approval: ConstructionCommandApproval): Promise<void>;
   /** Must lock the command row and atomically guarantee one execution per commandId/payload hash. */
-  executeOnce<T>(organizationId: string, commandId: string, payloadSha256: string, operation: () => Promise<T>): Promise<T>;
-  markExecuted(organizationId: string, commandId: string, executedAt: string): Promise<void>;
+  executeOnce<T>(tenantId: string, organizationId: string, commandId: string, payloadSha256: string, operation: (transaction: unknown) => Promise<T>): Promise<T>;
   appendAudit(event: Readonly<Record<string, string>>): Promise<void>;
 }
 
 export interface ConstructionCommandExecutor {
   /** Dispatches only to domain services; it must never write the Financial Core ledger. */
-  execute(plan: ConstructionCommandPlan, principal: ConstructionCommandPrincipal): Promise<Readonly<Record<string, unknown>>>;
+  execute(plan: ConstructionCommandPlan, principal: ConstructionCommandPrincipal, transaction: unknown): Promise<Readonly<Record<string, unknown>>>;
 }
 
 export interface ConstructionCommandPolicy {
@@ -194,13 +193,13 @@ export class ConstructionCommandGovernance {
       payload: structuredClone(intent.payload),
       payloadSha256,
       idempotencyKey: this.policy.newIdempotencyKey(),
-      status: "pending_approval",
+      status: rule.approval === "different_approver" ? "pending_approval" : "ready",
       createdAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + this.policy.planLifetimeMs).toISOString()
     };
 
+    await this.store.createPending(plan);
     if (rule.approval === "different_approver") {
-      await this.store.createPending(plan);
       await this.store.appendAudit({
         event: "btp.ai.command.pending_approval",
         tenantId: principal.tenantId,
@@ -213,9 +212,8 @@ export class ConstructionCommandGovernance {
       return { status: "pending_approval", plan };
     }
 
-    const result = await this.store.executeOnce(principal.organizationId, commandId, payloadSha256,
-      () => this.executor.execute(plan, principal));
-    await this.store.markExecuted(principal.organizationId, commandId, this.policy.now().toISOString());
+    const result = await this.store.executeOnce(principal.tenantId, principal.organizationId, commandId, payloadSha256,
+      transaction => this.executor.execute(plan, principal, transaction));
     await this.store.appendAudit({
       event: "btp.ai.command.executed",
       tenantId: principal.tenantId,
@@ -232,7 +230,7 @@ export class ConstructionCommandGovernance {
     requirePrincipal(approver);
     requirePermission(approver, "btp.ai.command.approve");
     if (!reason.trim() || reason.length > 1000) throw new Error("BTP_AI_APPROVAL_REASON_REQUIRED");
-    const plan = await this.store.findById(approver.organizationId, commandId);
+    const plan = await this.store.findById(approver.tenantId, approver.organizationId, commandId);
     if (!plan) throw new Error("BTP_AI_COMMAND_NOT_FOUND");
     if (plan.tenantId !== approver.tenantId || plan.organizationId !== approver.organizationId) throw new Error("BTP_AI_SCOPE_MISMATCH");
     if (plan.status !== "pending_approval") throw new Error("BTP_AI_COMMAND_NOT_PENDING");
@@ -251,10 +249,9 @@ export class ConstructionCommandGovernance {
       payloadSha256: plan.payloadSha256,
       reason: reason.trim()
     };
-    await this.store.appendApproval(approver.organizationId, commandId, approval);
-    const result = await this.store.executeOnce(approver.organizationId, commandId, plan.payloadSha256,
-      () => this.executor.execute(plan, approver));
-    await this.store.markExecuted(approver.organizationId, commandId, this.policy.now().toISOString());
+    await this.store.appendApproval(approver.tenantId, approver.organizationId, commandId, approval);
+    const result = await this.store.executeOnce(approver.tenantId, approver.organizationId, commandId, plan.payloadSha256,
+      transaction => this.executor.execute(plan, approver, transaction));
     await this.store.appendAudit({
       event: "btp.ai.command.approved_and_executed",
       tenantId: approver.tenantId,
