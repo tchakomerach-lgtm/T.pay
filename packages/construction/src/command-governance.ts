@@ -182,7 +182,7 @@ export class ConstructionCommandGovernance {
     validatePayload(intent.payload, this.policy.maxPayloadBytes);
     assertAllowedFields(intent.kind, intent.payload);
 
-    if (intent.requestId !== undefined && !/^[A-Za-z0-9._:-]{16,200}$/.test(intent.requestId)) throw new Error("BTP_AI_REQUEST_ID_INVALID");
+    if (intent.requestId !== undefined && !/^[A-Za-z0-9._:-]{16,193}$/.test(intent.requestId)) throw new Error("BTP_AI_REQUEST_ID_INVALID");
     const now = this.policy.now();
     const payloadSha256 = digest(intent.payload);
     const commandId = this.policy.newId();
