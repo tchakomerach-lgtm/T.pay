@@ -11,10 +11,11 @@ import { computeSyncPayloadHash } from "./sync-fabric.js";
 import { SchoolRealtimeHub, toSseMessage, type SchoolRealtimeEvent } from "./school-realtime.js";
 import { PostgresSchoolRealtimeStore } from "./postgres-realtime-store.js";
 import type { SchoolRealtimeMessage } from "./school-realtime.js";
+import type { ConstructionCommandPrincipal } from "../../construction/src/command-governance.js";
 import { reconcileAttendance, claimWorkItem, resolveWorkItem, type AttendanceRecord, type WorkItem } from "./school-operations.js";
 import { assignService, transitionService, type ActorRef, type ServiceRequest } from "./actor-services.js";
 
-export interface SchoolAuthContext { principal: Principal; session: OrganizationSession; tenantId: string; }
+export interface SchoolAuthContext { principal: Principal; session: OrganizationSession; tenantId: string; mfaVerifiedAt?: string; }
 export interface SchoolApiDependencies {
   db: ApiDb & { query(sql:string,values?:unknown[]):Promise<{rows:Record<string,unknown>[];rowCount:number|null}> };
   authenticate(request: IncomingMessage): Promise<SchoolAuthContext>;
@@ -23,6 +24,10 @@ export interface SchoolApiDependencies {
   realtime?: SchoolRealtimeHub;
   realtimeStore?: Pick<PostgresSchoolRealtimeStore,"replay"|"append">;
   corsOrigins?: readonly string[];
+  constructionCommands?: {
+    handle(instruction: string, principal: ConstructionCommandPrincipal, requestId: string, authorizedFacts?: readonly string[]): Promise<unknown>;
+    approve(commandId: string, payloadSha256: string, reason: string, principal: ConstructionCommandPrincipal): Promise<unknown>;
+  };
 }
 const CORRELATION_ID=/^[A-Za-z0-9._:-]{1,128}$/;
 const IDEMPOTENCY_KEY=/^[A-Za-z0-9._:-]{12,128}$/;
@@ -85,6 +90,8 @@ function route(path:string){
    if(parts.length===7&&parts[3]&&parts[4]==="protection-policies"&&parts[5]&&["verify-insurer","approve","activate"].includes(parts[6]??""))return ["tontine-protection-governance",parts[3],parts[5],parts[6]] as const;
    if(parts.length===5&&parts[3]&&parts[4]==="protection-policies")return ["tontine-protection",parts[3]] as const;
  }
+ if(parts[1]==="construction"&&parts[2]==="commands"&&parts.length===3)return ["construction-command"] as const;
+ if(parts[1]==="construction"&&parts[2]==="commands"&&parts.length===5&&parts[3]&&parts[4]==="approve")return ["construction-command-approve",parts[3]] as const;
  if(parts[1]!=="education")return null;
  if(parts[2]==="actors"&&parts.length===4&&parts[3])return ["actor",parts[3]] as const;
  if(parts[2]==="sync"&&parts[3]==="events"&&parts.length===4)return ["sync"] as const;
@@ -97,6 +104,8 @@ function route(path:string){
  return null;
 }
 function permissionFor(kind:string,method="POST",action=""):Permission{
+ if(kind==="construction-command")return "btp.ai.use";
+ if(kind==="construction-command-approve")return "btp.ai.command.approve";
  if(kind==="actor")return "org.read";
  if(kind.startsWith("tontine-")&&method==="GET")return "community.tontine.read";
  if(kind==="tontine-groups")return "community.groups.manage";
@@ -202,7 +211,8 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    const idem=String(req.headers["x-idempotency-key"]??"");
    if(method!=="GET" && !IDEMPOTENCY_KEY.test(idem))throw new Error("API_IDEMPOTENCY_KEY_INVALID");
    const gateway=new ApiGatewayRepository(deps.db);
-   const dedupe=method==="GET"?null:await gateway.reserveOrReplay({organizationId,key:idem,requestHash,route:path,expiresAt:new Date(Date.now()+86400000).toISOString()});
+   const isConstructionCommand=r[0].startsWith("construction-command");
+   const dedupe=method==="GET"||isConstructionCommand?null:await gateway.reserveOrReplay({organizationId,key:idem,requestHash,route:path,expiresAt:new Date(Date.now()+86400000).toISOString()});
    if(dedupe?.status==="conflict")throw new Error("API_IDEMPOTENCY_CONFLICT");
    if(dedupe?.status==="replay"){
      if(r[0]==="tontine-groups"&&method==="POST"){
@@ -219,7 +229,31 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      res.statusCode=dedupe.statusCode??200;json(res,res.statusCode,{ok:true,replayed:true,requestId:dedupe.requestId},correlationId);return;
    }
    let data:unknown;
-   if(r[0].startsWith("tontine-")){
+   if(r[0]==="construction-command"||r[0]==="construction-command-approve"){
+     if(method!=="POST")throw new Error("BTP_COMMAND_METHOD_NOT_ALLOWED");
+     if(!deps.constructionCommands)throw new Error("BTP_COMMAND_SERVICE_NOT_CONFIGURED");
+     if(!/^[A-Za-z0-9._:-]{16,128}$/.test(idem))throw new Error("BTP_COMMAND_IDEMPOTENCY_KEY_INVALID");
+     const principal:ConstructionCommandPrincipal={
+       tenantId:auth.tenantId,
+       organizationId,
+       actorId:auth.principal.userId,
+       sessionId:auth.principal.sessionId,
+       permissions:auth.principal.permissions,
+       authenticatedAt:new Date(auth.session.createdAt).toISOString(),
+       ...(auth.mfaVerifiedAt?{mfaVerifiedAt:auth.mfaVerifiedAt}:{})
+     };
+     if(r[0]==="construction-command"){
+       const instruction=(body as Record<string,unknown>).instruction;
+       if(typeof instruction!=="string"||!instruction.trim()||instruction.length>4000)throw new Error("BTP_COMMAND_INSTRUCTION_INVALID");
+       data=await deps.constructionCommands.handle(instruction,principal,idem,[]);
+     }else{
+       const payloadSha256=(body as Record<string,unknown>).payloadSha256;
+       const reason=(body as Record<string,unknown>).reason;
+       if(typeof payloadSha256!=="string"||!/^[a-f0-9]{64}$/.test(payloadSha256))throw new Error("BTP_COMMAND_PAYLOAD_HASH_INVALID");
+       if(typeof reason!=="string"||!reason.trim()||reason.length>1000)throw new Error("BTP_COMMAND_APPROVAL_REASON_INVALID");
+       data=await deps.constructionCommands.approve(r[1],payloadSha256,reason,principal);
+     }
+   } else if(r[0].startsWith("tontine-")){
      const client=await deps.syncClient();
      const now=(deps.now??(()=>new Date()))().toISOString();
      try{
@@ -543,6 +577,6 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    if(dedupe?.status==="reserved")await gateway.completeIdempotency({requestId:dedupe.requestId,state:"succeeded",responseHash:canonicalRequestHash("RESPONSE",path,JSON.stringify(response)),statusCode:200});
    await gateway.audit({organizationId,requestId:dedupe?.requestId??correlationId,route:path,actorId:auth.principal.userId,authClass:"member",outcome:"accepted",correlationId,metadata:JSON.stringify({method,path})});
    json(res,200,response,correlationId);
-  }catch(error){const status=String(error).startsWith("Error: FORBIDDEN")?403:400;json(res,status,buildApiError(error,correlationId),correlationId);}
+  }catch(error){const status=String(error).startsWith("Error: FORBIDDEN")||String(error).includes("BTP_AI_PERMISSION_DENIED")?403:400;json(res,status,buildApiError(error,correlationId),correlationId);}
  });
 }
