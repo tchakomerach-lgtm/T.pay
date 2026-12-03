@@ -136,6 +136,7 @@ async function authenticateFactory(pool:Pool){
         expiresAt:validated.expiresAt
       },"construction",CONSTRUCTION_PERMISSIONS);
       return {
+        actorId:identity.actorId,
         principal:{
           userId:identity.subjectId,
           organizationId:identity.organizationId,
