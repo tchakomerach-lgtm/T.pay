@@ -25,5 +25,5 @@ test("BTP context repository scopes read-only facts by authenticated tenant and 
   assert.ok(calls.some(call => call.sql.includes("BEGIN READ ONLY")));
   assert.ok(calls.some(call => call.sql.includes("set_config('tpay.tenant_id'") && call.values[0] === "tenant-1" && call.values[1] === "org-1"));
   assert.ok(calls.filter(call => call.sql.includes("FROM construction_")).every(call => call.sql.includes("WHERE tenant_id=$1 AND organization_id=$2")));
-  assert.ok(calls.some(call => call.sql.includes("LIMIT 30")));
+  assert.ok(calls.some(call => call.sql.includes("LIMIT 15")));
 });
