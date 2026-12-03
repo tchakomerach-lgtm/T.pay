@@ -255,7 +255,7 @@ test("Construction dashboard and project list use the authenticated tenant and o
           userId: "33333333-3333-4333-8333-333333333333",
           organizationId,
           sessionId: "44444444-4444-4444-8444-444444444444",
-          permissions: ["btp.project.read"]
+          permissions: ["btp.dashboard.read", "btp.project.read"]
         },
         tenantId,
         session: {
