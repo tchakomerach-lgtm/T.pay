@@ -37,6 +37,8 @@ class MemoryStore implements ConstructionCommandStore {
     const result = await operation({});
     this.executed.add(key);
     this.results.set(key, result);
+    const plan = this.plans.get(id);
+    if (plan) this.plans.set(id, { ...plan, status: "executed" });
     return result;
   }
   async appendAudit(event: Readonly<Record<string,string>>) { this.audits.push(event); }
@@ -84,6 +86,9 @@ test("high-risk budget revision is queued and cannot be self-approved", async ()
   assert.equal(output.kind, "budget_revision.propose");
   assert.equal(executions(), 1);
   assert.equal(store.approvals.length, 1);
+  const replay = await governance.approve(result.plan.id, result.plan.payloadSha256, "Replay request", approver);
+  assert.deepEqual(replay, output);
+  assert.equal(executions(), 1);
 });
 
 test("server request id becomes a bounded idempotency key", async () => {
