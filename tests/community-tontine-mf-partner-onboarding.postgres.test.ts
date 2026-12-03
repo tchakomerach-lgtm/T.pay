@@ -12,6 +12,7 @@ import {
   type PrivateObjectVerifier
 } from "../packages/microfinance/src/community-tontine-mf-partner-onboarding.js";
 import type { TontineSqlExecutor } from "../packages/microfinance/src/tontine-repositories.js";
+import { PostgresCommunityTontineMfAccessRepository } from "../packages/microfinance/src/community-tontine-mf-repositories.js";
 
 const databaseUrl=process.env.TPAY_DATABASE_URL;
 
