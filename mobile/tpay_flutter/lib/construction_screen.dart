@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'api/tpay_api_client.dart';
+import 'api/pending_idempotency_keys.dart';
 
 const _btpGreen=Color(0xff0f8f68);
 const _btpMuted=Color(0xff718078);
@@ -21,6 +22,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
   List<Map<String,dynamic>> _tasks=[];
   final List<Map<String,dynamic>> _events=[];
   final _instruction=TextEditingController();
+  late final PendingIdempotencyKeys _pendingKeys=PendingIdempotencyKeys(_newIdempotencyKey);
   StreamSubscription<Map<String,dynamic>>? _stream;
   bool _loading=false;
   bool _commandBusy=false;
@@ -100,13 +102,17 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
     if(widget.apiClient==null||instruction.isEmpty||_commandBusy)return;
     setState(()=>_commandBusy=true);
     try{
-      final response=await widget.apiClient!.post('/v1/construction/commands',{'instruction':instruction},_newIdempotencyKey());
+      const path='/v1/construction/commands';
+      final payload=<String,dynamic>{'instruction':instruction};
+      final key=_pendingKeys.forCommand(path,payload);
+      final response=await widget.apiClient!.post(path,payload,key);
       final raw=await response.transform(utf8.decoder).join();
       final body=jsonDecode(raw) as Map<String,dynamic>;
       if(response.statusCode<200||response.statusCode>=300){
         final error=body['error'];
         throw StateError(error is Map?(error['code']??'BTP_COMMAND_HTTP_'+response.statusCode.toString()).toString():'BTP_COMMAND_HTTP_'+response.statusCode.toString());
       }
+      _pendingKeys.complete(path,payload);
       if(!mounted)return;
       final data=body['data'];
       setState((){
