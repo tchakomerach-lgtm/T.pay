@@ -216,15 +216,6 @@ export class ConstructionCommandGovernance {
 
     const result = await this.store.executeOnce(principal.tenantId, principal.organizationId, commandId, payloadSha256,
       transaction => this.executor.execute(plan, principal, transaction));
-    await this.store.appendAudit({
-      event: "btp.ai.command.executed",
-      tenantId: principal.tenantId,
-      organizationId: principal.organizationId,
-      actorId: principal.actorId,
-      commandId,
-      commandKind: intent.kind,
-      payloadSha256
-    });
     return { status: "executed", result, commandId };
   }
 
@@ -255,15 +246,6 @@ export class ConstructionCommandGovernance {
     await this.store.appendApproval(approver.tenantId, approver.organizationId, commandId, approval);
     const result = await this.store.executeOnce(approver.tenantId, approver.organizationId, commandId, plan.payloadSha256,
       transaction => this.executor.execute(plan, approver, transaction));
-    await this.store.appendAudit({
-      event: "btp.ai.command.approved_and_executed",
-      tenantId: approver.tenantId,
-      organizationId: approver.organizationId,
-      actorId: approver.actorId,
-      commandId,
-      commandKind: plan.kind,
-      payloadSha256: plan.payloadSha256
-    });
     return result;
   }
 }
