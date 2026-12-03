@@ -204,7 +204,13 @@ export class ConstructionCommandGovernance {
     };
 
     const persistedPlan = await this.store.createPending(plan);
+    if (persistedPlan.status === "executed") {
+      const result = await this.store.executeOnce(principal.tenantId, principal.organizationId, persistedPlan.id, persistedPlan.payloadSha256,
+        async () => { throw new Error("BTP_AI_EXECUTED_REPLAY_SHOULD_NOT_EXECUTE"); });
+      return { status: "executed", result, commandId: persistedPlan.id };
+    }
     if (rule.approval === "different_approver") {
+      if (persistedPlan.status !== "pending_approval") throw new Error("BTP_AI_COMMAND_NOT_PENDING");
       return { status: "pending_approval", plan: persistedPlan };
     }
 
