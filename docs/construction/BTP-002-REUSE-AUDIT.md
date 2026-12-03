@@ -49,12 +49,14 @@ L'arborescence `packages` examinée ne présente pas de package métier généri
 
 ## Limites
 
-Le contrat `ConstructionCommandStore` est une interface. Aucune implémentation PostgreSQL durable n'est encore livrée; le test en mémoire n'est pas une preuve de concurrence, RLS, transaction ou persistance. L'agent de planification en langage naturel, les routes API, les validateurs métier complets et l'exécuteur réel restent à construire. Aucun module ne doit être activé en production avant ces preuves.
+Le store `PostgresConstructionCommandStore` et la migration 143 sont livrés: contexte tenant/organisation transaction-local, verrouillage `FOR UPDATE`, exécution du domaine sur le même `PoolClient`, idempotence par clé unique, persistance du résultat, état final et audit dans la transaction. La migration ajoute également projets, sites, tâches, commandes IA, approbations et audit avec FORCE RLS et FK composites. Les tests PostgreSQL couvrent le schéma, les contraintes inter-projets/organisations, l'approbation distincte, le hash et l'immutabilité. Ils doivent encore être exécutés en CI sur le HEAD final.
 
-## Suite BTP-003
+Le repository métier BTP, les exécuteurs concrets de création/modification, les routes API, les écrans Web/Flutter connectés, les événements temps réel et les tests de concurrence réelle du store restent à construire. Aucun module ne doit être activé en production avant ces preuves.
 
-1. Inspecter les conventions de migrations, test PostgreSQL, RLS et outbox.
-2. Concevoir le schéma des projets/chantiers/tâches avec FK tenant + organization et parent scoped.
-3. Implémenter repository PostgreSQL et FORCE RLS, tests inter-tenant et concurrence.
-4. Brancher le command store avec verrouillage, idempotence, approbations et audit atomiques.
-5. Exécuter CI TypeScript, PostgreSQL, Android et Flutter sur un même SHA.
+## Suite BTP-004
+
+1. Construire les repositories métier projets/sites/tâches avec version attendue et FK composites.
+2. Ajouter les exécuteurs allowlistés utilisant le PoolClient transactionnel fourni par le command store.
+3. Ajouter les routes API sécurisées avec résolution Identity Core et rate limits.
+4. Ajouter les tests de concurrence, rejeu d'idempotence et RLS sous rôle applicatif non privilégié.
+5. Brancher Web/Flutter sur les mêmes contrats API, puis les événements temps réel Outbox.
