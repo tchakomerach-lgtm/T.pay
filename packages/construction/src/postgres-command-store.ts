@@ -1,0 +1,161 @@
+import type { Pool, PoolClient } from "pg";
+import type {
+  ConstructionCommandApproval,
+  ConstructionCommandPlan,
+  ConstructionCommandStore
+} from "./command-governance.js";
+
+type DbRow = Record<string, unknown>;
+
+function asIso(value: unknown): string {
+  const date = value instanceof Date ? value : new Date(String(value));
+  if (!Number.isFinite(date.getTime())) throw new Error("BTP_COMMAND_DB_TIMESTAMP_INVALID");
+  return date.toISOString();
+}
+
+function mapPlan(row: DbRow): ConstructionCommandPlan {
+  const payload = row.payload;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new Error("BTP_COMMAND_DB_PAYLOAD_INVALID");
+  return {
+    id: String(row.id),
+    tenantId: String(row.tenant_id),
+    organizationId: String(row.organization_id),
+    createdBy: String(row.created_by),
+    kind: String(row.command_kind) as ConstructionCommandPlan["kind"],
+    risk: String(row.risk) as ConstructionCommandPlan["risk"],
+    requiredPermission: String(row.required_permission),
+    ...(row.target_id ? { targetId: String(row.target_id) } : {}),
+    payload: payload as Readonly<Record<string, unknown>>,
+    payloadSha256: String(row.payload_sha256).trim(),
+    idempotencyKey: String(row.idempotency_key),
+    status: String(row.status) as ConstructionCommandPlan["status"],
+    createdAt: asIso(row.created_at),
+    expiresAt: asIso(row.expires_at)
+  };
+}
+
+/**
+ * PostgreSQL command store. All operations set transaction-local tenant/org
+ * context. executeOnce holds the command row lock while the domain executor
+ * uses the same PoolClient, then commits domain writes, result, state and audit
+ * together. The executor must not open a second connection for this command.
+ */
+export class PostgresConstructionCommandStore implements ConstructionCommandStore {
+  constructor(private readonly pool: Pool) {}
+
+  private async scoped<T>(tenantId: string, organizationId: string, work: (client: PoolClient) => Promise<T>): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        "SELECT set_config('tpay.tenant_id',$1,true), set_config('tpay.organization_id',$2,true)",
+        [tenantId, organizationId]
+      );
+      const result = await work(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async createPending(plan: ConstructionCommandPlan): Promise<void> {
+    await this.scoped(plan.tenantId, plan.organizationId, async client => {
+      await client.query(
+        "INSERT INTO construction_ai_commands (id,tenant_id,organization_id,created_by,command_kind,risk,required_permission,target_id,payload,payload_sha256,idempotency_key,status,created_at,expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11,$12,$13::timestamptz,$14::timestamptz)",
+        [
+          plan.id, plan.tenantId, plan.organizationId, plan.createdBy, plan.kind, plan.risk,
+          plan.requiredPermission, plan.targetId ?? null, JSON.stringify(plan.payload),
+          plan.payloadSha256, plan.idempotencyKey, plan.status, plan.createdAt, plan.expiresAt
+        ]
+      );
+    });
+  }
+
+  async findById(tenantId: string, organizationId: string, commandId: string): Promise<ConstructionCommandPlan | null> {
+    return this.scoped(tenantId, organizationId, async client => {
+      const result = await client.query(
+        "SELECT * FROM construction_ai_commands WHERE tenant_id=$1 AND organization_id=$2 AND id=$3",
+        [tenantId, organizationId, commandId]
+      );
+      return result.rows[0] ? mapPlan(result.rows[0] as DbRow) : null;
+    });
+  }
+
+  async appendApproval(tenantId: string, organizationId: string, commandId: string, approval: ConstructionCommandApproval): Promise<void> {
+    await this.scoped(tenantId, organizationId, async client => {
+      await client.query(
+        "INSERT INTO construction_ai_command_approvals (id,tenant_id,organization_id,command_id,approver_id,payload_sha256,reason,mfa_verified_at,approved_at) VALUES (gen_random_uuid(),$1,$2,$3,$4,$5,$6,$7::timestamptz,$8::timestamptz) ON CONFLICT (tenant_id,organization_id,command_id,approver_id) DO NOTHING",
+        [tenantId, organizationId, commandId, approval.approverId, approval.payloadSha256, approval.reason, approval.mfaVerifiedAt, approval.approvedAt]
+      );
+    });
+  }
+
+  async executeOnce<T>(
+    tenantId: string,
+    organizationId: string,
+    commandId: string,
+    payloadSha256: string,
+    operation: (transaction: unknown) => Promise<T>
+  ): Promise<T> {
+    return this.scoped(tenantId, organizationId, async client => {
+      const locked = await client.query(
+        "SELECT * FROM construction_ai_commands WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR UPDATE",
+        [tenantId, organizationId, commandId]
+      );
+      const row = locked.rows[0] as DbRow | undefined;
+      if (!row) throw new Error("BTP_AI_COMMAND_NOT_FOUND");
+      if (String(row.payload_sha256).trim() !== payloadSha256) throw new Error("BTP_AI_PAYLOAD_CHANGED");
+      if (row.status === "executed") {
+        const result = row.result_jsonb;
+        if (!result || typeof result !== "object" || Array.isArray(result)) throw new Error("BTP_AI_EXECUTION_RESULT_MISSING");
+        return result as T;
+      }
+      if (row.status === "pending_approval") {
+        const approval = await client.query(
+          "SELECT approver_id FROM construction_ai_command_approvals WHERE tenant_id=$1 AND organization_id=$2 AND command_id=$3 AND payload_sha256=$4 ORDER BY approved_at DESC LIMIT 1",
+          [tenantId, organizationId, commandId, payloadSha256]
+        );
+        if (!approval.rows[0] || String(approval.rows[0].approver_id) === String(row.created_by)) {
+          throw new Error("BTP_AI_HUMAN_APPROVAL_REQUIRED");
+        }
+      } else if (row.status !== "ready") {
+        throw new Error("BTP_AI_COMMAND_NOT_EXECUTABLE");
+      }
+      if (new Date(String(row.expires_at)).getTime() <= Date.now()) throw new Error("BTP_AI_APPROVAL_EXPIRED");
+      const result = await operation(client);
+      await client.query(
+        "UPDATE construction_ai_commands SET status='executed',executed_at=now(),result_jsonb=$4::jsonb WHERE tenant_id=$1 AND organization_id=$2 AND id=$3",
+        [tenantId, organizationId, commandId, JSON.stringify(result)]
+      );
+      const actorId = row.status === "pending_approval"
+        ? String((await client.query(
+            "SELECT approver_id FROM construction_ai_command_approvals WHERE tenant_id=$1 AND organization_id=$2 AND command_id=$3 ORDER BY approved_at DESC LIMIT 1",
+            [tenantId, organizationId, commandId]
+          )).rows[0]?.approver_id ?? row.created_by)
+        : String(row.created_by);
+      await client.query(
+        "INSERT INTO construction_audit (tenant_id,organization_id,actor_id,entity_type,entity_id,action,reason,correlation_id) VALUES ($1,$2,$3,'ai_command',$4,'btp.ai.command.executed',$5,$6)",
+        [tenantId, organizationId, actorId, commandId, String(row.command_kind), String(row.idempotency_key)]
+      );
+      return result;
+    });
+  }
+
+  async appendAudit(event: Readonly<Record<string, string>>): Promise<void> {
+    const tenantId = event.tenantId;
+    const organizationId = event.organizationId;
+    const actorId = event.actorId;
+    const commandId = event.commandId;
+    if (!tenantId || !organizationId || !actorId || !commandId) throw new Error("BTP_AI_AUDIT_CONTEXT_REQUIRED");
+    await this.scoped(tenantId, organizationId, async client => {
+      await client.query(
+        "INSERT INTO construction_audit (tenant_id,organization_id,actor_id,entity_type,entity_id,action,reason,correlation_id) VALUES ($1,$2,$3,'ai_command',$4,$5,$6,$7)",
+        [tenantId, organizationId, actorId, commandId, event.event ?? "btp.ai.command", event.commandKind ?? "unknown", event.payloadSha256 ?? null]
+      );
+    });
+  }
+}
