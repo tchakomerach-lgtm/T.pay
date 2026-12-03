@@ -42,9 +42,9 @@ function optionalUuid(payload: JsonRecord, key: string): string | null {
 
 function requiredDate(payload: JsonRecord, key: string): string {
   const value = requiredString(payload, key, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value + "T00:00:00.000Z"))) {
-    throw new Error("BTP_EXECUTOR_DATE_INVALID:" + key);
-  }
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) throw new Error("BTP_EXECUTOR_DATE_INVALID:" + key);
+  const parsed = new Date(value + "T00:00:00.000Z");
+  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) throw new Error("BTP_EXECUTOR_DATE_INVALID:" + key);
   return value;
 }
 
@@ -78,12 +78,14 @@ export class PostgresConstructionCommandExecutor implements ConstructionCommandE
         const id = randomUUID();
         const code = requiredString(payload, "code", 64);
         const name = requiredString(payload, "name");
+        const currency = (optionalString(payload, "currency", 3) ?? "XOF").toUpperCase();
+        if (!/^[A-Z]{3}$/.test(currency)) throw new Error("BTP_EXECUTOR_CURRENCY_INVALID");
         const result = await client.query(
           "INSERT INTO construction_projects (id,tenant_id,organization_id,code,name,description,client_id,currency,planned_start_date,planned_end_date,site_address,created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::date,$10::date,$11,$12) RETURNING id,code,name,status,currency,version,created_at",
           [
             id, plan.tenantId, plan.organizationId, code, name,
             optionalString(payload, "description"), optionalUuid(payload, "clientId"),
-            optionalString(payload, "currency", 3) ?? "XOF",
+            currency,
             optionalDate(payload, "plannedStartDate"), optionalDate(payload, "plannedEndDate"),
             optionalString(payload, "siteAddress"), principal.actorId
           ]
