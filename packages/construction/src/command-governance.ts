@@ -27,6 +27,8 @@ export interface ConstructionCommandIntent {
   readonly targetId?: string;
   readonly payload: Readonly<Record<string, unknown>>;
   readonly userInstruction: string;
+  /** Server-generated request ID; never taken from the model output. */
+  readonly requestId?: string;
 }
 
 export interface ConstructionCommandPlan {
@@ -180,6 +182,7 @@ export class ConstructionCommandGovernance {
     validatePayload(intent.payload, this.policy.maxPayloadBytes);
     assertAllowedFields(intent.kind, intent.payload);
 
+    if (intent.requestId !== undefined && !/^[A-Za-z0-9._:-]{16,200}$/.test(intent.requestId)) throw new Error("BTP_AI_REQUEST_ID_INVALID");
     const now = this.policy.now();
     const payloadSha256 = digest(intent.payload);
     const commandId = this.policy.newId();
@@ -194,7 +197,7 @@ export class ConstructionCommandGovernance {
       ...(intent.targetId ? { targetId: intent.targetId } : {}),
       payload: structuredClone(intent.payload),
       payloadSha256,
-      idempotencyKey: this.policy.newIdempotencyKey(),
+      idempotencyKey: intent.requestId ? "btp-ai:" + intent.requestId : this.policy.newIdempotencyKey(),
       status: rule.approval === "different_approver" ? "pending_approval" : "ready",
       createdAt: now.toISOString(),
       expiresAt: new Date(now.getTime() + this.policy.planLifetimeMs).toISOString()
