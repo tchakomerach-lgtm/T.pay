@@ -21,7 +21,7 @@ class TPayApiClient{
     if(lastEventId!=null)request.headers.set('Last-Event-ID',lastEventId);
     final response=await request.close();
     if(response.statusCode>=400&&response.statusCode<500){
-      throw StateError('TPAY_STREAM_HTTP_\${response.statusCode}');
+      throw StateError('TPAY_STREAM_HTTP_'+response.statusCode.toString());
     }
     if(response.statusCode!=200){
       await Future<void>.delayed(Duration(seconds:backoff));
