@@ -62,7 +62,6 @@ export interface ConstructionCommandStore {
   appendApproval(tenantId: string, organizationId: string, commandId: string, approval: ConstructionCommandApproval): Promise<void>;
   /** Must lock the command row and atomically guarantee one execution per commandId/payload hash. */
   executeOnce<T>(tenantId: string, organizationId: string, commandId: string, payloadSha256: string, operation: (transaction: unknown) => Promise<T>): Promise<T>;
-  appendAudit(event: Readonly<Record<string, string>>): Promise<void>;
 }
 
 export interface ConstructionCommandExecutor {
@@ -205,15 +204,6 @@ export class ConstructionCommandGovernance {
 
     await this.store.createPending(plan);
     if (rule.approval === "different_approver") {
-      await this.store.appendAudit({
-        event: "btp.ai.command.pending_approval",
-        tenantId: principal.tenantId,
-        organizationId: principal.organizationId,
-        actorId: principal.actorId,
-        commandId,
-        commandKind: intent.kind,
-        payloadSha256
-      });
       return { status: "pending_approval", plan };
     }
 
