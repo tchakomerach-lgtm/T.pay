@@ -8,7 +8,7 @@ type Portfolio={
 };
 type Reconciliation=Record<string,unknown>;
 type Onboarding={id:string;legal_name:string;registration_number:string;country_code:string;status:string;submitted_at?:string;created_at:string;version:number;contract_attached?:boolean;contractAttached?:boolean};
-type OnboardingDocument={id:string;document_type:string;review_status:string;uploaded_at:string;reviewed_at?:string;review_reason?:string|null};
+type OnboardingDocument={id:string;document_type:string;review_status:string;uploaded_at:string;expires_at?:string|null;document_version?:number;reviewed_at?:string;review_reason?:string|null};
 type Envelope<T>={data?:{portfolio?:T;items?:T[];onboarding?:T;documents?:OnboardingDocument[];document?:{id:string}};error?:{code?:string;message?:string}};
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DOCUMENT_TYPES=[["LICENSE","Licence / agrément"],["REGISTRATION_CERTIFICATE","Certificat d’enregistrement"],["SIGNATORY_MANDATE","Mandat du signataire"],["CONTRACT_SIGNED","Contrat signé"],["TAX_DOCUMENT","Document fiscal"],["OTHER","Autre"]] as const;
@@ -43,6 +43,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  const [contactEmail,setContactEmail]=useState("");
  const [contactPhone,setContactPhone]=useState("");
  const [documentType,setDocumentType]=useState<string>("LICENSE");
+ const [documentExpiresOn,setDocumentExpiresOn]=useState<string>("");
 
  const onboardingRoot="/v1/community-tontine-mf/groups/"+encodeURIComponent(groupId)+"/partners/"+encodeURIComponent(microfinanceId)+"/onboarding";
  const command=useCallback(async(path:string,payload:Record<string,unknown>)=>{
@@ -98,6 +99,8 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
   const ext=file.name.split(".").pop()?.toLowerCase()??"";
   const mediaType=ext==="pdf"?"application/pdf":(ext==="png"?"image/png":(ext==="jpg"||ext==="jpeg"?"image/jpeg":""));
   if(!mediaType){setError("TYPE_DOCUMENT_NON_AUTORISE");return;}
+  if(documentType==="LICENSE"&&!/^\d{4}-\d{2}-\d{2}$/.test(documentExpiresOn)){setError("DATE_EXPIRATION_LICENCE_REQUISE");return;}
+  const documentExpiresAt=documentType==="LICENSE"?new Date(documentExpiresOn+"T23:59:59.999Z").toISOString():undefined;
   setBusy(true);setError(null);
   try{
    const bytes=new Uint8Array(await file.arrayBuffer());
@@ -108,7 +111,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
    const digestHex=Array.from(digest).map(value=>value.toString(16).padStart(2,"0")).join("");
    const key="tpay-"+selectedOnboarding.id+"-"+digestHex;
    const path=onboardingRoot+"/"+encodeURIComponent(selectedOnboarding.id)+"/documents";
-   const response=await api.uploadBinary(path,bytes,mediaType,documentType,key);
+   const response=await api.uploadBinary(path,bytes,mediaType,documentType,key,documentExpiresAt);
    const body=await readEnvelope<unknown>(response,"COMMUNITY_TONTINE_MF_DOCUMENT_UPLOAD_FAILED");
    const documentId=body.data?.document?.id;
    if(!documentId)throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_UPLOAD_RESPONSE_INVALID");
@@ -207,10 +210,11 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
    {documents.length===0?<p>Aucun justificatif enregistré.</p>:documents.map(doc=><div key={doc.id} className="module-grid">
     <p>{doc.document_type} · <span className="state">{doc.review_status}</span>{doc.review_reason?" · "+doc.review_reason:""}</p>
     {selectedOnboarding.status==="DRAFT"&&doc.document_type==="CONTRACT_SIGNED"&&!selectedOnboarding.contract_attached&&<button type="button" disabled={busy} onClick={()=>void attachContract(doc.id)}>Lier le contrat signé</button>}
-    {selectedOnboarding.status==="UNDER_REVIEW"&&doc.review_status==="PENDING"&&<div className="module-grid"><button type="button" disabled={busy} onClick={()=>void reviewDocument(doc.id,"VERIFIED")}>Valider</button><button type="button" disabled={busy} onClick={()=>void reviewDocument(doc.id,"REJECTED")}>Rejeter</button></div>}
+    {(selectedOnboarding.status==="UNDER_REVIEW"||selectedOnboarding.status==="APPROVED")&&doc.review_status==="PENDING"&&<div className="module-grid"><button type="button" disabled={busy} onClick={()=>void reviewDocument(doc.id,"VERIFIED")}>Valider</button><button type="button" disabled={busy} onClick={()=>void reviewDocument(doc.id,"REJECTED")}>Rejeter</button></div>}
    </div>)}
-   {selectedOnboarding.status==="DRAFT"&&<>
+   {(selectedOnboarding.status==="DRAFT"||selectedOnboarding.status==="APPROVED")&&<>
     <label>Type de justificatif<select value={documentType} onChange={event=>setDocumentType(event.target.value)}>{DOCUMENT_TYPES.map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>
+    {documentType==="LICENSE"&&<label>Date d’expiration de la licence<input type="date" value={documentExpiresOn} min={new Date().toISOString().slice(0,10)} disabled={busy} onChange={event=>setDocumentExpiresOn(event.target.value)}/></label>}
     <label>Choisir un PDF, JPEG ou PNG (15 Mio maximum)<input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" disabled={busy} onChange={event=>{const file=event.currentTarget.files?.[0]??null;void uploadDocument(file);event.currentTarget.value="";}}/></label>
     <button type="button" disabled={busy} onClick={()=>void transition("submit")}>Soumettre le dossier</button>
    </>}
