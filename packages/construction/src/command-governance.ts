@@ -57,6 +57,7 @@ export interface ConstructionCommandApproval {
 }
 
 export interface ConstructionCommandStore {
+  reserveAiRequest(tenantId: string, organizationId: string, actorId: string, requestId: string): Promise<void>;
   createPending(plan: ConstructionCommandPlan): Promise<ConstructionCommandPlan>;
   findById(tenantId: string, organizationId: string, commandId: string): Promise<ConstructionCommandPlan | null>;
   appendApproval(tenantId: string, organizationId: string, commandId: string, approval: ConstructionCommandApproval): Promise<void>;
