@@ -34,6 +34,23 @@ async function readBoundedBody(response: Response, maxBytes: number): Promise<st
   }
 }
 
+function extractOutputText(result: Record<string, unknown>): string {
+  if (typeof result.output_text === "string") return result.output_text;
+  if (!Array.isArray(result.output)) return "";
+  const parts: string[] = [];
+  for (const item of result.output) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const message = item as Record<string, unknown>;
+    if (message.type !== "message" || !Array.isArray(message.content)) continue;
+    for (const content of message.content) {
+      if (!content || typeof content !== "object" || Array.isArray(content)) continue;
+      const segment = content as Record<string, unknown>;
+      if (segment.type === "output_text" && typeof segment.text === "string") parts.push(segment.text);
+    }
+  }
+  return parts.join("");
+}
+
 export class OpenAiResponsesProvider implements AiProvider {
   readonly id = "openai";
   readonly priority = 1;
@@ -95,15 +112,14 @@ export class OpenAiResponsesProvider implements AiProvider {
       try { body = JSON.parse(raw); } catch { throw new Error("AI_PROVIDER_RESPONSE_INVALID_JSON"); }
       if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("AI_PROVIDER_RESPONSE_INVALID_SHAPE");
       const result = body as Record<string, unknown>;
-      if (typeof result.output_text !== "string" || !result.output_text.trim()) {
-        throw new Error("AI_PROVIDER_OUTPUT_MISSING");
-      }
+      const outputText = extractOutputText(result);
+      if (!outputText.trim()) throw new Error("AI_PROVIDER_OUTPUT_MISSING");
       const usage = result.usage && typeof result.usage === "object" ? result.usage as Record<string, unknown> : {};
       return {
         provider: this.id,
         model: typeof result.model === "string" ? result.model : request.model,
         requestId: typeof result.id === "string" ? result.id : "openai-response",
-        outputText: result.output_text,
+        outputText,
         usage: {
           ...(Number.isInteger(usage.input_tokens) ? { inputTokens: Number(usage.input_tokens) } : {}),
           ...(Number.isInteger(usage.output_tokens) ? { outputTokens: Number(usage.output_tokens) } : {})
