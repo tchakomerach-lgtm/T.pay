@@ -74,3 +74,24 @@ test("Construction AI usage and approval are distinct from project mutation perm
   organizationId:actor.organizationId,requestedPermission:"btp.ai.command.approve"
  }),/FORBIDDEN/);
 });
+
+
+test("Construction realtime stream is explicitly allowlisted and read-only",()=>{
+ const route="/v1/construction/events/stream";
+ const allowed=authorizeRoute({method:"GET",route,authClass:"member"});
+ assert.equal(allowed.allowed,true);
+ assert.equal(allowed.policy?.financial,false);
+ assert.equal(authorizeRoute({method:"POST",route,authClass:"member"}).allowed,false);
+ const principal={
+  userId:"20000000-0000-4000-8000-000000000001",
+  organizationId:"20000000-0000-4000-8000-000000000002",
+  sessionId:"session-btp-stream",
+  permissions:["btp.realtime.read"]
+ } as const;
+ assert.doesNotThrow(()=>assertAuthorized(principal,{
+  organizationId:principal.organizationId,requestedPermission:"btp.realtime.read"
+ }));
+ assert.throws(()=>assertAuthorized({...principal,permissions:[]},{
+  organizationId:principal.organizationId,requestedPermission:"btp.realtime.read"
+ }),/FORBIDDEN/);
+});
