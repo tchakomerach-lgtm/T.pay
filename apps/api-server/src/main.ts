@@ -109,7 +109,7 @@ async function authenticateFactory(pool:Pool){
         expiresAt:validated.expiresAt
       });
       return {
-        actorId:identity.actorId,
+        actorId:validated.actorId,
         principal:{
           userId:identity.subjectId,
           organizationId:identity.organizationId,
