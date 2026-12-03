@@ -49,6 +49,12 @@
       "description": "Classes, élèves, familles et évaluations."
     },
     {
+      "id": "construction",
+      "label": "Construction OS",
+      "group": "Verticales",
+      "description": "Projets, chantiers, tâches et suivi terrain en temps réel."
+    },
+    {
       "id": "microfinance",
       "label": "Microfinance",
       "group": "Verticales",
