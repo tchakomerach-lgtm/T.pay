@@ -176,24 +176,25 @@ DECLARE
 BEGIN
   entity_id := NEW.id;
   entity_version := NEW.version;
-  project_id := CASE WHEN TG_TABLE_NAME = 'construction_projects' THEN NEW.id ELSE NEW.project_id END;
-  site_id := CASE
-    WHEN TG_TABLE_NAME = 'construction_sites' THEN NEW.id
-    WHEN TG_TABLE_NAME = 'construction_site_diary_entries' THEN NEW.site_id
-    ELSE NEW.site_id
-  END;
-
   IF TG_TABLE_NAME = 'construction_projects' THEN
     entity_kind := 'project';
+    project_id := NEW.id;
+    site_id := NULL;
     event_name := CASE WHEN TG_OP = 'INSERT' THEN 'construction.project.created' ELSE 'construction.project.updated' END;
   ELSIF TG_TABLE_NAME = 'construction_sites' THEN
     entity_kind := 'site';
+    project_id := NEW.project_id;
+    site_id := NEW.id;
     event_name := CASE WHEN TG_OP = 'INSERT' THEN 'construction.site.created' ELSE 'construction.site.updated' END;
   ELSIF TG_TABLE_NAME = 'construction_tasks' THEN
     entity_kind := 'task';
+    project_id := NEW.project_id;
+    site_id := NEW.site_id;
     event_name := CASE WHEN TG_OP = 'INSERT' THEN 'construction.task.created' ELSE 'construction.task.updated' END;
   ELSIF TG_TABLE_NAME = 'construction_site_diary_entries' THEN
     entity_kind := 'site_diary';
+    project_id := NEW.project_id;
+    site_id := NEW.site_id;
     event_name := 'construction.site_diary.recorded';
   ELSE
     RAISE EXCEPTION 'CONSTRUCTION_OUTBOX_SOURCE_UNSUPPORTED';
