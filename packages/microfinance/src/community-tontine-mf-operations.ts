@@ -39,6 +39,7 @@ export class CommunityTontineMfOperationsService implements CommunityTontineMfOp
     assertMfScope(supplied, organizationId, groupId, microfinanceId, new Date().toISOString());
     const persisted = await this.accessRepository.getActive(organizationId, groupId, microfinanceId, supplied.role, actorId);
     if (!persisted || persisted.id !== supplied.id || persisted.actorId !== actorId) throw new Error("COMMUNITY_TONTINE_MF_ACCESS_NOT_ACTIVE");
+    if (this.accessRepository.isKycValid && !(await this.accessRepository.isKycValid(organizationId,groupId,microfinanceId))) throw new Error("COMMUNITY_TONTINE_MF_KYC_NOT_CURRENT");
     return persisted;
   }
 
