@@ -20,18 +20,13 @@ class MemoryStore implements ConstructionCommandStore {
   audits: Readonly<Record<string,string>>[] = [];
   executed = new Set<string>();
   async createPending(plan: ConstructionCommandPlan) { this.plans.set(plan.id, plan); }
-  async findById(_org: string, id: string) { return this.plans.get(id) ?? null; }
-  async appendApproval(_org: string, _id: string, approval: import("../packages/construction/src/command-governance.js").ConstructionCommandApproval) { this.approvals.push(approval); }
-  async executeOnce<T>(_org: string, id: string, hash: string, operation: () => Promise<T>): Promise<T> {
+  async findById(_tenant: string, _org: string, id: string) { return this.plans.get(id) ?? null; }
+  async appendApproval(_tenant: string, _org: string, _id: string, approval: import("../packages/construction/src/command-governance.js").ConstructionCommandApproval) { this.approvals.push(approval); }
+  async executeOnce<T>(_tenant: string, _org: string, id: string, hash: string, operation: (transaction: unknown) => Promise<T>): Promise<T> {
     const key = id + ":" + hash;
     if (this.executed.has(key)) throw new Error("TEST_DUPLICATE_EXECUTION");
     this.executed.add(key);
-    return operation();
-  }
-  async markExecuted(org: string, id: string, at: string) {
-    const plan = this.plans.get(id);
-    if (plan) this.plans.set(id, { ...plan, status: "executed" });
-    void org; void at;
+    return operation({});
   }
   async appendAudit(event: Readonly<Record<string,string>>) { this.audits.push(event); }
 }
