@@ -35,6 +35,13 @@ Activation runtime:
 
 Pour chaque événement, le dispatcher ouvre une transaction scoped, écrit l'événement dans le flux durable `education_realtime_events`, puis accuse réception de l'Outbox avec le jeton de bail exact dans cette même transaction. Si la transaction échoue, l'événement n'est pas confirmé et sera retenté. Le flux durable déduplique par identifiant d'événement et vérifie le hash de l'enveloppe avant de réutiliser un événement déjà écrit. Le hub local est notifié après le commit.
 
+API de lecture disponibles:
+- `GET /v1/construction/dashboard` exige `btp.dashboard.read`, permission dédiée car il agrège plusieurs domaines métier.
+- `GET /v1/construction/projects` et `/projects/:projectId` exigent `btp.project.read`.
+- `GET /v1/construction/sites` et `/site-diary` exigent `btp.site.read`.
+- `GET /v1/construction/tasks` exige `btp.schedule.read`.
+Chaque route utilise une transaction scoped avec contexte tenant/organisation et un périmètre SQL explicite. Les interfaces Web/Flutter tolèrent les permissions partielles et ne remplacent pas une absence d'autorisation par des données de démonstration.
+
 Endpoint: `GET /v1/construction/events/stream`.
 - Exige une session Identity Core du domaine Construction et la permission dédiée `btp.realtime.read`.
 - Accepte `Last-Event-ID` pour reprendre le flux durable.
