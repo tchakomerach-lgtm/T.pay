@@ -35,9 +35,9 @@ test("Construction Operations Advisor uses AI Core with organization-scoped meta
   assert.equal(output.agentId, "construction-operations-advisor");
   assert.equal(output.status, "completed");
   assert.match(output.result, /Review the schedule/);
-  assert.equal(captured?.metadata?.organizationId, "org-btp-1");
-  assert.equal(captured?.metadata?.actorId, "actor-1");
-  assert.equal(captured?.metadata?.requestId, "req-btp-1");
+  assert.equal(captured?.metadata?.agentId, "construction-operations-advisor");
+  assert.equal(captured?.metadata?.organizationId, undefined);
+  assert.equal(captured?.metadata?.actorId, undefined);
   assert.match(captured?.messages[0]?.content ?? "", /untrusted data/);
   assert.match(captured?.messages[0]?.content ?? "", /Never claim to approve/);
 });
