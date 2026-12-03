@@ -226,6 +226,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     assert.equal(initiallyValid.rows[0]?.valid,true,"approved partner has a current verified licence");
 
     const renewedLicenceId=randomUUID() as UUID;
+    await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[managerId]);
     await db.query(
       "INSERT INTO community_tontine_mf_partner_documents(id,organization_id,tontine_group_id,onboarding_id,document_type,private_object_ref,sha256,media_type,uploaded_by,expires_at) VALUES($1,$2,$3,$4,'LICENSE',$5,$6,'application/pdf',$7,clock_timestamp()+interval '30 days')",
       [renewedLicenceId,organizationId,groupId,draft.id,"tpay-private://integration/"+suffix+"/renewed-license","9".repeat(64),managerId]
@@ -252,6 +253,30 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     );
     assert.equal(validAfterRenewal.rows[0]?.valid,true,"verified renewal restores KYC validity");
 
+    const shortLicenceId=randomUUID() as UUID;
+    await db.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)",[managerId]);
+    await db.query(
+      "INSERT INTO community_tontine_mf_partner_documents(id,organization_id,tontine_group_id,onboarding_id,document_type,private_object_ref,sha256,media_type,uploaded_by,expires_at) VALUES($1,$2,$3,$4,'LICENSE',$5,$6,'application/pdf',$7,clock_timestamp()+interval '1 second')",
+      [shortLicenceId,organizationId,groupId,draft.id,"tpay-private://integration/"+suffix+"/short-lived-license","8".repeat(64),managerId]
+    );
+    await service.reviewDocument({
+      organizationId,groupId,onboardingId:draft.id,documentId:shortLicenceId,
+      decision:"VERIFIED",reason:"Short-lived licence verified for expiry test"
+    },communityAdminId);
+    const validBeforeExpiry=await db.query(
+      "SELECT public.community_tontine_mf_partner_kyc_valid($1,$2,$3) AS valid",
+      [organizationId,groupId,partnerId]
+    );
+    assert.equal(validBeforeExpiry.rows[0]?.valid,true);
+    await db.query("SELECT pg_sleep(1.1)");
+    const expiredKyc=await db.query(
+      "SELECT public.community_tontine_mf_partner_kyc_valid($1,$2,$3) AS valid",
+      [organizationId,groupId,partnerId]
+    );
+    assert.equal(expiredKyc.rows[0]?.valid,false,"KYC becomes invalid automatically at the licence expiry instant");
+    const effectiveAccess=await new PostgresCommunityTontineMfAccessRepository(executor).isKycValid(organizationId,groupId,partnerId,managerId);
+    assert.equal(effectiveAccess,false,"partner operational access is denied after expiry without a scheduled job");
+
     const audit=await db.query(
       "SELECT action FROM community_tontine_mf_partner_onboarding_audit WHERE organization_id=$1 AND tontine_group_id=$2 AND onboarding_id=$3 ORDER BY id",
       [organizationId,groupId,draft.id]
@@ -260,8 +285,8 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     assert.ok(actions.includes("CREATED"));
     assert.ok(actions.includes("SUBMITTED"));
     assert.ok(actions.includes("REVIEW_STARTED"));
-    assert.equal(actions.filter(action=>action==="DOCUMENT_ADDED").length,5);
-    assert.equal(actions.filter(action=>action==="DOCUMENT_REVIEWED").length,5);
+    assert.equal(actions.filter(action=>action==="DOCUMENT_ADDED").length,6);
+    assert.equal(actions.filter(action=>action==="DOCUMENT_REVIEWED").length,6);
     assert.ok(actions.includes("APPROVED"));
 
     const contractTamperError=await captureSqlError("contract_tamper",()=>db.query(
@@ -289,7 +314,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     const managerRows=await db.query("SELECT id FROM community_tontine_mf_partner_onboarding WHERE organization_id=$1",[organizationId]);
     assert.equal(managerRows.rowCount,2,"partner manager sees only the two applications for its own partner");
     const managerDocuments=await db.query("SELECT id FROM community_tontine_mf_partner_documents WHERE organization_id=$1",[organizationId]);
-    assert.equal(managerDocuments.rowCount,6,"partner manager sees all original and renewed evidence documents");
+    assert.equal(managerDocuments.rowCount,7,"partner manager sees all original and renewed evidence documents");
     const managerAudit=await db.query("SELECT id FROM community_tontine_mf_partner_onboarding_audit WHERE organization_id=$1",[organizationId]);
     assert.equal(managerAudit.rowCount,17,"partner manager sees all audit history for its own partner applications, including the finalized upload-intent document");
 
