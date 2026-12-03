@@ -4,7 +4,7 @@ Statut: Outbox, dispatcher API et endpoint SSE ajoutés sur la branche du PR #23
 
 ## Contrat livré
 
-Migration: `144_construction_transactional_outbox.sql`.
+Migrations: `144_construction_transactional_outbox.sql` (Outbox) et `145_realtime_stream_tenant_org_rls.sql` (RLS forcée sur les curseurs et événements du flux durable).
 
 Les mutations des tables `construction_projects`, `construction_sites`, `construction_tasks` et `construction_site_diary_entries` produisent un événement dans la même transaction PostgreSQL que l'écriture métier. Un rollback de la mutation annule donc aussi l'événement.
 
@@ -43,7 +43,7 @@ Endpoint: `GET /v1/construction/events/stream`.
 - Les clients doivent dédupliquer par `event.id` et traiter `resync_required` en rechargeant les ressources via les API autorisées.
 - Pour le Web, utiliser un flux `fetch` authentifié ou un mécanisme de session équivalent: l'API attend le bearer token et l'EventSource natif du navigateur ne permet pas de définir librement cet en-tête.
 
-Le rôle PostgreSQL runtime doit avoir les privilèges minimaux nécessaires sur l'Outbox et les tables du flux temps réel, ainsi que l'exécution des fonctions de claim/ack/fail. Ne pas lui accorder `BYPASSRLS` ni des privilèges superuser. Les scopes d'environnement doivent correspondre à des organisations réellement provisionnées.
+Le rôle PostgreSQL runtime doit avoir les privilèges minimaux nécessaires sur l'Outbox et les tables du flux temps réel, ainsi que l'exécution des fonctions de claim/ack/fail. Les transactions des stores Education et Construction posent maintenant le contexte local tenant/organisation requis par la RLS. Ne pas accorder `BYPASSRLS` ni des privilèges superuser au rôle runtime. Les scopes d'environnement doivent correspondre à des organisations réellement provisionnées.
 
 ## Limites restantes
 
