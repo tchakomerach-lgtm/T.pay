@@ -22,7 +22,7 @@ function fixture(options:{status?:"RESERVED"|"UPLOADED"|"FINALIZED"|"EXPIRED";cl
 }
 test("private partner upload reserves, claims, verifies, marks and finalizes without exposing R2 reference",async()=>{
  const {service,calls,intentId,documentId,attemptId}=fixture();
- const result=await service.upload({...scope,idempotencyKey:"upload-key-0001",documentType:"LICENSE",mediaType:"application/pdf",bytes:pdf});
+ const result=await service.upload({...scope,idempotencyKey:"upload-key-0001",documentType:"LICENSE",documentExpiresAt:"2030-01-01T00:00:00Z",mediaType:"application/pdf",bytes:pdf});
  assert.deepEqual(result,{intentId,documentId,status:"FINALIZED",replayed:false});
  assert.equal(calls.storage,1);
  assert.equal(calls.marked.attemptId,attemptId);
@@ -45,18 +45,18 @@ test("a finalized intent returns an idempotent replay without storage access",as
 });
 test("an active upload lease is not stolen by a concurrent worker",async()=>{
  const {service,calls}=fixture({claimStatus:"UPLOADING"});
- await assert.rejects(()=>service.upload({...scope,idempotencyKey:"upload-key-0004",documentType:"LICENSE",mediaType:"application/pdf",bytes:pdf}),/UPLOAD_IN_PROGRESS/);
+ await assert.rejects(()=>service.upload({...scope,idempotencyKey:"upload-key-0004",documentType:"LICENSE",documentExpiresAt:"2030-01-01T00:00:00Z",mediaType:"application/pdf",bytes:pdf}),/UPLOAD_IN_PROGRESS/);
  assert.equal(calls.storage,0);
 });
 test("a failed fenced database acknowledgement never finalizes the uploaded object",async()=>{
  const {service,calls}=fixture({markError:new Error("COMMUNITY_TONTINE_MF_UPLOAD_LEASE_LOST")});
- await assert.rejects(()=>service.upload({...scope,idempotencyKey:"upload-key-0005",documentType:"LICENSE",mediaType:"application/pdf",bytes:pdf}),/UPLOAD_LEASE_LOST/);
+ await assert.rejects(()=>service.upload({...scope,idempotencyKey:"upload-key-0005",documentType:"LICENSE",documentExpiresAt:"2030-01-01T00:00:00Z",mediaType:"application/pdf",bytes:pdf}),/UPLOAD_LEASE_LOST/);
  assert.equal(calls.storage,1);
  assert.equal(calls.finalized,0);
 });
 test("upload rejects invalid scope, key, document type, media type and oversize payload before reservation",async()=>{
  const {service}=fixture();
- const base={...scope,idempotencyKey:"upload-key-0006",documentType:"LICENSE",mediaType:"application/pdf",bytes:pdf};
+ const base={...scope,idempotencyKey:"upload-key-0006",documentType:"LICENSE",documentExpiresAt:"2030-01-01T00:00:00Z",mediaType:"application/pdf",bytes:pdf};
  await assert.rejects(()=>service.upload({...base,organizationId:"bad" as any}),/UPLOAD_SCOPE_INVALID/);
  await assert.rejects(()=>service.upload({...base,idempotencyKey:"short"}),/IDEMPOTENCY_KEY_INVALID/);
  await assert.rejects(()=>service.upload({...base,documentType:"ADMIN"}),/DOCUMENT_TYPE_INVALID/);
@@ -66,7 +66,7 @@ test("upload rejects invalid scope, key, document type, media type and oversize 
 
 test("invalid document signatures are rejected before creating a durable upload reservation",async()=>{
  const {service,calls}=fixture();
- await assert.rejects(()=>service.upload({...scope,idempotencyKey:"upload-key-0007",documentType:"LICENSE",mediaType:"application/pdf",bytes:new TextEncoder().encode("not a pdf")}),/SIGNATURE_INVALID/);
+ await assert.rejects(()=>service.upload({...scope,idempotencyKey:"upload-key-0007",documentType:"LICENSE",documentExpiresAt:"2030-01-01T00:00:00Z",mediaType:"application/pdf",bytes:new TextEncoder().encode("not a pdf")}),/SIGNATURE_INVALID/);
  assert.equal(calls.reserved,0);
  assert.equal(calls.storage,0);
 });
