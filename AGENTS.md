@@ -108,3 +108,7 @@ The prototype covers the investor-facing product surfaces across Experience OS, 
 The main CI now includes a dedicated `npm run investor:build` step, a full migration run before live PostgreSQL integration, PostgreSQL 17, a 35-minute timeout and concurrency cancellation. The GitHub Actions execution result on the exact merge commit is not yet evidenced as green. The existing Vercel production deployment for the merge commit reached READY, but its project build settings still target the existing School/Web app; an isolated investor preview deployment is pending separate Vercel project authorization/configuration.
 
 The effective CI optimization and Android workflow changes from PR #165 were applied to main in separate commits after comparing the remaining diff. PR #165 was closed as superseded (not merged). Its prior failing/unconfirmed checks are not treated as green.
+
+
+## Construction OS / BTP vertical — 2026-12-03
+`construction_company` is registered in OrganizationType and `btp.*` capabilities are listed in the declarative organization catalog. The source Bible is `docs/bibles/TPAY-CONSTRUCTION-BTP-OS-001.md`, architecture decision ADR-026. Initial capability entries remain `planned` / `approval_required`; this is not a runtime implementation or production certification. Continue with BTP-002 inventory of existing Projects/Workflows/Documents/People/Finance before adding tables or routes. Financial Core remains the only Ledger authority.
