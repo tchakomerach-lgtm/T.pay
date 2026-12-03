@@ -105,6 +105,7 @@ export class PostgresCommunityTontineMfReconciliationRepository implements Commu
       const result = await tx.query(
         `SELECT * FROM community_tontine_mf_reconciliation
          WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3 AND state IN ('open','investigating','escalated')
+           AND public.community_tontine_mf_partner_kyc_lock_valid($1,$2,$3)
          ORDER BY opened_at ASC,id ASC`,
         [organizationId, tontineGroupId, microfinanceId]
       );
