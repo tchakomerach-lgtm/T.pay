@@ -163,7 +163,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
         if(_updatedAt!=null)Padding(padding:const EdgeInsets.only(bottom:8),child:Text('Actualisé à '+TimeOfDay.fromDateTime(_updatedAt!).format(context),style:const TextStyle(fontSize:9,color:_btpMuted))),
         GridView.count(crossAxisCount:2,shrinkWrap:true,physics:const NeverScrollableScrollPhysics(),mainAxisSpacing:8,crossAxisSpacing:8,childAspectRatio:1.75,children:[
           _metric('Projets',_number('project_count'),_number('active_project_count').toString()+' actifs'),
-          _metric('Chantiers',_number('site_count'),_number('active_site_count').toString()+' actifs'),
+          _metric('Chantiers',_number('site_count'),_number('active_site_count').toString()+' actifs · '+_sites.length.toString()+' visibles'),
           _metric('Tâches en cours',inProgress,blocked.toString()+' bloquées'),
           _metric('Journaux · 7 jours',_number('diary_last_7_days'),'Écritures confirmées'),
         ]),
