@@ -202,7 +202,7 @@ BEGIN
     RAISE EXCEPTION 'CONSTRUCTION_AI_COMMAND_IMMUTABLE_FIELDS';
   END IF;
   IF OLD.status <> NEW.status AND NOT (
-    OLD.status = 'pending_approval' AND NEW.status IN ('executed','rejected','expired')
+    OLD.status IN ('ready','pending_approval') AND NEW.status IN ('executed','rejected','expired')
   ) THEN
     RAISE EXCEPTION 'CONSTRUCTION_AI_COMMAND_TRANSITION_DENIED';
   END IF;
