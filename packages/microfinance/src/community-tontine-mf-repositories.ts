@@ -4,7 +4,7 @@ import type { TontineSqlExecutor } from "./tontine-repositories.js";
 
 export interface CommunityTontineMfAccessRepository {
   getActive(organizationId: UUID, tontineGroupId: UUID, microfinanceId: UUID, role: CommunityTontineMfAccess["role"], actorId: UUID): Promise<CommunityTontineMfAccess | null>;
-  isKycValid?(organizationId: UUID, tontineGroupId: UUID, microfinanceId: UUID): Promise<boolean>;
+  isKycValid?(organizationId: UUID, tontineGroupId: UUID, microfinanceId: UUID, actorId: UUID): Promise<boolean>;
   save(access: CommunityTontineMfAccess): Promise<void>;
   revoke(organizationId: UUID, accessId: UUID, microfinanceId: UUID, actorId: UUID): Promise<void>;
 }
@@ -48,10 +48,11 @@ export class PostgresCommunityTontineMfAccessRepository implements CommunityTont
       return result.rows[0] ? accessFromRow(result.rows[0]) : null;
     });
   }
-  async isKycValid(organizationId: UUID, tontineGroupId: UUID, microfinanceId: UUID): Promise<boolean> {
+  async isKycValid(organizationId: UUID, tontineGroupId: UUID, microfinanceId: UUID, actorId: UUID): Promise<boolean> {
     return this.db.transaction(async tx => {
       await tx.query("SELECT set_config('tpay.organization_id',$1,true)", [organizationId]);
       await tx.query("SELECT set_config('tpay.microfinance_id',$1,true)", [microfinanceId]);
+      await tx.query("SELECT set_config('tpay.microfinance_actor_id',$1,true)", [actorId]);
       const result = await tx.query<{ valid: boolean }>(
         "SELECT EXISTS (SELECT 1 FROM community_tontine_mf_partner_onboarding o WHERE o.organization_id=$1 AND o.tontine_group_id=$2 AND o.microfinance_id=$3 AND o.status='APPROVED') AND public.community_tontine_mf_partner_kyc_valid($1,$2,$3) AS valid",
         [organizationId,tontineGroupId,microfinanceId]
@@ -105,7 +106,7 @@ export class PostgresCommunityTontineMfReconciliationRepository implements Commu
       const result = await tx.query(
         `SELECT * FROM community_tontine_mf_reconciliation
          WHERE organization_id=$1 AND tontine_group_id=$2 AND microfinance_id=$3 AND state IN ('open','investigating','escalated')
-           AND public.community_tontine_mf_partner_kyc_lock_valid($1,$2,$3)
+
          ORDER BY opened_at ASC,id ASC`,
         [organizationId, tontineGroupId, microfinanceId]
       );
