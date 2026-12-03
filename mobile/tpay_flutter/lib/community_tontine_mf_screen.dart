@@ -205,6 +205,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen> {
       allowMultiple: false,
     );
     if (result == null || result.files.isEmpty) return;
+    if (!mounted) return;
     final file = result.files.single;
     final bytes = file.bytes;
     if (bytes == null || bytes.isEmpty || bytes.length > 15 * 1024 * 1024) {
