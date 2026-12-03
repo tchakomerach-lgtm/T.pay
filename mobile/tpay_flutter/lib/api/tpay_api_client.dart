@@ -29,6 +29,7 @@ class TPayApiClient{
       continue;
     }
     backoff=1;
+    yield {'kind':'connected'};
     var buffer='';
     await for(final chunk in response.transform(utf8.decoder)){
       buffer+=chunk;
@@ -56,6 +57,7 @@ class TPayApiClient{
    }catch(error){
     if(error is StateError&&error.message.startsWith('TPAY_STREAM_HTTP_'))rethrow;
    }
+   yield {'kind':'reconnecting'};
    await Future<void>.delayed(Duration(seconds:backoff));
    backoff=(backoff*2).clamp(1,30).toInt();
   }
