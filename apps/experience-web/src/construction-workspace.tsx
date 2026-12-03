@@ -88,7 +88,11 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
     const controller = new AbortController();
     setStreamState("connecting");
     void api.stream("/v1/construction/events/stream", message => {
-      if (message?.kind === "event" && message.event) {
+      if (message?.kind === "connected") {
+        setStreamState("live");
+      } else if (message?.kind === "reconnecting") {
+        setStreamState("reconnecting");
+      } else if (message?.kind === "event" && message.event) {
         setStreamState("live");
         setEvents(previous => [message.event as RealtimeEvent, ...previous].slice(0, 8));
         void load();
