@@ -9,7 +9,7 @@ type Portfolio={
 type Reconciliation=Record<string,unknown>;
 type Onboarding={id:string;legal_name:string;registration_number:string;country_code:string;status:string;submitted_at?:string;created_at:string;version:number;contract_attached?:boolean;contractAttached?:boolean};
 type OnboardingDocument={id:string;document_type:string;review_status:string;uploaded_at:string;expires_at?:string|null;document_version?:number;reviewed_at?:string;review_reason?:string|null};
-type Envelope<T>={data?:{portfolio?:T;items?:T[];onboarding?:T;documents?:OnboardingDocument[];document?:{id:string}};error?:{code?:string;message?:string}};
+type Envelope<T>={data?:{portfolio?:T;items?:T[];onboarding?:T;documents?:OnboardingDocument[];kycValid?:boolean;document?:{id:string}};error?:{code?:string;message?:string}};
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DOCUMENT_TYPES=[["LICENSE","Licence / agrément"],["REGISTRATION_CERTIFICATE","Certificat d’enregistrement"],["SIGNATORY_MANDATE","Mandat du signataire"],["CONTRACT_SIGNED","Contrat signé"],["TAX_DOCUMENT","Document fiscal"],["OTHER","Autre"]] as const;
 const errorCode=(body:unknown,fallback:string):string=>{
@@ -33,6 +33,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  const [onboarding,setOnboarding]=useState<Onboarding[]>([]);
  const [selectedOnboarding,setSelectedOnboarding]=useState<Onboarding|null>(null);
  const [documents,setDocuments]=useState<OnboardingDocument[]>([]);
+ const [kycValid,setKycValid]=useState<boolean|null>(null);
  const [loading,setLoading]=useState(false);
  const [detailLoading,setDetailLoading]=useState(false);
  const [busy,setBusy]=useState(false);
@@ -53,13 +54,14 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
  },[api]);
  const loadOnboardingDetail=useCallback(async(id:string)=>{
   if(!api)return;
-  setDetailLoading(true);setError(null);setSelectedOnboarding(null);setDocuments([]);
+  setDetailLoading(true);setError(null);setSelectedOnboarding(null);setDocuments([]);setKycValid(null);
   try{
    const path=onboardingRoot+"/"+encodeURIComponent(id);
    const body=await readEnvelope<Onboarding>(await api.request(path),"COMMUNITY_TONTINE_MF_ONBOARDING_DETAIL_UNAVAILABLE");
    if(!body.data?.onboarding)throw new Error("COMMUNITY_TONTINE_MF_ONBOARDING_DETAIL_INVALID");
    setSelectedOnboarding(body.data.onboarding);
    setDocuments(Array.isArray(body.data.documents)?body.data.documents:[]);
+   setKycValid(typeof body.data.kycValid==="boolean"?body.data.kycValid:null);
   }catch(cause){setError(cause instanceof Error?cause.message:"COMMUNITY_TONTINE_MF_ONBOARDING_DETAIL_FAILED");}
   finally{setDetailLoading(false);}
  },[api,onboardingRoot]);
@@ -203,7 +205,7 @@ export function CommunityTontineMfWorkspace({api}:{api:TPayApi|null}){
   </article>
   {onboarding.length===0?<article className="notice">Aucune candidature enregistrée pour ce partenaire.</article>:<div className="module-grid">{onboarding.map(item=><article className="notice" key={item.id}><b>{item.legal_name}</b><p>{item.registration_number} · {item.country_code}</p><span className="state">{item.status}</span><p>Version du dossier : {item.version}</p><button type="button" onClick={()=>void loadOnboardingDetail(item.id)} disabled={detailLoading}>Consulter le dossier</button></article>)}</div>}
   {detailLoading&&<article className="notice">Chargement du dossier…</article>}
-  {selectedOnboarding&&<article className="notice">
+  {selectedOnboarding&&<article className="notice">\n   {selectedOnboarding.status==="APPROVED"&&kycValid===false&&<p role="alert">Accès opérationnel suspendu : une pièce KYC obligatoire est expirée ou doit être renouvelée et vérifiée. Le rapprochement des opérations existantes reste consultable.</p>}
    <b>{selectedOnboarding.legal_name} · {selectedOnboarding.status}</b>
    <p>Référence : {selectedOnboarding.registration_number} · Version {selectedOnboarding.version}</p>
    <h3>Justificatifs privés</h3>
