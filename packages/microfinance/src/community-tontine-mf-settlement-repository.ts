@@ -56,6 +56,7 @@ export class PostgresCommunityTontineMfSettlementRepository implements Community
            AND pi.amount_minor=$7::numeric AND pi.currency=$8::text AND pi.destination_ref=$9::text
            AND pi.requires_human_approval=true AND pi.kyc_verified=true
            AND pi.state='approved'
+           AND public.community_tontine_mf_partner_kyc_lock_valid($2,$3,$4)
          ON CONFLICT DO NOTHING
          RETURNING *`,
         [instruction.id,organizationId,instruction.tontineGroupId,instruction.microfinanceId,instruction.payoutId,
@@ -93,6 +94,7 @@ export class PostgresCommunityTontineMfSettlementRepository implements Community
       `UPDATE community_tontine_mf_settlement_instructions
        SET approved_by=$3,last_actor_id=$3,state='approved',version=version+1,last_modified_at=now()
        WHERE organization_id=$1 AND id=$2 AND state=$4
+         AND public.community_tontine_mf_partner_kyc_lock_valid(organization_id,tontine_group_id,microfinance_id)
          AND (prepared_by IS NULL OR prepared_by <> $3)
          AND requires_human_approval=true
          AND prepared_by IS NOT NULL AND prepared_by <> $3
