@@ -65,10 +65,10 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
       ]);
       const failures = results.filter((result): result is PromiseRejectedResult => result.status === "rejected")
         .map(result => result.reason instanceof Error ? result.reason.message : "CONSTRUCTION_PERMISSION_OR_DATA_UNAVAILABLE");
-      const dashboard = results[0];
-      const projectData = results[1];
-      const siteData = results[2];
-      const taskData = results[3];
+      const dashboard = results[0] as PromiseSettledResult<{metrics: Metrics}>;
+      const projectData = results[1] as PromiseSettledResult<{items: Project[]}>;
+      const siteData = results[2] as PromiseSettledResult<{items: Site[]}>;
+      const taskData = results[3] as PromiseSettledResult<{items: Task[]}>;
       setMetrics(dashboard.status === "fulfilled" ? dashboard.value.metrics : null);
       setProjects(projectData.status === "fulfilled" ? projectData.value.items ?? [] : []);
       setSites(siteData.status === "fulfilled" ? siteData.value.items ?? [] : []);
