@@ -16,15 +16,16 @@ export class ConstructionNaturalLanguageCommandService {
     instruction: string,
     principal: ConstructionCommandPrincipal,
     requestId: string,
-    authorizedFacts: readonly string[] = []
+    authorizedFacts: readonly string[] | (() => Promise<readonly string[]>) = []
   ) {
     if (!requestId.trim()) throw new Error("BTP_AI_REQUEST_ID_REQUIRED");
     await this.limiter.reserveAiRequest(principal.tenantId, principal.organizationId, principal.actorId, requestId);
+    const facts = typeof authorizedFacts === "function" ? await authorizedFacts() : authorizedFacts;
     const plan = await this.planner.plan(instruction, {
       organizationId: principal.organizationId,
       actorId: principal.actorId,
       requestId,
-      authorizedFacts
+      authorizedFacts: facts
     });
     return this.governance.submit({
       kind: plan.kind,
