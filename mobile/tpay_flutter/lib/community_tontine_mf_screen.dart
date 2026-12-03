@@ -167,6 +167,32 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen> {
     }
   }
 
+  Future<void> _reviewDocument(String documentId, String decision) async {
+    final client = widget.apiClient;
+    final onboarding = _selectedOnboarding;
+    if (client == null || onboarding == null) return;
+    final onboardingId = onboarding['id'].toString();
+    final path = '$_onboardingPath/${Uri.encodeComponent(onboardingId)}/documents/${Uri.encodeComponent(documentId)}/review';
+    final reason = decision == 'VERIFIED'
+        ? 'Pièce contrôlée et conforme'
+        : 'Pièce non conforme après contrôle';
+    final payload = <String, dynamic>{'decision': decision, 'reason': reason};
+    final key = _pendingKeys.forCommand(path, payload);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await _requestJson(() => client.post(path, payload, key));
+      _pendingKeys.complete(path, payload);
+      await _loadOnboardingDetail(onboardingId);
+    } catch (error) {
+      if (mounted) setState(() => _error = error.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _uploadDocument() async {
     final client = widget.apiClient;
     final onboarding = _selectedOnboarding;
@@ -406,10 +432,29 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen> {
                     for (final doc in _documents)
                       ListTile(
                         dense: true,
-                        title: Text((doc['document_type'] ?? 'Document')
-                            .toString()),
+                        title: Text((doc['document_type'] ?? 'Document').toString()),
                         subtitle: Text(
-                            '${(doc['review_status'] ?? 'PENDING')} · ${doc['expires_at'] ?? 'Validité non renseignée'} · v${doc['document_version'] ?? 1}'),
+                          '${(doc['review_status'] ?? 'PENDING')} · ${doc['expires_at'] ?? 'Validité non renseignée'} · v${doc['document_version'] ?? 1}',
+                        ),
+                        trailing: (( _selectedOnboarding!['status'] == 'UNDER_REVIEW' ||
+                            _selectedOnboarding!['status'] == 'APPROVED') &&
+                            doc['review_status'] == 'PENDING')
+                            ? Wrap(
+                                spacing: 2,
+                                children: [
+                                  IconButton(
+                                    tooltip: 'Valider la pièce',
+                                    onPressed: _busy ? null : () => _reviewDocument(doc['id'].toString(), 'VERIFIED'),
+                                    icon: const Icon(Icons.check_circle_outline),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Rejeter la pièce',
+                                    onPressed: _busy ? null : () => _reviewDocument(doc['id'].toString(), 'REJECTED'),
+                                    icon: const Icon(Icons.cancel_outlined),
+                                  ),
+                                ],
+                              )
+                            : null,
                       ),
                     DropdownButtonFormField<String>(
                       initialValue: _documentType,
