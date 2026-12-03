@@ -170,7 +170,7 @@ export class CommunityTontineMfPartnerUploadService {
       onboardingId:input.onboardingId,documentType:input.documentType,documentExpiresAt:input.documentExpiresAt??null,mediaType,size:input.bytes.byteLength,sha256
     })));
     const scope:UploadIntentScope={tenantId:input.tenantId,organizationId:input.organizationId,groupId:input.groupId,microfinanceId:input.microfinanceId,onboardingId:input.onboardingId,actorId:input.actorId};
-    const intent=await this.repository.reserve(scope,{idempotencyKey:input.idempotencyKey,fingerprint,documentType:input.documentType,documentExpiresAt:input.documentExpiresAt,mediaType,size:input.bytes.byteLength});
+    const intent=await this.repository.reserve(scope,{idempotencyKey:input.idempotencyKey,fingerprint,documentType:input.documentType,...(input.documentExpiresAt?{documentExpiresAt:input.documentExpiresAt}:{}),mediaType,size:input.bytes.byteLength});
     if(intent.status==="FINALIZED"){
       const result=await this.repository.finalize(scope,intent.id);
       return {intentId:intent.id,documentId:result.documentId,status:"FINALIZED",replayed:true};
