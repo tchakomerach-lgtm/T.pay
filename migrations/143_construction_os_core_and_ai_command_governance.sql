@@ -262,7 +262,7 @@ DECLARE
   table_name text;
 BEGIN
   FOREACH table_name IN ARRAY ARRAY[
-    'construction_projects','construction_sites','construction_tasks',
+    'construction_projects','construction_sites','construction_tasks','construction_site_diary_entries',
     'construction_ai_commands','construction_ai_command_approvals','construction_audit'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', table_name);
