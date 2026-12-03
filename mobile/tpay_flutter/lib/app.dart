@@ -719,7 +719,7 @@ class _TPayHomePageState extends State<TPayHomePage> {
         'opportunity' => Icons.work_outline,
         'tontine' => Icons.groups_2_outlined,
         'education' => Icons.school_outlined,
-        'construction' => Icons.construction_outlined,
+        'construction' => Icons.construction,
         'microfinance' => Icons.account_balance_outlined,
         'subsidy' => Icons.volunteer_activism_outlined,
         'finance' => Icons.account_balance_wallet_outlined,
