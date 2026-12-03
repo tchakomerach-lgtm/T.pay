@@ -143,6 +143,7 @@ export class PostgresConstructionCommandStore implements ConstructionCommandStor
     organizationId: string,
     commandId: string,
     payloadSha256: string,
+    actorId: string,
     operation: (transaction: unknown) => Promise<T>
   ): Promise<T> {
     return this.scoped(tenantId, organizationId, async client => {
@@ -175,12 +176,6 @@ export class PostgresConstructionCommandStore implements ConstructionCommandStor
         "UPDATE construction_ai_commands SET status='executed',executed_at=now(),result_jsonb=$4::jsonb WHERE tenant_id=$1 AND organization_id=$2 AND id=$3",
         [tenantId, organizationId, commandId, JSON.stringify(result)]
       );
-      const actorId = row.status === "pending_approval"
-        ? String((await client.query(
-            "SELECT approver_id FROM construction_ai_command_approvals WHERE tenant_id=$1 AND organization_id=$2 AND command_id=$3 ORDER BY approved_at DESC LIMIT 1",
-            [tenantId, organizationId, commandId]
-          )).rows[0]?.approver_id ?? row.created_by)
-        : String(row.created_by);
       await client.query(
         "INSERT INTO construction_audit (tenant_id,organization_id,actor_id,entity_type,entity_id,action,reason,correlation_id) VALUES ($1,$2,$3,'ai_command',$4,'btp.ai.command.executed',$5,$6)",
         [tenantId, organizationId, actorId, commandId, String(row.command_kind), String(row.idempotency_key)]
