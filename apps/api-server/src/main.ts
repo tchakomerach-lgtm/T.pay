@@ -232,8 +232,8 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
       });
       const service=new ConstructionNaturalLanguageCommandService(planner,governance,store);
       constructionCommands={
-        handle:(instruction,principal,requestId)=>contextRepository.getAuthorizedFacts(principal).then(
-          facts=>service.handle(instruction,principal,requestId,facts)
+        handle:(instruction,principal,requestId)=>service.handle(
+          instruction,principal,requestId,()=>contextRepository.getAuthorizedFacts(principal)
         ),
         approve:governance.approve.bind(governance)
       };
