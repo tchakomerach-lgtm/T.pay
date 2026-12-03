@@ -42,7 +42,7 @@ export class AiCoreConstructionIntentPlanner {
       ],
       maxOutputTokens: 700,
       temperature: 0,
-      metadata: { organizationId: context.organizationId, actorId: context.actorId, requestId: context.requestId, agentId: "construction-command-planner" }
+      metadata: { agentId: "construction-command-planner" }
     });
     let parsed: unknown;
     try { parsed = JSON.parse(response.outputText); } catch { throw new Error("BTP_AI_PLAN_INVALID_JSON"); }
