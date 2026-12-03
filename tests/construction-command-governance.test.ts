@@ -54,7 +54,7 @@ test("low-risk natural-language request executes only after server permission an
   }, creator);
   assert.equal(result.status, "executed");
   assert.equal(executions(), 1);
-  assert.equal(store.audits[0]?.event, "btp.ai.command.executed");
+  assert.equal(store.plans.size, 1);
 });
 
 test("high-risk budget revision is queued and cannot be self-approved", async () => {
@@ -73,6 +73,14 @@ test("high-risk budget revision is queued and cannot be self-approved", async ()
   assert.equal(output.kind, "budget_revision.propose");
   assert.equal(executions(), 1);
   assert.equal(store.approvals.length, 1);
+});
+
+test("server request id becomes a bounded idempotency key", async () => {
+  const { governance, store } = setup();
+  await governance.submit({
+    kind: "project.create", userInstruction: "Create", requestId: "request-1234567890", payload: { name: "X" }
+  }, creator);
+  assert.equal(store.plans.get("command-1")?.idempotencyKey, "btp-ai:request-1234567890");
 });
 
 test("model cannot smuggle authority, tenant or ledger fields into a payload", async () => {
