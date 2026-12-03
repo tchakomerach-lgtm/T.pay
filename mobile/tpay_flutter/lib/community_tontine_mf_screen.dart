@@ -35,6 +35,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen> {
   List<Map<String, dynamic>> _onboarding = [];
   Map<String, dynamic>? _selectedOnboarding;
   List<Map<String, dynamic>> _documents = [];
+  bool? _kycValid;
   String _documentType = 'LICENSE';
 
   late final PendingIdempotencyKeys _pendingKeys =
@@ -159,6 +160,7 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen> {
         _documents = docs is List
             ? docs.whereType<Map>().map(Map<String, dynamic>.from).toList()
             : [];
+        _kycValid = data is Map && data['kycValid'] is bool ? data['kycValid'] as bool : null;
       });
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
@@ -428,6 +430,11 @@ class _CommunityTontineMfScreenState extends State<CommunityTontineMfScreen> {
                         '${_selectedOnboarding!['legal_name']} · ${_selectedOnboarding!['status']}',
                         style: const TextStyle(fontWeight: FontWeight.w900)),
                     const SizedBox(height: 8),
+                    if (_selectedOnboarding!['status'] == 'APPROVED' && _kycValid == false)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 8),
+                        child: Text('Accès opérationnel suspendu : pièce KYC expirée ou en attente de vérification. Le rapprochement des opérations existantes reste consultable.', style: TextStyle(color: Colors.red, fontWeight: FontWeight.w700)),
+                      ),
                     const Text('Justificatifs privés',
                         style: TextStyle(fontWeight: FontWeight.w800)),
                     for (final doc in _documents)
