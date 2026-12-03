@@ -160,7 +160,7 @@ export class CommunityTontineMfPartnerUploadService {
     if(!DOCUMENT_TYPES.has(input.documentType))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_TYPE_INVALID");
     const mediaType=input.mediaType.trim().toLowerCase();
     if(input.documentType==="LICENSE"&&(!input.documentExpiresAt||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(input.documentExpiresAt)||!Number.isFinite(Date.parse(input.documentExpiresAt))||Date.parse(input.documentExpiresAt)<=Date.now()))throw new Error("COMMUNITY_TONTINE_MF_LICENSE_EXPIRY_REQUIRED");
-    if(input.documentExpiresAt&&(!/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?(?:Z|[+-]\\d{2}:\\d{2})$/.test(input.documentExpiresAt)||!Number.isFinite(Date.parse(input.documentExpiresAt))||Date.parse(input.documentExpiresAt)<=Date.now()))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_EXPIRY_INVALID");
+    if(input.documentExpiresAt&&(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(input.documentExpiresAt)||!Number.isFinite(Date.parse(input.documentExpiresAt))||Date.parse(input.documentExpiresAt)<=Date.now()))throw new Error("COMMUNITY_TONTINE_MF_DOCUMENT_EXPIRY_INVALID");
     if(!MEDIA_TYPES.has(mediaType))throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_MEDIA_TYPE_DENIED");
     if(!(input.bytes instanceof Uint8Array)||input.bytes.byteLength<1||input.bytes.byteLength>MAX_UPLOAD_BYTES)throw new Error("COMMUNITY_TONTINE_MF_PRIVATE_OBJECT_SIZE_INVALID");
     assertUploadSignature(input.bytes,mediaType);
