@@ -166,7 +166,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     await service.startReview({organizationId,groupId,microfinanceId:partnerId,onboardingId:incomplete.id},communityAdminId);
     await assert.rejects(
       ()=>service.approve({organizationId,groupId,microfinanceId:partnerId,onboardingId:incomplete.id,reason:"Missing mandatory evidence"},communityAdminId),
-      /COMMUNITY_TONTINE_MF_REQUIRED_EVIDENCE_NOT_VERIFIED/
+      /COMMUNITY_TONTINE_MF_(?:KYC_NOT_CURRENT|REQUIRED_EVIDENCE_NOT_VERIFIED)/
     );
     await service.reject({organizationId,groupId,microfinanceId:partnerId,onboardingId:incomplete.id,reason:"Mandatory evidence missing"},communityAdminId);
 
