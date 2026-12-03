@@ -50,7 +50,7 @@ function setup() {
   }, {
     now: () => new Date("2026-12-03T10:05:00.000Z"),
     newId: () => "command-1",
-    newIdempotencyKey: () => "idem-1",
+    newIdempotencyKey: () => "idem-key-12345678901234567890",
     maxPayloadBytes: 8192,
     planLifetimeMs: 15 * 60_000,
     maxMfaAgeMs: 5 * 60_000
