@@ -39,6 +39,7 @@ export class CommunityTontineMfStaffProvisioningService {
     if(manager.organizationId!==input.organizationId || manager.tontineGroupId!==input.tontineGroupId || manager.microfinanceId!==input.microfinanceId) throw new Error("COMMUNITY_TONTINE_MF_SCOPE_DENIED");
     const persisted=await this.access.getActive(input.organizationId,input.tontineGroupId,input.microfinanceId,"branch_manager",actorId);
     if(!persisted || persisted.id!==manager.id || persisted.actorId!==actorId) throw new Error("COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED");
+    if(this.access.isKycValid && !(await this.access.isKycValid(input.organizationId,input.tontineGroupId,input.microfinanceId,actorId))) throw new Error("COMMUNITY_TONTINE_MF_KYC_NOT_CURRENT");
     if(input.invitedActorId===actorId) throw new Error("COMMUNITY_TONTINE_MF_SELF_INVITE_FORBIDDEN");
     if(!INVITABLE_ROLES.includes(input.role)) throw new Error("COMMUNITY_TONTINE_MF_ROLE_NOT_INVITABLE");
     const expiry=Date.parse(input.expiresAt), now=this.now().getTime();
