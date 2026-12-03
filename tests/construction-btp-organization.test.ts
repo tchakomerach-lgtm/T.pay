@@ -20,6 +20,7 @@ test("construction_company is a first-class organization type with a complete de
 test("BTP capabilities are never implicitly activated before their runtime implementation and approval", () => {
   const manifest = getOrganizationCapabilityManifest("construction_company").filter(item => item.id.startsWith("btp."));
   assert.ok(manifest.length > 0);
+  assert.equal(manifest.find(item => item.id === "btp.dashboard")?.implementationState, "contract_only");
   assert.equal(manifest.find(item => item.id === "btp.realtime")?.implementationState, "contract_only");
   for (const capability of manifest) {
     assert.equal(capability.eligible, true);
