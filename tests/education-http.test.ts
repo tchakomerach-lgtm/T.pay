@@ -145,7 +145,7 @@ test("Community MF staff invitation API requires a persisted branch_manager gran
  const group="33333333-3333-4333-8333-333333333333",partner="44444444-4444-4444-8444-444444444444";
  const invited="55555555-5555-4555-8555-555555555555";
  const calls:string[]=[];
- const client:any={async query(sql:string){calls.push(sql);
+ const client:any={async query(sql:string){calls.push(sql);if(sql.includes("community_tontine_mf_partner_kyc_valid"))return {rows:[{valid:true}],rowCount:1};
    if(sql.includes("FROM identity_actor_links invited_link"))return {rows:[{membership_id:"88888888-8888-4888-8888-888888888888",invited_subject_id:invited,invited_actor_id:invited,inviter_subject_id:manager,inviter_actor_id:manager,valid_from:new Date(Date.now()-60000).toISOString(),valid_until:new Date(Date.now()+3600000).toISOString()}],rowCount:1};
    if(sql.includes("SELECT * FROM community_tontine_mf_access"))return {rows:[{id:"66666666-6666-4666-8666-666666666666",organization_id:org,tontine_group_id:group,microfinance_id:partner,actor_id:manager,role:"branch_manager",status:"active",granted_by:manager,created_at:new Date().toISOString()}],rowCount:1};
    if(sql.includes("SELECT id FROM community_tontine_mf_access"))return {rows:[{id:"66666666-6666-4666-8666-666666666666"}],rowCount:1};
