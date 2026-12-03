@@ -271,7 +271,7 @@ test("Construction dashboard and project list use the authenticated tenant and o
     async syncClient() {
       return {
         async query(sql: string, values?: unknown[]) {
-          scopedQueries.push({ sql, values });
+          scopedQueries.push(values === undefined ? { sql } : { sql, values });
           if (sql.includes("project_count")) {
             return { rows: [{ project_count: 1, active_project_count: 1, site_count: 2, task_count: 4 }], rowCount: 1 };
           }
