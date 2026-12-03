@@ -15,7 +15,7 @@ import type { ConstructionCommandPrincipal } from "../../construction/src/comman
 import { reconcileAttendance, claimWorkItem, resolveWorkItem, type AttendanceRecord, type WorkItem } from "./school-operations.js";
 import { assignService, transitionService, type ActorRef, type ServiceRequest } from "./actor-services.js";
 
-export interface SchoolAuthContext { principal: Principal; session: OrganizationSession; tenantId: string; mfaVerifiedAt?: string; }
+export interface SchoolAuthContext { principal: Principal; session: OrganizationSession; tenantId: string; actorId?: string; mfaVerifiedAt?: string; }
 export interface SchoolApiDependencies {
   db: ApiDb & { query(sql:string,values?:unknown[]):Promise<{rows:Record<string,unknown>[];rowCount:number|null}> };
   authenticate(request: IncomingMessage): Promise<SchoolAuthContext>;
@@ -236,7 +236,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      const principal:ConstructionCommandPrincipal={
        tenantId:auth.tenantId,
        organizationId,
-       actorId:auth.principal.userId,
+       actorId:auth.actorId??auth.principal.userId,
        sessionId:auth.principal.sessionId,
        permissions:auth.principal.permissions,
        authenticatedAt:new Date(auth.session.createdAt).toISOString(),
