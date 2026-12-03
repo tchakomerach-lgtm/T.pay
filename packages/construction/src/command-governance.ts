@@ -1,0 +1,238 @@
+import { createHash } from "node:crypto";
+
+export type ConstructionCommandKind =
+  | "project.create"
+  | "project.update"
+  | "task.create"
+  | "task.update"
+  | "site_diary.create"
+  | "purchase_request.create"
+  | "budget_revision.propose"
+  | "invoice_draft.prepare";
+
+export type ConstructionCommandRisk = "low" | "medium" | "high";
+
+export interface ConstructionCommandPrincipal {
+  readonly tenantId: string;
+  readonly organizationId: string;
+  readonly actorId: string;
+  readonly sessionId: string;
+  readonly permissions: readonly string[];
+  readonly authenticatedAt: string;
+  readonly mfaVerifiedAt?: string;
+}
+
+export interface ConstructionCommandIntent {
+  readonly kind: ConstructionCommandKind;
+  readonly targetId?: string;
+  readonly payload: Readonly<Record<string, unknown>>;
+  readonly userInstruction: string;
+}
+
+export interface ConstructionCommandPlan {
+  readonly id: string;
+  readonly tenantId: string;
+  readonly organizationId: string;
+  readonly createdBy: string;
+  readonly kind: ConstructionCommandKind;
+  readonly risk: ConstructionCommandRisk;
+  readonly requiredPermission: string;
+  readonly targetId?: string;
+  readonly payload: Readonly<Record<string, unknown>>;
+  readonly payloadSha256: string;
+  readonly idempotencyKey: string;
+  readonly status: "pending_approval" | "executed" | "rejected" | "expired";
+  readonly createdAt: string;
+  readonly expiresAt: string;
+}
+
+export interface ConstructionCommandApproval {
+  readonly approverId: string;
+  readonly approvedAt: string;
+  readonly payloadSha256: string;
+  readonly reason: string;
+}
+
+export interface ConstructionCommandStore {
+  createPending(plan: ConstructionCommandPlan): Promise<void>;
+  findById(organizationId: string, commandId: string): Promise<ConstructionCommandPlan | null>;
+  appendApproval(organizationId: string, commandId: string, approval: ConstructionCommandApproval): Promise<void>;
+  /** Must lock the command row and atomically guarantee one execution per commandId/payload hash. */
+  executeOnce<T>(organizationId: string, commandId: string, payloadSha256: string, operation: () => Promise<T>): Promise<T>;
+  markExecuted(organizationId: string, commandId: string, executedAt: string): Promise<void>;
+  appendAudit(event: Readonly<Record<string, string>>): Promise<void>;
+}
+
+export interface ConstructionCommandExecutor {
+  /** Dispatches only to domain services; it must never write the Financial Core ledger. */
+  execute(plan: ConstructionCommandPlan, principal: ConstructionCommandPrincipal): Promise<Readonly<Record<string, unknown>>>;
+}
+
+export interface ConstructionCommandPolicy {
+  readonly now: () => Date;
+  readonly newId: () => string;
+  readonly newIdempotencyKey: () => string;
+  readonly maxPayloadBytes: number;
+  readonly planLifetimeMs: number;
+  readonly maxMfaAgeMs: number;
+}
+
+const COMMAND_POLICY: Readonly<Record<ConstructionCommandKind, {
+  risk: ConstructionCommandRisk;
+  permission: string;
+  approval: "none" | "different_approver";
+}>> = {
+  "project.create": { risk: "low", permission: "btp.project.manage", approval: "none" },
+  "project.update": { risk: "medium", permission: "btp.project.manage", approval: "none" },
+  "task.create": { risk: "low", permission: "btp.schedule.manage", approval: "none" },
+  "task.update": { risk: "medium", permission: "btp.schedule.manage", approval: "none" },
+  "site_diary.create": { risk: "low", permission: "btp.site.manage", approval: "none" },
+  "purchase_request.create": { risk: "medium", permission: "btp.purchase.request", approval: "none" },
+  "budget_revision.propose": { risk: "high", permission: "btp.cost.manage", approval: "different_approver" },
+  "invoice_draft.prepare": { risk: "high", permission: "btp.invoice.prepare", approval: "different_approver" }
+};
+
+const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor", "tenantId", "organizationId", "actorId", "permissions", "approved", "status", "ledger", "ledgerAccountId", "postedAt"]);
+
+function canonical(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
+  const record = value as Record<string, unknown>;
+  return "{" + Object.keys(record).sort().map(key => JSON.stringify(key) + ":" + canonical(record[key])).join(",") + "}";
+}
+
+function validatePayload(value: unknown, maxBytes: number): asserts value is Readonly<Record<string, unknown>> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("BTP_AI_PAYLOAD_OBJECT_REQUIRED");
+  const encoded = canonical(value);
+  if (Buffer.byteLength(encoded, "utf8") > maxBytes) throw new Error("BTP_AI_PAYLOAD_TOO_LARGE");
+  const inspect = (entry: unknown): void => {
+    if (!entry || typeof entry !== "object") return;
+    for (const [key, child] of Object.entries(entry)) {
+      if (FORBIDDEN_KEYS.has(key)) throw new Error("BTP_AI_FORBIDDEN_FIELD:" + key);
+      if (key.length > 100) throw new Error("BTP_AI_FIELD_NAME_TOO_LONG");
+      inspect(child);
+    }
+  };
+  inspect(value);
+}
+
+function requirePrincipal(principal: ConstructionCommandPrincipal): void {
+  for (const value of [principal.tenantId, principal.organizationId, principal.actorId, principal.sessionId]) {
+    if (!value?.trim()) throw new Error("BTP_AI_AUTHENTICATED_SCOPE_REQUIRED");
+  }
+  if (!Number.isFinite(Date.parse(principal.authenticatedAt))) throw new Error("BTP_AI_AUTH_TIMESTAMP_INVALID");
+}
+
+function requirePermission(principal: ConstructionCommandPrincipal, permission: string): void {
+  if (!principal.permissions.includes(permission)) throw new Error("BTP_AI_PERMISSION_DENIED:" + permission);
+}
+
+function digest(payload: Readonly<Record<string, unknown>>): string {
+  return createHash("sha256").update(canonical(payload)).digest("hex");
+}
+
+export class ConstructionCommandGovernance {
+  constructor(
+    private readonly store: ConstructionCommandStore,
+    private readonly executor: ConstructionCommandExecutor,
+    private readonly policy: ConstructionCommandPolicy
+  ) {}
+
+  async submit(intent: ConstructionCommandIntent, principal: ConstructionCommandPrincipal): Promise<
+    | { readonly status: "executed"; readonly result: Readonly<Record<string, unknown>>; readonly commandId: string }
+    | { readonly status: "pending_approval"; readonly plan: ConstructionCommandPlan }
+  > {
+    requirePrincipal(principal);
+    const rule = COMMAND_POLICY[intent.kind];
+    if (!rule) throw new Error("BTP_AI_COMMAND_NOT_ALLOWED");
+    requirePermission(principal, rule.permission);
+    if (!intent.userInstruction.trim() || intent.userInstruction.length > 4000) throw new Error("BTP_AI_USER_INSTRUCTION_INVALID");
+    validatePayload(intent.payload, this.policy.maxPayloadBytes);
+
+    const now = this.policy.now();
+    const payloadSha256 = digest(intent.payload);
+    const commandId = this.policy.newId();
+    const plan: ConstructionCommandPlan = {
+      id: commandId,
+      tenantId: principal.tenantId,
+      organizationId: principal.organizationId,
+      createdBy: principal.actorId,
+      kind: intent.kind,
+      risk: rule.risk,
+      requiredPermission: rule.permission,
+      ...(intent.targetId ? { targetId: intent.targetId } : {}),
+      payload: structuredClone(intent.payload),
+      payloadSha256,
+      idempotencyKey: this.policy.newIdempotencyKey(),
+      status: "pending_approval",
+      createdAt: now.toISOString(),
+      expiresAt: new Date(now.getTime() + this.policy.planLifetimeMs).toISOString()
+    };
+
+    if (rule.approval === "different_approver") {
+      await this.store.createPending(plan);
+      await this.store.appendAudit({
+        event: "btp.ai.command.pending_approval",
+        tenantId: principal.tenantId,
+        organizationId: principal.organizationId,
+        actorId: principal.actorId,
+        commandId,
+        commandKind: intent.kind,
+        payloadSha256
+      });
+      return { status: "pending_approval", plan };
+    }
+
+    const result = await this.store.executeOnce(principal.organizationId, commandId, payloadSha256,
+      () => this.executor.execute(plan, principal));
+    await this.store.markExecuted(principal.organizationId, commandId, this.policy.now().toISOString());
+    await this.store.appendAudit({
+      event: "btp.ai.command.executed",
+      tenantId: principal.tenantId,
+      organizationId: principal.organizationId,
+      actorId: principal.actorId,
+      commandId,
+      commandKind: intent.kind,
+      payloadSha256
+    });
+    return { status: "executed", result, commandId };
+  }
+
+  async approve(commandId: string, expectedPayloadSha256: string, reason: string, approver: ConstructionCommandPrincipal): Promise<Readonly<Record<string, unknown>>> {
+    requirePrincipal(approver);
+    requirePermission(approver, "btp.ai.command.approve");
+    if (!reason.trim() || reason.length > 1000) throw new Error("BTP_AI_APPROVAL_REASON_REQUIRED");
+    const plan = await this.store.findById(approver.organizationId, commandId);
+    if (!plan) throw new Error("BTP_AI_COMMAND_NOT_FOUND");
+    if (plan.tenantId !== approver.tenantId || plan.organizationId !== approver.organizationId) throw new Error("BTP_AI_SCOPE_MISMATCH");
+    if (plan.status !== "pending_approval") throw new Error("BTP_AI_COMMAND_NOT_PENDING");
+    if (plan.createdBy === approver.actorId) throw new Error("BTP_AI_SELF_APPROVAL_FORBIDDEN");
+    if (plan.payloadSha256 !== expectedPayloadSha256) throw new Error("BTP_AI_PAYLOAD_CHANGED");
+    const now = this.policy.now();
+    if (now.getTime() >= Date.parse(plan.expiresAt)) throw new Error("BTP_AI_APPROVAL_EXPIRED");
+    if (!approver.mfaVerifiedAt || now.getTime() - Date.parse(approver.mfaVerifiedAt) > this.policy.maxMfaAgeMs || now.getTime() < Date.parse(approver.mfaVerifiedAt)) {
+      throw new Error("BTP_AI_FRESH_MFA_REQUIRED");
+    }
+    requirePermission(approver, plan.requiredPermission);
+    const approval: ConstructionCommandApproval = {
+      approverId: approver.actorId,
+      approvedAt: now.toISOString(),
+      payloadSha256: plan.payloadSha256,
+      reason: reason.trim()
+    };
+    await this.store.appendApproval(approver.organizationId, commandId, approval);
+    const result = await this.store.executeOnce(approver.organizationId, commandId, plan.payloadSha256,
+      () => this.executor.execute(plan, approver));
+    await this.store.markExecuted(approver.organizationId, commandId, this.policy.now().toISOString());
+    await this.store.appendAudit({
+      event: "btp.ai.command.approved_and_executed",
+      tenantId: approver.tenantId,
+      organizationId: approver.organizationId,
+      actorId: approver.actorId,
+      commandId,
+      commandKind: plan.kind,
+      payloadSha256: plan.payloadSha256
+    });
+    return result;
+  }
+}
