@@ -240,7 +240,8 @@ export class ConstructionCommandGovernance {
     if (plan.payloadSha256 !== expectedPayloadSha256) throw new Error("BTP_AI_PAYLOAD_CHANGED");
     const now = this.policy.now();
     if (now.getTime() >= Date.parse(plan.expiresAt)) throw new Error("BTP_AI_APPROVAL_EXPIRED");
-    if (!approver.mfaVerifiedAt || now.getTime() - Date.parse(approver.mfaVerifiedAt) > this.policy.maxMfaAgeMs || now.getTime() < Date.parse(approver.mfaVerifiedAt)) {
+    const mfaAt = approver.mfaVerifiedAt ? Date.parse(approver.mfaVerifiedAt) : Number.NaN;
+    if (!Number.isFinite(mfaAt) || now.getTime() - mfaAt > this.policy.maxMfaAgeMs || now.getTime() < mfaAt) {
       throw new Error("BTP_AI_FRESH_MFA_REQUIRED");
     }
     requirePermission(approver, plan.requiredPermission);
