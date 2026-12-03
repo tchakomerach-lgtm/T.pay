@@ -110,7 +110,7 @@ CREATE OR REPLACE FUNCTION public.community_tontine_mf_partner_kyc_valid(
   p_group_id uuid,
   p_microfinance_id uuid
 ) RETURNS boolean
-LANGUAGE sql STABLE SECURITY INVOKER
+LANGUAGE sql VOLATILE SECURITY INVOKER
 SET search_path = public, pg_temp
 AS $$
   SELECT EXISTS (
