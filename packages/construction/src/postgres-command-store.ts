@@ -72,7 +72,7 @@ export class PostgresConstructionCommandStore implements ConstructionCommandStor
       );
       if (existing.rows[0]) {
         if (String(existing.rows[0].actor_id) !== actorId) throw new Error("BTP_AI_REQUEST_ID_COLLISION");
-        return;
+        throw new Error("BTP_AI_REQUEST_REPLAY");
       }
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", [
         tenantId + ":" + organizationId, "btp-ai-org-request-rate"
@@ -86,7 +86,7 @@ export class PostgresConstructionCommandStore implements ConstructionCommandStor
       );
       if (rechecked.rows[0]) {
         if (String(rechecked.rows[0].actor_id) !== actorId) throw new Error("BTP_AI_REQUEST_ID_COLLISION");
-        return;
+        throw new Error("BTP_AI_REQUEST_REPLAY");
       }
       const actorRate = await client.query(
         "SELECT count(*)::int AS count FROM construction_ai_request_events WHERE tenant_id=$1 AND organization_id=$2 AND actor_id=$3 AND created_at>now()-interval '1 minute'",
