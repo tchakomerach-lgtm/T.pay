@@ -14,15 +14,15 @@ export class PostgresConstructionContextRepository {
         [principal.tenantId, principal.organizationId]
       );
       const projects = await client.query(
-        "SELECT id,code,name,status,version,planned_start_date,planned_end_date FROM construction_projects WHERE tenant_id=$1 AND organization_id=$2 ORDER BY updated_at DESC LIMIT 20",
+        "SELECT id,code,name,status,version,planned_start_date,planned_end_date FROM construction_projects WHERE tenant_id=$1 AND organization_id=$2 ORDER BY updated_at DESC LIMIT 8",
         [principal.tenantId, principal.organizationId]
       );
       const sites = await client.query(
-        "SELECT id,project_id,code,name,status FROM construction_sites WHERE tenant_id=$1 AND organization_id=$2 ORDER BY updated_at DESC LIMIT 15",
+        "SELECT id,project_id,code,name,status FROM construction_sites WHERE tenant_id=$1 AND organization_id=$2 ORDER BY updated_at DESC LIMIT 7",
         [principal.tenantId, principal.organizationId]
       );
       const tasks = await client.query(
-        "SELECT id,project_id,site_id,title,status,priority,due_date,version FROM construction_tasks WHERE tenant_id=$1 AND organization_id=$2 ORDER BY updated_at DESC LIMIT 30",
+        "SELECT id,project_id,site_id,title,status,priority,due_date,version FROM construction_tasks WHERE tenant_id=$1 AND organization_id=$2 ORDER BY updated_at DESC LIMIT 15",
         [principal.tenantId, principal.organizationId]
       );
       const facts: string[] = [];
