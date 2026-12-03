@@ -49,7 +49,8 @@ Le rôle PostgreSQL runtime doit avoir les privilèges minimaux nécessaires sur
 
 - Le code dispatcher/SSE est intégré, mais son activation effective dépend de la configuration runtime et des privilèges PostgreSQL.
 - Aucun déploiement Vercel ou terrain n'est revendiqué par ce commit.
-- WebSocket, abonnements React/Flutter, mode offline, synchronisation des photos/pièces jointes, tableau de bord et tests de charge multi-régions restent à livrer.
+- Les espaces React et Flutter Construction sont raccordés aux routes dashboard/projets/chantiers/tâches et au flux SSE authentifié; les commandes IA BTP sont exposées depuis les deux interfaces.
+- Le mode offline, la synchronisation différée idempotente, les photos/pièces jointes, les écrans détaillés par chantier, les workflows achats/stocks/engins, WebSocket et les tests de charge multi-régions restent à livrer.
 - Le SSE est un flux d'événements métier, pas une API de données: les clients relisent les ressources après réception d'un événement.
 
 ## Tests
@@ -63,4 +64,4 @@ Le test PostgreSQL Construction OS vérifie:
 - la remise en attente après erreur;
 - l'immutabilité de l'enveloppe.
 
-Les tests unitaires du parseur de scopes et du mapping d'événements, ainsi que le test HTTP du SSE authentifié, sont ajoutés. Les preuves restent à obtenir sur le SHA final: migrations PostgreSQL complètes, tests d'intégration, TypeScript, Android et Flutter. L'activation runtime, le déploiement, les clients terrain, le mode offline et le pilote terrain restent des gates distinctes.
+Les tests unitaires du parseur de scopes et du mapping d'événements, le test HTTP du SSE authentifié, le test de polling durable inter-instance et les tests des routes de lecture Construction sont ajoutés. Les preuves restent à obtenir sur le SHA final: migrations PostgreSQL complètes, tests d'intégration, TypeScript, Android et Flutter. L'activation runtime, le déploiement, les clients terrain, le mode offline et le pilote terrain restent des gates distinctes.
