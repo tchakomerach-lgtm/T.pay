@@ -186,7 +186,7 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
         <div className="construction-panel-heading"><div><small>RISQUES OPÉRATIONNELS</small><h2>À surveiller</h2></div></div>
         <div className="construction-risk-row"><span className="risk-dot warning"/><div><b>{metrics ? count(metrics.blocked_task_count)+" tâche(s) bloquée(s)" : "Indicateur non autorisé"}</b><small>Suivi et résolution par le responsable</small></div></div>
         <div className="construction-risk-row"><span className="risk-dot neutral"/><div><b>{metrics ? count(metrics.in_progress_task_count)+" tâche(s) en cours" : "Indicateur non autorisé"}</b><small>Avancement confirmé par les services métier</small></div></div>
-        <div className="construction-risk-row"><span className="risk-dot good"/><div><b>{projects.length} projet(s) enregistré(s)</b><small>Portefeuille de l'organisation active</small></div></div>
+        <div className="construction-risk-row"><span className="risk-dot good"/><div><b>{metrics ? count(metrics.project_count)+" projet(s) enregistré(s)" : "Indicateur non autorisé"}</b><small>Portefeuille de l'organisation active</small></div></div>
       </article>
     </section>
 
@@ -194,7 +194,7 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
       <div className="construction-panel-heading"><div><small>PORTEFEUILLE</small><h2>Projets récents</h2></div><span>{projects.length} projet(s)</span></div>
       <div className="construction-table-wrap"><table className="construction-table"><thead><tr><th>Code</th><th>Projet</th><th>État</th><th>Devise</th><th>Version</th></tr></thead><tbody>
         {projects.map(project=><tr key={project.id}><td><b>{project.code}</b></td><td>{project.name}</td><td><span className={"construction-status "+project.status}>{statusLabel(project.status)}</span></td><td>{project.currency}</td><td>v{project.version}</td></tr>)}
-        {!loading&&projects.length===0&&<tr><td colSpan={5} className="construction-empty">Aucun projet enregistré pour cette organisation.</td></tr>}
+        {!loading&&projects.length===0&&<tr><td colSpan={5} className="construction-empty">Aucun projet visible avec les permissions actuelles.</td></tr>}
       </tbody></table></div>
     </section>
 
@@ -206,7 +206,7 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
     <section className="construction-secondary-grid">
       <article className="construction-panel"><div className="construction-panel-heading"><div><small>EXÉCUTION</small><h2>Tâches récentes</h2></div><span>{tasks.length}</span></div>
         {tasks.slice(0,6).map(task=><div className="construction-list-row" key={task.id}><div><b>{task.title}</b><small>{task.priority} · {task.due_date??"Sans échéance"}</small></div><span className={"construction-status "+task.status}>{statusLabel(task.status)}</span></div>)}
-        {!loading&&tasks.length===0&&<p className="construction-empty">Aucune tâche enregistrée.</p>}
+        {!loading&&tasks.length===0&&<p className="construction-empty">Aucune tâche visible avec les permissions actuelles.</p>}
       </article>
       <article className="construction-panel"><div className="construction-panel-heading"><div><small>ÉVÉNEMENTS MÉTIER</small><h2>Activité en direct</h2></div><span>{events.length} récent(s)</span></div>
         {events.map(item=><div className="construction-list-row" key={item.id}><div><b>{eventLabel(item.type)}</b><small>{new Date(item.occurredAt).toLocaleString("fr-FR")} · v{item.version}</small></div><span className="construction-event-dot"/></div>)}
