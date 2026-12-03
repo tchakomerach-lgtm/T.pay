@@ -95,10 +95,40 @@ const COMMAND_POLICY: Readonly<Record<ConstructionCommandKind, {
 const FORBIDDEN_KEYS = new Set(["__proto__", "prototype", "constructor", "tenantId", "organizationId", "actorId", "permissions", "approved", "status", "ledger", "ledgerAccountId", "postedAt"]);
 
 function canonical(value: unknown): string {
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
   if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
   const record = value as Record<string, unknown>;
   return "{" + Object.keys(record).sort().map(key => JSON.stringify(key) + ":" + canonical(record[key])).join(",") + "}";
+}
+
+const ALLOWED_PAYLOAD_FIELDS: Readonly<Record<ConstructionCommandKind, readonly string[]>> = {
+  "project.create": ["name", "code", "description", "clientId", "plannedStartDate", "plannedEndDate", "siteAddress", "currency"],
+  "project.update": ["name", "description", "plannedStartDate", "plannedEndDate", "siteAddress"],
+  "task.create": ["projectId", "title", "description", "assigneeId", "dueDate", "priority", "dependsOnTaskIds"],
+  "task.update": ["title", "description", "assigneeId", "dueDate", "priority"],
+  "site_diary.create": ["projectId", "siteId", "entryDate", "weatherSummary", "workSummary", "blockers", "crewCount"],
+  "purchase_request.create": ["projectId", "neededBy", "reason", "items"],
+  "budget_revision.propose": ["projectId", "reason", "deltaAmountMinor", "currency", "expectedBudgetVersion"],
+  "invoice_draft.prepare": ["projectId", "situationId", "billingPeriod"]
+};
+
+function assertAllowedFields(kind: ConstructionCommandKind, payload: Readonly<Record<string, unknown>>): void {
+  const allowed = new Set(ALLOWED_PAYLOAD_FIELDS[kind]);
+  for (const key of Object.keys(payload)) {
+    if (!allowed.has(key)) throw new Error("BTP_AI_FIELD_NOT_ALLOWED:" + key);
+  }
+  for (const key of ["name", "code", "title", "description", "reason", "workSummary", "siteAddress"]) {
+    const value = payload[key];
+    if (value !== undefined && (typeof value !== "string" || !value.trim() || value.length > 4000)) {
+      throw new Error("BTP_AI_TEXT_FIELD_INVALID:" + key);
+    }
+  }
+  for (const key of ["deltaAmountMinor", "expectedBudgetVersion", "crewCount"]) {
+    const value = payload[key];
+    if (value !== undefined && (!Number.isSafeInteger(value) || Number(value) < 0)) {
+      throw new Error("BTP_AI_INTEGER_FIELD_INVALID:" + key);
+    }
+  }
 }
 
 function validatePayload(value: unknown, maxBytes: number): asserts value is Readonly<Record<string, unknown>> {
@@ -147,7 +177,7 @@ export class ConstructionCommandGovernance {
     if (!rule) throw new Error("BTP_AI_COMMAND_NOT_ALLOWED");
     requirePermission(principal, rule.permission);
     if (!intent.userInstruction.trim() || intent.userInstruction.length > 4000) throw new Error("BTP_AI_USER_INSTRUCTION_INVALID");
-    validatePayload(intent.payload, this.policy.maxPayloadBytes);
+    validatePayload(intent.payload, this.policy.maxPayloadBytes);\n    assertAllowedFields(intent.kind, intent.payload);
 
     const now = this.policy.now();
     const payloadSha256 = digest(intent.payload);
