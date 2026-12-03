@@ -325,3 +325,110 @@ END $$;
 
 COMMENT ON FUNCTION public.community_tontine_mf_partner_kyc_lock_valid(uuid,uuid,uuid) IS
   'Atomic operational KYC gate. Holds a shared onboarding-row lock so a concurrent renewal or status decision cannot race a new payout preparation.';
+ 
+-- Replace the original DRAFT-only document guard: APPROVED partners may upload
+-- replacement evidence, but only their own active branch_manager may do so.
+CREATE OR REPLACE FUNCTION public.community_tontine_mf_partner_document_guard()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  v_microfinance_id uuid;
+  v_status text;
+  v_submitted_by uuid;
+  v_signatory uuid;
+BEGIN
+  IF TG_OP='DELETE' THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_PARTNER_DOCUMENT_DELETE_FORBIDDEN';
+  END IF;
+
+  SELECT microfinance_id,status,submitted_by,partner_signatory_actor_id
+    INTO v_microfinance_id,v_status,v_submitted_by,v_signatory
+  FROM community_tontine_mf_partner_onboarding
+  WHERE organization_id=NEW.organization_id
+    AND tontine_group_id=NEW.tontine_group_id AND id=NEW.onboarding_id
+  FOR SHARE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ONBOARDING_NOT_FOUND';
+  END IF;
+
+  IF TG_OP='INSERT' THEN
+    IF NEW.uploaded_by IS DISTINCT FROM NULLIF(current_setting('tpay.microfinance_actor_id',true),'')::uuid THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ACTOR_CONTEXT_MISMATCH';
+    END IF;
+    IF v_status NOT IN ('DRAFT','APPROVED') THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_DOCUMENT_RENEWAL_STATE_DENIED';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM community_tontine_mf_access a
+      WHERE a.organization_id=NEW.organization_id
+        AND a.tontine_group_id=NEW.tontine_group_id
+        AND a.microfinance_id=v_microfinance_id
+        AND a.actor_id=NEW.uploaded_by
+        AND a.role='branch_manager' AND a.status='active'
+        AND (a.expires_at IS NULL OR a.expires_at>clock_timestamp())
+    ) THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_BRANCH_MANAGER_REQUIRED';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.id IS DISTINCT FROM OLD.id
+    OR NEW.organization_id IS DISTINCT FROM OLD.organization_id
+    OR NEW.tontine_group_id IS DISTINCT FROM OLD.tontine_group_id
+    OR NEW.onboarding_id IS DISTINCT FROM OLD.onboarding_id
+    OR NEW.document_type IS DISTINCT FROM OLD.document_type
+    OR NEW.private_object_ref IS DISTINCT FROM OLD.private_object_ref
+    OR NEW.sha256 IS DISTINCT FROM OLD.sha256
+    OR NEW.media_type IS DISTINCT FROM OLD.media_type
+    OR NEW.uploaded_by IS DISTINCT FROM OLD.uploaded_by
+    OR NEW.uploaded_at IS DISTINCT FROM OLD.uploaded_at
+    OR NEW.expires_at IS DISTINCT FROM OLD.expires_at
+    OR NEW.supersedes_document_id IS DISTINCT FROM OLD.supersedes_document_id
+    OR NEW.document_version IS DISTINCT FROM OLD.document_version THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_PARTNER_DOCUMENT_EVIDENCE_IMMUTABLE';
+  END IF;
+
+  IF NEW.review_status IS DISTINCT FROM OLD.review_status THEN
+    IF v_status NOT IN ('UNDER_REVIEW','APPROVED') THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_DOCUMENT_REVIEW_REQUIRES_REVIEWABLE_ONBOARDING';
+    END IF;
+    IF NEW.reviewed_by IS DISTINCT FROM NULLIF(current_setting('tpay.microfinance_actor_id',true),'')::uuid THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_ACTOR_CONTEXT_MISMATCH';
+    END IF;
+    IF NEW.reviewed_by IS NULL OR NEW.reviewed_by=v_submitted_by OR NEW.reviewed_by=v_signatory THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_REVIEWER_INDEPENDENCE_REQUIRED';
+    END IF;
+    IF NOT EXISTS (
+      SELECT 1 FROM community_tontine_role_grants g
+      WHERE g.organization_id=NEW.organization_id
+        AND g.group_id=NEW.tontine_group_id
+        AND g.actor_id=NEW.reviewed_by
+        AND g.role IN ('FOUNDER','COMMUNITY_ADMIN')
+        AND g.revoked_at IS NULL AND g.valid_from<=clock_timestamp() AND g.expires_at>clock_timestamp()
+    ) THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_COMMUNITY_ADMIN_REQUIRED';
+    END IF;
+    IF length(btrim(coalesce(NEW.review_reason,'')))=0 THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_DOCUMENT_REVIEW_REASON_REQUIRED';
+    END IF;
+    IF NOT (OLD.review_status='PENDING' AND NEW.review_status IN ('VERIFIED','REJECTED')) THEN
+      RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_PARTNER_DOCUMENT_REVIEW_TRANSITION_DENIED';
+    END IF;
+  END IF;
+
+  IF OLD.review_status <> 'PENDING'
+    AND (NEW.reviewed_by IS DISTINCT FROM OLD.reviewed_by
+      OR NEW.reviewed_at IS DISTINCT FROM OLD.reviewed_at
+      OR NEW.review_reason IS DISTINCT FROM OLD.review_reason) THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_PARTNER_DOCUMENT_REVIEW_EVIDENCE_IMMUTABLE';
+  END IF;
+  IF NEW.review_status='PENDING'
+    AND (NEW.reviewed_by IS NOT NULL OR NEW.reviewed_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_PARTNER_DOCUMENT_REVIEWER_NOT_ALLOWED';
+  END IF;
+  IF NEW.review_status IN ('VERIFIED','REJECTED')
+    AND (NEW.reviewed_by IS NULL OR NEW.reviewed_at IS NULL) THEN
+    RAISE EXCEPTION 'COMMUNITY_TONTINE_MF_PARTNER_DOCUMENT_REVIEWER_REQUIRED';
+  END IF;
+  RETURN NEW;
+END $$;
