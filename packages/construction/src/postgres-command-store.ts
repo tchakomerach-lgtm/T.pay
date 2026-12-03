@@ -75,6 +75,12 @@ export class PostgresConstructionCommandStore implements ConstructionCommandStor
         }
         return existingPlan;
       }
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", [
+        plan.tenantId + ":" + plan.organizationId, "btp-ai-org-rate"
+      ]);
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", [
+        plan.tenantId + ":" + plan.organizationId, plan.createdBy
+      ]);
       const actorRate = await client.query(
         "SELECT count(*)::int AS count FROM construction_ai_commands WHERE tenant_id=$1 AND organization_id=$2 AND created_by=$3 AND created_at>now()-interval '1 minute'",
         [plan.tenantId, plan.organizationId, plan.createdBy]
