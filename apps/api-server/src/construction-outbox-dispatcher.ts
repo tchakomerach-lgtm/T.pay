@@ -132,9 +132,18 @@ export class ConstructionOutboxDispatcher {
   async pollOnce(): Promise<number> {
     let delivered = 0;
     for (const scope of this.scopes) {
-      const rows = await this.claim(scope);
+      let rows: ClaimedOutboxRow[];
+      try {
+        rows = await this.claim(scope);
+      } catch (error) {
+        console.error("TPAY_BTP_OUTBOX_SCOPE_CLAIM_FAILED", safeErrorCode(error));
+        continue;
+      }
       for (const row of rows) {
         try {
+          if (row.tenant_id !== scope.tenantId || row.organization_id !== scope.organizationId) {
+            throw new Error("BTP_OUTBOX_SCOPE_MISMATCH");
+          }
           const event = mapConstructionOutboxRow(row);
           const streamSequence = await this.persistAndAcknowledge(scope, row, event);
           this.hub.publish({ ...event, streamSequence: streamSequence.toString() });
@@ -174,6 +183,9 @@ export class ConstructionOutboxDispatcher {
     row: ClaimedOutboxRow,
     event: SchoolRealtimeEvent
   ): Promise<bigint> {
+    if (event.tenantId !== scope.tenantId || event.organizationId !== scope.organizationId) {
+      throw new Error("BTP_OUTBOX_SCOPE_MISMATCH");
+    }
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
