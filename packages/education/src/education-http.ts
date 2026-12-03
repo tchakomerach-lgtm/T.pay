@@ -459,7 +459,11 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
             ORDER BY uploaded_at,id`,
            [organizationId,groupId,onboardingId]
          );
-         data={onboarding,documents:documents.rows};
+         const kyc=await client.query(
+           "SELECT (o.status='APPROVED' AND public.community_tontine_mf_partner_kyc_valid(o.organization_id,o.tontine_group_id,o.microfinance_id)) AS valid FROM community_tontine_mf_partner_onboarding o WHERE o.organization_id=$1 AND o.tontine_group_id=$2 AND o.microfinance_id=$3 AND o.id=$4",
+           [organizationId,groupId,microfinanceId,onboardingId]
+         );
+         data={onboarding,documents:documents.rows,kycValid:kyc.rows[0]?.valid===true};
        }else if(r[0]==="community-mf-portfolio"){
          const result=await client.query(
            `WITH scoped_group AS (
