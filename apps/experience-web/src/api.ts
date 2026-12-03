@@ -15,6 +15,7 @@ async stream(path:string,onMessage:(message:any)=>void,signal:AbortSignal):Promi
     throw new Error("TPAY_STREAM_TEMPORARY_UNAVAILABLE");
    }
    retryMs=1000;
+   onMessage({kind:"connected"});
    const reader=response.body.getReader();
    const decoder=new TextDecoder();
    let buffer="";
@@ -46,6 +47,7 @@ async stream(path:string,onMessage:(message:any)=>void,signal:AbortSignal):Promi
   }catch(error){
    if(signal.aborted)return;
    if(error instanceof Error&&/^TPAY_STREAM_HTTP_4(01|03|04)$/.test(error.message))throw error;
+   onMessage({kind:"reconnecting"});
   }
   if(!signal.aborted)await new Promise(resolve=>setTimeout(resolve,retryMs));
   retryMs=Math.min(30_000,retryMs*2);
