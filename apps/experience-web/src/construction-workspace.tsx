@@ -57,22 +57,23 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
     setLoading(true);
     setError(null);
     try {
-      const [dashboardResponse, projectsResponse, sitesResponse, tasksResponse] = await Promise.all([
-        api.request("/v1/construction/dashboard"),
-        api.request("/v1/construction/projects"),
-        api.request("/v1/construction/sites"),
-        api.request("/v1/construction/tasks")
+      const results = await Promise.allSettled([
+        api.request("/v1/construction/dashboard").then(readData<{metrics: Metrics}>),
+        api.request("/v1/construction/projects").then(readData<{items: Project[]}>),
+        api.request("/v1/construction/sites").then(readData<{items: Site[]}>),
+        api.request("/v1/construction/tasks").then(readData<{items: Task[]}>)
       ]);
-      const [dashboard, projectData, siteData, taskData] = await Promise.all([
-        readData<{metrics: Metrics}>(dashboardResponse),
-        readData<{items: Project[]}>(projectsResponse),
-        readData<{items: Site[]}>(sitesResponse),
-        readData<{items: Task[]}>(tasksResponse)
-      ]);
-      setMetrics(dashboard.metrics);
-      setProjects(projectData.items ?? []);
-      setSites(siteData.items ?? []);
-      setTasks(taskData.items ?? []);
+      const failures = results.filter((result): result is PromiseRejectedResult => result.status === "rejected")
+        .map(result => result.reason instanceof Error ? result.reason.message : "CONSTRUCTION_PERMISSION_OR_DATA_UNAVAILABLE");
+      const dashboard = results[0];
+      const projectData = results[1];
+      const siteData = results[2];
+      const taskData = results[3];
+      setMetrics(dashboard.status === "fulfilled" ? dashboard.value.metrics : null);
+      setProjects(projectData.status === "fulfilled" ? projectData.value.items ?? [] : []);
+      setSites(siteData.status === "fulfilled" ? siteData.value.items ?? [] : []);
+      setTasks(taskData.status === "fulfilled" ? taskData.value.items ?? [] : []);
+      setError(failures.length ? "Certaines vues sont indisponibles selon les permissions du rôle : " + failures.join(" · ") : null);
       setUpdatedAt(new Date().toISOString());
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "CONSTRUCTION_DATA_UNAVAILABLE");
