@@ -21,7 +21,7 @@ test("settlement approval is a compare-and-set transition scoped to organization
   assert.equal(approved.state,"approved");
   assert.match(calls[2]!.sql,/organization_id=\$1 AND id=\$2 AND state=\$4/);
   assert.match(calls[2]!.sql,/prepared_by IS NOT NULL AND prepared_by <> \$3/);
-  assert.match(calls[3]!.sql,/pi\.state='approved'/);
+  assert.match(calls[2]!.sql,/pi\.state='approved'/);
   assert.match(calls[2]!.sql,/beneficiary\.client_id=community_tontine_mf_settlement_instructions\.beneficiary_client_id/);
   assert.deepEqual(calls[2]!.values,[id,id,id,"prepared"]);
   assert.match(calls[2]!.sql,/community_tontine_mf_partner_kyc_lock_valid/);
