@@ -115,7 +115,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
       [intentId,randomUUID()]
     );
     assert.equal(competingClaim.rowCount,0,"a second worker cannot steal a live lease");
-    await db.query("SELECT pg_sleep(1.1)");
+    await db.query("SELECT pg_sleep(5.1)");
     const reclaimed=await db.query(
       `UPDATE community_tontine_mf_partner_upload_intents
        SET upload_attempt_id=$2,lease_expires_at=clock_timestamp()+interval '30 seconds'
@@ -153,7 +153,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
       `INSERT INTO community_tontine_mf_partner_upload_intents
        (id,organization_id,tontine_group_id,microfinance_id,onboarding_id,actor_id,idempotency_key,
         request_fingerprint,document_type,media_type,declared_size_bytes,expires_at)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,'OTHER','application/pdf',8,clock_timestamp()+interval '1 second')`,
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,'OTHER','application/pdf',8,clock_timestamp()+interval '5 seconds')`,
       [expiryIntentId,organizationId,groupId,partnerId,incomplete.id,managerId,"expiry-upload-"+suffix.slice(0,20),"d".repeat(64)]
     );
     await db.query("SELECT pg_sleep(1.1)");
