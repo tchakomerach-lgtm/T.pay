@@ -38,7 +38,7 @@ test("partner operations fail closed when the approved KYC evidence is no longer
     requiresHumanApproval:true, state:"prepared" as const, createdAt:"2026-10-05T12:00:00Z"
   };
   await assert.rejects(() => service.prepareSettlement(access,id,instruction,other), /KYC_NOT_CURRENT/);
-  await assert.rejects(() => service.listReconciliation(access,id,id,other), /KYC_NOT_CURRENT/);
+  assert.deepEqual(await service.listReconciliation(access,id,id,other),[],"expired KYC must not prevent read-only reconciliation recovery");
 });
 
 test("reconciliation queue is capability protected by the persisted grant", async () => {
