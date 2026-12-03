@@ -227,9 +227,13 @@ export class ConstructionCommandGovernance {
     const plan = await this.store.findById(approver.tenantId, approver.organizationId, commandId);
     if (!plan) throw new Error("BTP_AI_COMMAND_NOT_FOUND");
     if (plan.tenantId !== approver.tenantId || plan.organizationId !== approver.organizationId) throw new Error("BTP_AI_SCOPE_MISMATCH");
+    if (plan.payloadSha256 !== expectedPayloadSha256) throw new Error("BTP_AI_PAYLOAD_CHANGED");
+    if (plan.status === "executed") {
+      return this.store.executeOnce(approver.tenantId, approver.organizationId, commandId, plan.payloadSha256,
+        async () => { throw new Error("BTP_AI_EXECUTED_REPLAY_SHOULD_NOT_EXECUTE"); });
+    }
     if (plan.status !== "pending_approval") throw new Error("BTP_AI_COMMAND_NOT_PENDING");
     if (plan.createdBy === approver.actorId) throw new Error("BTP_AI_SELF_APPROVAL_FORBIDDEN");
-    if (plan.payloadSha256 !== expectedPayloadSha256) throw new Error("BTP_AI_PAYLOAD_CHANGED");
     const now = this.policy.now();
     if (now.getTime() >= Date.parse(plan.expiresAt)) throw new Error("BTP_AI_APPROVAL_EXPIRED");
     const mfaAt = approver.mfaVerifiedAt ? Date.parse(approver.mfaVerifiedAt) : Number.NaN;
