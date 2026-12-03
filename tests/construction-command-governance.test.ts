@@ -1,0 +1,125 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ConstructionCommandGovernance, type ConstructionCommandPlan, type ConstructionCommandStore, type ConstructionCommandPrincipal } from "../packages/construction/src/command-governance.js";
+
+const creator: ConstructionCommandPrincipal = {
+  tenantId: "tenant-1", organizationId: "org-1", actorId: "director-1", sessionId: "session-1",
+  permissions: ["btp.project.manage", "btp.cost.manage", "btp.invoice.prepare"],
+  authenticatedAt: "2026-12-03T10:00:00.000Z"
+};
+const approver: ConstructionCommandPrincipal = {
+  tenantId: "tenant-1", organizationId: "org-1", actorId: "finance-director-2", sessionId: "session-2",
+  permissions: ["btp.ai.command.approve", "btp.cost.manage", "btp.invoice.prepare"],
+  authenticatedAt: "2026-12-03T10:00:00.000Z",
+  mfaVerifiedAt: "2026-12-03T10:04:00.000Z"
+};
+
+class MemoryStore implements ConstructionCommandStore {
+  plans = new Map<string, ConstructionCommandPlan>();
+  approvals: unknown[] = [];
+  audits: Readonly<Record<string,string>>[] = [];
+  executed = new Set<string>();
+  async createPending(plan: ConstructionCommandPlan) { this.plans.set(plan.id, plan); }
+  async findById(_org: string, id: string) { return this.plans.get(id) ?? null; }
+  async appendApproval(_org: string, _id: string, approval: never) { this.approvals.push(approval); }
+  async executeOnce<T>(_org: string, id: string, hash: string, operation: () => Promise<T>): Promise<T> {
+    const key = id + ":" + hash;
+    if (this.executed.has(key)) throw new Error("TEST_DUPLICATE_EXECUTION");
+    this.executed.add(key);
+    return operation();
+  }
+  async markExecuted(org: string, id: string, at: string) {
+    const plan = this.plans.get(id);
+    if (plan) this.plans.set(id, { ...plan, status: "executed" });
+    void org; void at;
+  }
+  async appendAudit(event: Readonly<Record<string,string>>) { this.audits.push(event); }
+}
+
+function setup() {
+  const store = new MemoryStore();
+  let executions = 0;
+  const governance = new ConstructionCommandGovernance(store, {
+    async execute(plan) { executions++; return { id: plan.id, kind: plan.kind }; }
+  }, {
+    now: () => new Date("2026-12-03T10:05:00.000Z"),
+    newId: () => "command-1",
+    newIdempotencyKey: () => "idem-1",
+    maxPayloadBytes: 8192,
+    planLifetimeMs: 15 * 60_000,
+    maxMfaAgeMs: 5 * 60_000
+  });
+  return { store, governance, executions: () => executions };
+}
+
+test("low-risk natural-language request executes only after server permission and produces audit", async () => {
+  const { governance, executions, store } = setup();
+  const result = await governance.submit({
+    kind: "project.create", userInstruction: "Crée le chantier du bâtiment A", payload: { name: "Bâtiment A", code: "BAT-A" }
+  }, creator);
+  assert.equal(result.status, "executed");
+  assert.equal(executions(), 1);
+  assert.equal(store.audits[0]?.event, "btp.ai.command.executed");
+});
+
+test("high-risk budget revision is queued and cannot be self-approved", async () => {
+  const { governance, executions, store } = setup();
+  const result = await governance.submit({
+    kind: "budget_revision.propose", userInstruction: "Révise le budget", payload: { projectId: "p1", amountMinor: 500000 }
+  }, creator);
+  assert.equal(result.status, "pending_approval");
+  if (result.status !== "pending_approval") return;
+  await assert.rejects(
+    governance.approve(result.plan.id, result.plan.payloadSha256, "Approved", creator),
+    /BTP_AI_PERMISSION_DENIED|BTP_AI_SELF_APPROVAL_FORBIDDEN/
+  );
+  assert.equal(executions(), 0);
+  const output = await governance.approve(result.plan.id, result.plan.payloadSha256, "Contrôle financier effectué", approver);
+  assert.equal(output.kind, "budget_revision.propose");
+  assert.equal(executions(), 1);
+  assert.equal(store.approvals.length, 1);
+});
+
+test("model cannot smuggle authority, tenant or ledger fields into a payload", async () => {
+  const { governance } = setup();
+  await assert.rejects(
+    governance.submit({
+      kind: "project.create", userInstruction: "Create project",
+      payload: { name: "X", organizationId: "other-org" }
+    }, creator),
+    /BTP_AI_FORBIDDEN_FIELD/
+  );
+});
+
+test("permission is rechecked and unknown command is rejected", async () => {
+  const { governance, executions } = setup();
+  await assert.rejects(
+    governance.submit({ kind: "project.create", userInstruction: "Create", payload: { name: "X" } }, {
+      ...creator, permissions: []
+    }),
+    /BTP_AI_PERMISSION_DENIED/
+  );
+  await assert.rejects(
+    governance.submit({ kind: "account.transfer" as never, userInstruction: "Transfer", payload: {} }, creator),
+    /BTP_AI_COMMAND_NOT_ALLOWED/
+  );
+  assert.equal(executions(), 0);
+});
+
+test("approval requires a fresh MFA assertion and immutable payload hash", async () => {
+  const { governance } = setup();
+  const result = await governance.submit({
+    kind: "invoice_draft.prepare", userInstruction: "Prépare la facture", payload: { projectId: "p1", situationId: "s1" }
+  }, creator);
+  if (result.status !== "pending_approval") throw new Error("expected pending approval");
+  await assert.rejects(
+    governance.approve(result.plan.id, "wrong-hash", "Verified", approver),
+    /BTP_AI_PAYLOAD_CHANGED/
+  );
+  await assert.rejects(
+    governance.approve(result.plan.id, result.plan.payloadSha256, "Verified", {
+      ...approver, mfaVerifiedAt: "2026-12-03T09:00:00.000Z"
+    }),
+    /BTP_AI_FRESH_MFA_REQUIRED/
+  );
+});
