@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { applyMigrations } from "../packages/finance/src/postgres-migrations.js";
 import { ConstructionCommandGovernance, type ConstructionCommandPrincipal } from "../packages/construction/src/command-governance.js";
 import { PostgresConstructionCommandStore } from "../packages/construction/src/postgres-command-store.js";
@@ -20,7 +22,7 @@ test("BTP-004 live PostgreSQL AI command executes, audits, replays idempotently 
   const projectCode = "AI-" + randomUUID().slice(0, 8);
   const requestId = "req-" + randomUUID();
   try {
-    await applyMigrations(admin, new URL("../migrations/", import.meta.url));
+    await applyMigrations(admin, pathToFileURL(join(process.cwd(), "migrations") + "/"));
     await admin.query("INSERT INTO organizations (id,name,status,created_at) VALUES ($1,'BTP AI runtime test','active',now())", [organizationId]);
     await admin.query("BEGIN");
     await admin.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)", [tenantId, organizationId]);
