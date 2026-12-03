@@ -698,7 +698,7 @@ test("Community Tontine partner settlement is payout-bound, maker-checker protec
   const slotId = randomUUID();
   const payoutId = randomUUID();
   const microfinanceId = randomUUID();
-  const onboardingId = randomUUID();
+  let onboardingId = randomUUID();
   const signatoryId = randomUUID();
   const preparerId = randomUUID();
   const approverId = randomUUID();
@@ -773,6 +773,7 @@ test("Community Tontine partner settlement is payout-bound, maker-checker protec
       contractVersion:"settlement-v1",contractSha256:contractSha,contractDocumentRef:contractRef,
       partnerSignatoryActorId:signatoryId as never,partnerSignedAt:new Date(Date.now()-60_000).toISOString()
     },preparerId as never);
+    onboardingId=String(onboarding.id);
     const evidence=[
       {type:"LICENSE" as const,ref:"tpay-private://settlement-live/"+onboardingId+"/license",hash:"b".repeat(64),expiresAt:new Date(Date.now()+365*24*60*60*1000).toISOString()},
       {type:"REGISTRATION_CERTIFICATE" as const,ref:"tpay-private://settlement-live/"+onboardingId+"/registration",hash:"c".repeat(64)},
