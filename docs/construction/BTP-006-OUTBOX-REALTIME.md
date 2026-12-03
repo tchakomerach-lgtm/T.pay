@@ -1,6 +1,6 @@
 # BTP-006 — Outbox transactionnelle PostgreSQL
 
-Statut: migration et tests d'intégration ajoutés sur la branche du PR #231; diffusion externe et vues temps réel non encore livrées.
+Statut: Outbox, dispatcher API et endpoint SSE ajoutés sur la branche du PR #231; déploiement runtime et clients Web/Flutter restent à valider.
 
 ## Contrat livré
 
@@ -24,9 +24,33 @@ L'enveloppe transporte l'identifiant d'agrégat, le projet/site associé, le sta
 - `fail_construction_outbox` remet l'événement en attente avec un délai borné; après 12 tentatives, l'événement passe en dead-letter.
 - L'enveloppe est immuable; seul l'état de livraison peut évoluer. Les consommateurs doivent dédupliquer par `id`: la livraison est at-least-once, pas exactly-once.
 
-## Exploitation non encore livrée
+## Dispatcher et diffusion SSE livrés dans le code
 
-Cette migration ne crée pas encore de WebSocket/SSE, de broker, de worker déployé ni de tableau de bord. Aucun événement n'est annoncé comme diffusé aux appareils tant qu'un worker authentifié, son mécanisme de reprise, sa supervision, ses tests de charge et ses connexions Web/Flutter ne sont pas intégrés.
+Le dispatcher `apps/api-server/src/construction-outbox-dispatcher.ts` est intégré au processus HTTPS de l'API. Il ne balaie jamais toute la base: il ne traite que les couples tenant/organisation explicitement provisionnés dans `TPAY_BTP_OUTBOX_SCOPES`.
+
+Activation runtime:
+- `TPAY_BTP_OUTBOX_ENABLED=true`
+- `TPAY_BTP_OUTBOX_SCOPES=[{"tenantId":"tenant-code","organizationId":"11111111-1111-4111-8111-111111111111"}]`
+- `TPAY_BTP_OUTBOX_POLL_MS=1000` (optionnel; 250 à 30000 ms)
+
+Pour chaque événement, le dispatcher ouvre une transaction scoped, écrit l'événement dans le flux durable `education_realtime_events`, puis accuse réception de l'Outbox avec le jeton de bail exact dans cette même transaction. Si la transaction échoue, l'événement n'est pas confirmé et sera retenté. Le flux durable déduplique par identifiant d'événement et vérifie le hash de l'enveloppe avant de réutiliser un événement déjà écrit. Le hub local est notifié après le commit.
+
+Endpoint: `GET /v1/construction/events/stream`.
+- Exige une session Identity Core du domaine Construction et la permission dédiée `btp.realtime.read`.
+- Accepte `Last-Event-ID` pour reprendre le flux durable.
+- Les nouvelles connexions commencent à la tête du flux; les anciennes données ne sont pas rejouées sans curseur explicite.
+- Les connexions interrogent aussi le flux durable toutes les secondes. Cela permet de recevoir les événements même si une autre instance API a traité le bail.
+- Les clients doivent dédupliquer par `event.id` et traiter `resync_required` en rechargeant les ressources via les API autorisées.
+- Pour le Web, utiliser un flux `fetch` authentifié ou un mécanisme de session équivalent: l'API attend le bearer token et l'EventSource natif du navigateur ne permet pas de définir librement cet en-tête.
+
+Le rôle PostgreSQL runtime doit avoir les privilèges minimaux nécessaires sur l'Outbox et les tables du flux temps réel, ainsi que l'exécution des fonctions de claim/ack/fail. Ne pas lui accorder `BYPASSRLS` ni des privilèges superuser. Les scopes d'environnement doivent correspondre à des organisations réellement provisionnées.
+
+## Limites restantes
+
+- Le code dispatcher/SSE est intégré, mais son activation effective dépend de la configuration runtime et des privilèges PostgreSQL.
+- Aucun déploiement Vercel ou terrain n'est revendiqué par ce commit.
+- WebSocket, abonnements React/Flutter, mode offline, synchronisation des photos/pièces jointes, tableau de bord et tests de charge multi-régions restent à livrer.
+- Le SSE est un flux d'événements métier, pas une API de données: les clients relisent les ressources après réception d'un événement.
 
 ## Tests
 
@@ -39,4 +63,4 @@ Le test PostgreSQL Construction OS vérifie:
 - la remise en attente après erreur;
 - l'immutabilité de l'enveloppe.
 
-Les preuves restent à obtenir sur le SHA final: migrations PostgreSQL complètes, tests d'intégration, TypeScript, Android et Flutter. Le déploiement, le worker temps réel, le mode offline et le pilote terrain restent des gates distinctes.
+Les tests unitaires du parseur de scopes et du mapping d'événements, ainsi que le test HTTP du SSE authentifié, sont ajoutés. Les preuves restent à obtenir sur le SHA final: migrations PostgreSQL complètes, tests d'intégration, TypeScript, Android et Flutter. L'activation runtime, le déploiement, les clients terrain, le mode offline et le pilote terrain restent des gates distinctes.
