@@ -225,7 +225,7 @@ test("Community Tontine MF partner onboarding enforces database authorization, e
     );
     assert.equal(initiallyValid.rows[0]?.valid,true,"approved partner has a current verified licence");
 
-    const renewedLicenceId=randomUUID();
+    const renewedLicenceId=randomUUID() as UUID;
     await db.query(
       "INSERT INTO community_tontine_mf_partner_documents(id,organization_id,tontine_group_id,onboarding_id,document_type,private_object_ref,sha256,media_type,uploaded_by,expires_at) VALUES($1,$2,$3,$4,'LICENSE',$5,$6,'application/pdf',$7,clock_timestamp()+interval '30 days')",
       [renewedLicenceId,organizationId,groupId,draft.id,"tpay-private://integration/"+suffix+"/renewed-license","9".repeat(64),managerId]
