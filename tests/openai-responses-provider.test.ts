@@ -32,6 +32,21 @@ test("OpenAI Responses provider sends only HTTPS Responses API requests and maps
   assert.match(result.outputText, /project.create/);
 });
 
+test("OpenAI Responses provider extracts output_text from raw output message items", async () => {
+  const provider = new OpenAiResponsesProvider({
+    apiKey: "sk-test-abcdefghijklmnopqrstuvwxyz",
+    fetchImpl: async () => new Response(JSON.stringify({
+      id: "resp-raw",
+      model: "test-model",
+      output: [{ type: "message", content: [{ type: "output_text", text: "{\"kind\":\"task.create\"}" }] }]
+    }), { status: 200 })
+  });
+  const result = await provider.generate({
+    model: "test-model", messages: [{ role: "user", content: "Create task" }], maxOutputTokens: 100
+  });
+  assert.match(result.outputText, /task.create/);
+});
+
 test("OpenAI Responses provider rejects insecure endpoints and oversized input", async () => {
   assert.throws(
     () => new OpenAiResponsesProvider({ apiKey: "sk-test-abcdefghijklmnopqrstuvwxyz", baseUrl: "http://localhost:3000/v1" }),
