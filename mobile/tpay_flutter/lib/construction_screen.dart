@@ -234,7 +234,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
   Widget _metric(String title,int? value,String note)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.center,children:[
     Text(title,style:const TextStyle(fontSize:10,color:_btpMuted)),
     const SizedBox(height:5),
-    Text(_loading?'…':value?.toString()??'—',style:const TextStyle(fontSize:23,fontWeight:FontWeight.w900,color:Color(0xff18382c))),
+    Text(_loading?'…':(value?.toString()??'—'),style:const TextStyle(fontSize:23,fontWeight:FontWeight.w900,color:Color(0xff18382c))),
     Text(note,style:const TextStyle(fontSize:9,color:_btpMuted),maxLines:1,overflow:TextOverflow.ellipsis),
   ])));
 
