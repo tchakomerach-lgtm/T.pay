@@ -50,7 +50,7 @@ export class ConstructionOperationsAdvisorAgent implements SpecialistAgent {
       ],
       maxOutputTokens: 900,
       temperature: 0.2,
-      metadata: { organizationId: context.organizationId, actorId: context.actorId, agentId: this.id, requestId: context.requestId }
+      metadata: { agentId: this.id }
     });
     return { agentId: this.id, status: "completed", result: response.outputText, provider: response.provider, model: response.model };
   }
