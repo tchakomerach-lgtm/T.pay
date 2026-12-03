@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import type {
   ConstructionCommandApproval,
@@ -60,6 +61,45 @@ export class PostgresConstructionCommandStore implements ConstructionCommandStor
     } finally {
       client.release();
     }
+  }
+
+  async reserveAiRequest(tenantId: string, organizationId: string, actorId: string, requestId: string): Promise<void> {
+    if (!/^[A-Za-z0-9._:-]{16,128}$/.test(requestId)) throw new Error("BTP_AI_REQUEST_ID_INVALID");
+    await this.scoped(tenantId, organizationId, async client => {
+      const existing = await client.query(
+        "SELECT actor_id FROM construction_ai_request_events WHERE tenant_id=$1 AND organization_id=$2 AND request_id=$3",
+        [tenantId, organizationId, requestId]
+      );
+      if (existing.rows[0]) {
+        if (String(existing.rows[0].actor_id) !== actorId) throw new Error("BTP_AI_REQUEST_ID_COLLISION");
+        return;
+      }
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", [
+        tenantId + ":" + organizationId, "btp-ai-org-request-rate"
+      ]);
+      await client.query("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", [
+        tenantId + ":" + organizationId, actorId
+      ]);
+      const actorRate = await client.query(
+        "SELECT count(*)::int AS count FROM construction_ai_request_events WHERE tenant_id=$1 AND organization_id=$2 AND actor_id=$3 AND created_at>now()-interval '1 minute'",
+        [tenantId, organizationId, actorId]
+      );
+      if (Number(actorRate.rows[0]?.count ?? 0) >= 20) throw new Error("BTP_AI_RATE_LIMITED");
+      const organizationRate = await client.query(
+        "SELECT count(*)::int AS count FROM construction_ai_request_events WHERE tenant_id=$1 AND organization_id=$2 AND created_at>now()-interval '1 minute'",
+        [tenantId, organizationId]
+      );
+      if (Number(organizationRate.rows[0]?.count ?? 0) >= 100) throw new Error("BTP_AI_ORGANIZATION_RATE_LIMITED");
+      const eventId = randomUUID();
+      await client.query(
+        "INSERT INTO construction_ai_request_events (id,tenant_id,organization_id,actor_id,request_id) VALUES ($1,$2,$3,$4,$5)",
+        [eventId, tenantId, organizationId, actorId, requestId]
+      );
+      await client.query(
+        "INSERT INTO construction_audit (tenant_id,organization_id,actor_id,entity_type,entity_id,action,reason,correlation_id) VALUES ($1,$2,$3,'ai_request',$4,'btp.ai.request.accepted','natural_language_command',$5)",
+        [tenantId, organizationId, actorId, eventId, requestId]
+      );
+    });
   }
 
   async createPending(plan: ConstructionCommandPlan): Promise<ConstructionCommandPlan> {
