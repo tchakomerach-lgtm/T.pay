@@ -123,6 +123,18 @@ test("BTP-007 PostgreSQL enforces procurement approvals, inventory movements and
       [randomUUID(), tenantId, organizationId, receiptId, orderItemId]
     );
 
+    const excessReceiptId = randomUUID();
+    await client.query(
+      "INSERT INTO construction_goods_receipts (id,tenant_id,organization_id,purchase_order_id,receipt_code,received_by) VALUES ($1,$2,$3,$4,'GR-002',$5)",
+      [excessReceiptId, tenantId, organizationId, orderId, actorId]
+    );
+    await expectRejected(
+      () => client.query(
+        "INSERT INTO construction_goods_receipt_items (id,tenant_id,organization_id,receipt_id,purchase_order_item_id,accepted_quantity,rejected_quantity) VALUES ($1,$2,$3,$4,$5,1,0)",
+        [randomUUID(), tenantId, organizationId, excessReceiptId, orderItemId]
+      ),
+      /BTP_GOODS_RECEIPT_QUANTITY_EXCEEDS_ORDER/
+    );
     await expectRejected(
       () => client.query(
         "INSERT INTO construction_inventory_movements (id,tenant_id,organization_id,site_id,material_id,movement_type,quantity_delta,unit_code,source_type,source_id,idempotency_key,actor_id) VALUES ($1,$2,$3,$4,$5,'receipt',1,'BAG','goods_receipt',$6,$7,$8)",
