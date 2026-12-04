@@ -247,6 +247,19 @@ CREATE TABLE IF NOT EXISTS construction_inventory_movements (
 );
 CREATE INDEX IF NOT EXISTS idx_construction_inventory_movements_site_material
   ON construction_inventory_movements(tenant_id, organization_id, site_id, material_id, occurred_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_construction_inventory_receipt_material
+  ON construction_inventory_movements(tenant_id, organization_id, source_id, material_id)
+  WHERE source_type='goods_receipt';
+ALTER TABLE construction_inventory_movements
+  DROP CONSTRAINT IF EXISTS construction_inventory_movement_source_type_check;
+ALTER TABLE construction_inventory_movements
+  ADD CONSTRAINT construction_inventory_movement_source_type_check
+  CHECK (
+    (movement_type='receipt' AND source_type='goods_receipt') OR
+    (movement_type='issue' AND source_type='manual_issue') OR
+    (movement_type IN ('transfer_in','transfer_out') AND source_type='site_transfer') OR
+    (movement_type='adjustment' AND source_type='inventory_count')
+  );
 
 CREATE TABLE IF NOT EXISTS construction_equipment_assets (
   id uuid PRIMARY KEY,
@@ -339,7 +352,7 @@ BEGIN
   END IF;
   IF OLD.status <> NEW.status AND NOT (
     (OLD.status = 'draft' AND NEW.status IN ('submitted','cancelled'))
-    OR (OLD.status = 'submitted' AND NEW.status IN ('approved','rejected','cancelled'))
+    OR (OLD.status = 'submitted' AND NEW.status IN ('approved','rejected'))
     OR (OLD.status = 'approved' AND NEW.status = 'ordered')
   ) THEN
     RAISE EXCEPTION 'BTP_PURCHASE_REQUEST_TRANSITION_DENIED';
