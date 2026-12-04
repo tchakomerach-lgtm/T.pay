@@ -522,7 +522,8 @@ DROP TRIGGER IF EXISTS trg_construction_goods_receipt_item_guard ON construction
 CREATE TRIGGER trg_construction_goods_receipt_item_guard
 BEFORE INSERT OR UPDATE ON construction_goods_receipt_items
 FOR EACH ROW EXECUTE FUNCTION guard_construction_goods_receipt_item();
-\n
+
+
 CREATE OR REPLACE FUNCTION guard_construction_goods_receipt()
 RETURNS trigger LANGUAGE plpgsql AS $
 BEGIN
@@ -568,7 +569,8 @@ DROP TRIGGER IF EXISTS trg_construction_goods_receipt_item_mutation ON construct
 CREATE TRIGGER trg_construction_goods_receipt_item_mutation
 BEFORE UPDATE OR DELETE ON construction_goods_receipt_items
 FOR EACH ROW EXECUTE FUNCTION guard_construction_goods_receipt_item_mutation();
-\nCREATE OR REPLACE FUNCTION prevent_construction_btp_immutable_mutation()
+
+CREATE OR REPLACE FUNCTION prevent_construction_btp_immutable_mutation()
 RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'BTP_IMMUTABLE_RECORD';
