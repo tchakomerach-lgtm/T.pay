@@ -476,9 +476,20 @@ BEFORE INSERT ON construction_purchase_order_items
 FOR EACH ROW EXECUTE FUNCTION guard_construction_purchase_order_item();
 
 CREATE OR REPLACE FUNCTION guard_construction_goods_receipt_item()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE expected_order uuid;
+DECLARE ordered_quantity numeric(18,3);
+DECLARE already_received numeric(18,3);
+DECLARE receipt_status text;
 BEGIN
+  IF TG_OP = 'UPDATE' AND (
+    OLD.tenant_id IS DISTINCT FROM NEW.tenant_id OR
+    OLD.organization_id IS DISTINCT FROM NEW.organization_id OR
+    OLD.receipt_id IS DISTINCT FROM NEW.receipt_id OR
+    OLD.purchase_order_item_id IS DISTINCT FROM NEW.purchase_order_item_id
+  ) THEN
+    RAISE EXCEPTION 'BTP_GOODS_RECEIPT_ITEM_IDENTITY_IMMUTABLE';
+  END IF;
   SELECT purchase_order_id INTO expected_order FROM construction_goods_receipts
    WHERE tenant_id=NEW.tenant_id AND organization_id=NEW.organization_id AND id=NEW.receipt_id;
   IF expected_order IS NULL OR NOT EXISTS (
@@ -488,12 +499,28 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'BTP_GOODS_RECEIPT_ITEM_ORDER_MISMATCH';
   END IF;
+  SELECT status INTO receipt_status FROM construction_goods_receipts
+   WHERE tenant_id=NEW.tenant_id AND organization_id=NEW.organization_id AND id=NEW.receipt_id
+   FOR UPDATE;
+  IF receipt_status IS DISTINCT FROM 'draft' THEN
+    RAISE EXCEPTION 'BTP_GOODS_RECEIPT_ITEMS_LOCKED';
+  END IF;
+  SELECT ordered_quantity INTO ordered_quantity FROM construction_purchase_order_items
+   WHERE tenant_id=NEW.tenant_id AND organization_id=NEW.organization_id AND id=NEW.purchase_order_item_id;
+  SELECT COALESCE(sum(accepted_quantity + rejected_quantity),0) INTO already_received
+    FROM construction_goods_receipt_items
+   WHERE tenant_id=NEW.tenant_id AND organization_id=NEW.organization_id
+     AND purchase_order_item_id=NEW.purchase_order_item_id
+     AND (TG_OP <> 'UPDATE' OR id <> NEW.id);
+  IF already_received + NEW.accepted_quantity + NEW.rejected_quantity > ordered_quantity THEN
+    RAISE EXCEPTION 'BTP_GOODS_RECEIPT_QUANTITY_EXCEEDS_ORDER';
+  END IF;
   RETURN NEW;
 END;
-$;
+$$;
 DROP TRIGGER IF EXISTS trg_construction_goods_receipt_item_guard ON construction_goods_receipt_items;
 CREATE TRIGGER trg_construction_goods_receipt_item_guard
-BEFORE INSERT ON construction_goods_receipt_items
+BEFORE INSERT OR UPDATE ON construction_goods_receipt_items
 FOR EACH ROW EXECUTE FUNCTION guard_construction_goods_receipt_item();
 \n
 CREATE OR REPLACE FUNCTION guard_construction_goods_receipt()
