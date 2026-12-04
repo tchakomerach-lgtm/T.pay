@@ -557,10 +557,36 @@ BEFORE UPDATE OR DELETE ON construction_inventory_movements
 FOR EACH ROW EXECUTE FUNCTION prevent_construction_btp_immutable_mutation();
 
 CREATE OR REPLACE FUNCTION apply_construction_inventory_movement()
-RETURNS trigger LANGUAGE plpgsql AS $$
+RETURNS trigger LANGUAGE plpgsql AS $
 DECLARE balance_id uuid;
 DECLARE current_quantity numeric(18,3);
 BEGIN
+  IF NEW.source_type = 'goods_receipt' AND NOT EXISTS (
+    SELECT 1 FROM construction_goods_receipts
+     WHERE tenant_id=NEW.tenant_id AND organization_id=NEW.organization_id
+       AND id=NEW.source_id AND status='confirmed'
+  ) THEN
+    RAISE EXCEPTION 'BTP_INVENTORY_RECEIPT_NOT_CONFIRMED';
+  END IF;
+  IF NEW.source_type = 'goods_receipt' AND NOT EXISTS (
+    SELECT 1
+      FROM construction_goods_receipts gr
+      JOIN construction_purchase_orders po
+        ON po.tenant_id=gr.tenant_id AND po.organization_id=gr.organization_id AND po.id=gr.purchase_order_id
+     WHERE gr.tenant_id=NEW.tenant_id AND gr.organization_id=NEW.organization_id
+       AND gr.id=NEW.source_id AND gr.status='confirmed'
+       AND po.site_id=NEW.site_id
+       AND NEW.quantity_delta = (
+         SELECT COALESCE(sum(gri.accepted_quantity),0)
+           FROM construction_goods_receipt_items gri
+           JOIN construction_purchase_order_items poi
+             ON poi.tenant_id=gri.tenant_id AND poi.organization_id=gri.organization_id AND poi.id=gri.purchase_order_item_id
+          WHERE gri.tenant_id=NEW.tenant_id AND gri.organization_id=NEW.organization_id
+            AND gri.receipt_id=gr.id AND poi.material_id=NEW.material_id
+       )
+  ) THEN
+    RAISE EXCEPTION 'BTP_INVENTORY_RECEIPT_QUANTITY_MISMATCH';
+  END IF;
   INSERT INTO construction_inventory_balances(id,tenant_id,organization_id,site_id,material_id,quantity)
   VALUES(gen_random_uuid(),NEW.tenant_id,NEW.organization_id,NEW.site_id,NEW.material_id,0)
   ON CONFLICT (tenant_id,organization_id,site_id,material_id) DO NOTHING;
