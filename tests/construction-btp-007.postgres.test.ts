@@ -123,6 +123,17 @@ test("BTP-007 PostgreSQL enforces procurement approvals, inventory movements and
       [randomUUID(), tenantId, organizationId, receiptId, orderItemId]
     );
 
+    await expectRejected(
+      () => client.query(
+        "INSERT INTO construction_inventory_movements (id,tenant_id,organization_id,site_id,material_id,movement_type,quantity_delta,unit_code,source_type,source_id,idempotency_key,actor_id) VALUES ($1,$2,$3,$4,$5,'receipt',1,'BAG','goods_receipt',$6,$7,$8)",
+        [randomUUID(), tenantId, organizationId, siteId, materialId, receiptId, "btp007-unconfirmed-0001", actorId]
+      ),
+      /BTP_INVENTORY_RECEIPT_NOT_CONFIRMED/
+    );
+    await client.query(
+      "UPDATE construction_goods_receipts SET status='confirmed',received_at=now() WHERE id=$1",
+      [receiptId]
+    );
     await client.query(
       "INSERT INTO construction_inventory_movements (id,tenant_id,organization_id,site_id,material_id,movement_type,quantity_delta,unit_code,source_type,source_id,idempotency_key,actor_id) VALUES ($1,$2,$3,$4,$5,'receipt',8,'BAG','goods_receipt',$6,$7,$8)",
       [randomUUID(), tenantId, organizationId, siteId, materialId, receiptId, "btp007-receipt-0001", actorId]
