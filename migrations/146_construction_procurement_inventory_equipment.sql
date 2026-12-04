@@ -425,7 +425,7 @@ FOR EACH ROW EXECUTE FUNCTION decide_construction_purchase_request();
 
 
 CREATE OR REPLACE FUNCTION guard_construction_purchase_order()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE request_row construction_purchase_requests%ROWTYPE;
 DECLARE supplier_status text;
 BEGIN
@@ -445,14 +445,14 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 DROP TRIGGER IF EXISTS trg_construction_purchase_order_guard ON construction_purchase_orders;
 CREATE TRIGGER trg_construction_purchase_order_guard
 BEFORE INSERT ON construction_purchase_orders
 FOR EACH ROW EXECUTE FUNCTION guard_construction_purchase_order();
 
 CREATE OR REPLACE FUNCTION guard_construction_purchase_order_item()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE expected_request uuid;
 BEGIN
   SELECT request_id INTO expected_request FROM construction_purchase_orders
@@ -469,7 +469,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 DROP TRIGGER IF EXISTS trg_construction_purchase_order_item_guard ON construction_purchase_order_items;
 CREATE TRIGGER trg_construction_purchase_order_item_guard
 BEFORE INSERT ON construction_purchase_order_items
@@ -525,7 +525,7 @@ FOR EACH ROW EXECUTE FUNCTION guard_construction_goods_receipt_item();
 
 
 CREATE OR REPLACE FUNCTION guard_construction_goods_receipt()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   IF OLD.tenant_id IS DISTINCT FROM NEW.tenant_id
      OR OLD.organization_id IS DISTINCT FROM NEW.organization_id
@@ -542,14 +542,14 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 DROP TRIGGER IF EXISTS trg_construction_goods_receipt_guard ON construction_goods_receipts;
 CREATE TRIGGER trg_construction_goods_receipt_guard
 BEFORE UPDATE ON construction_goods_receipts
 FOR EACH ROW EXECUTE FUNCTION guard_construction_goods_receipt();
 
 CREATE OR REPLACE FUNCTION guard_construction_goods_receipt_item_mutation()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE receipt_status text;
 DECLARE target_id uuid;
 BEGIN
@@ -564,7 +564,7 @@ BEGIN
   IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
 END;
-$;
+$$;
 DROP TRIGGER IF EXISTS trg_construction_goods_receipt_item_mutation ON construction_goods_receipt_items;
 CREATE TRIGGER trg_construction_goods_receipt_item_mutation
 BEFORE UPDATE OR DELETE ON construction_goods_receipt_items
@@ -586,7 +586,7 @@ BEFORE UPDATE OR DELETE ON construction_inventory_movements
 FOR EACH ROW EXECUTE FUNCTION prevent_construction_btp_immutable_mutation();
 
 CREATE OR REPLACE FUNCTION apply_construction_inventory_movement()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE balance_id uuid;
 DECLARE current_quantity numeric(18,3);
 BEGIN
