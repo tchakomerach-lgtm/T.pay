@@ -495,6 +495,52 @@ DROP TRIGGER IF EXISTS trg_construction_goods_receipt_item_guard ON construction
 CREATE TRIGGER trg_construction_goods_receipt_item_guard
 BEFORE INSERT ON construction_goods_receipt_items
 FOR EACH ROW EXECUTE FUNCTION guard_construction_goods_receipt_item();
+\n
+CREATE OR REPLACE FUNCTION guard_construction_goods_receipt()
+RETURNS trigger LANGUAGE plpgsql AS $
+BEGIN
+  IF OLD.tenant_id IS DISTINCT FROM NEW.tenant_id
+     OR OLD.organization_id IS DISTINCT FROM NEW.organization_id
+     OR OLD.purchase_order_id IS DISTINCT FROM NEW.purchase_order_id
+     OR OLD.receipt_code IS DISTINCT FROM NEW.receipt_code
+     OR OLD.received_by IS DISTINCT FROM NEW.received_by THEN
+    RAISE EXCEPTION 'BTP_GOODS_RECEIPT_IDENTITY_IMMUTABLE';
+  END IF;
+  IF OLD.status <> 'draft' THEN
+    RAISE EXCEPTION 'BTP_GOODS_RECEIPT_CONFIRMED_IMMUTABLE';
+  END IF;
+  IF OLD.status <> NEW.status AND NEW.status NOT IN ('confirmed','disputed','cancelled') THEN
+    RAISE EXCEPTION 'BTP_GOODS_RECEIPT_TRANSITION_DENIED';
+  END IF;
+  RETURN NEW;
+END;
+$;
+DROP TRIGGER IF EXISTS trg_construction_goods_receipt_guard ON construction_goods_receipts;
+CREATE TRIGGER trg_construction_goods_receipt_guard
+BEFORE UPDATE ON construction_goods_receipts
+FOR EACH ROW EXECUTE FUNCTION guard_construction_goods_receipt();
+
+CREATE OR REPLACE FUNCTION guard_construction_goods_receipt_item_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $
+DECLARE receipt_status text;
+DECLARE target_id uuid;
+BEGIN
+  target_id := CASE WHEN TG_OP = 'DELETE' THEN OLD.receipt_id ELSE NEW.receipt_id END;
+  SELECT status INTO receipt_status FROM construction_goods_receipts
+   WHERE tenant_id=CASE WHEN TG_OP = 'DELETE' THEN OLD.tenant_id ELSE NEW.tenant_id END
+     AND organization_id=CASE WHEN TG_OP = 'DELETE' THEN OLD.organization_id ELSE NEW.organization_id END
+     AND id=target_id FOR UPDATE;
+  IF receipt_status IS DISTINCT FROM 'draft' THEN
+    RAISE EXCEPTION 'BTP_GOODS_RECEIPT_ITEMS_LOCKED';
+  END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
+  RETURN NEW;
+END;
+$;
+DROP TRIGGER IF EXISTS trg_construction_goods_receipt_item_mutation ON construction_goods_receipt_items;
+CREATE TRIGGER trg_construction_goods_receipt_item_mutation
+BEFORE UPDATE OR DELETE ON construction_goods_receipt_items
+FOR EACH ROW EXECUTE FUNCTION guard_construction_goods_receipt_item_mutation();
 \nCREATE OR REPLACE FUNCTION prevent_construction_btp_immutable_mutation()
 RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
