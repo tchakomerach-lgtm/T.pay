@@ -47,6 +47,9 @@ CREATE TABLE IF NOT EXISTS construction_materials (
 CREATE INDEX IF NOT EXISTS idx_construction_materials_scope_active
   ON construction_materials(tenant_id, organization_id, is_active, name);
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_construction_sites_scope_id
+  ON construction_sites(tenant_id, organization_id, id);
+
 CREATE TABLE IF NOT EXISTS construction_purchase_requests (
   id uuid PRIMARY KEY,
   tenant_id text NOT NULL,
@@ -337,7 +340,7 @@ BEGIN
   IF OLD.status <> NEW.status AND NOT (
     (OLD.status = 'draft' AND NEW.status IN ('submitted','cancelled'))
     OR (OLD.status = 'submitted' AND NEW.status IN ('approved','rejected','cancelled'))
-    OR (OLD.status = 'approved' AND NEW.status IN ('ordered','cancelled'))
+    OR (OLD.status = 'approved' AND NEW.status = 'ordered')
   ) THEN
     RAISE EXCEPTION 'BTP_PURCHASE_REQUEST_TRANSITION_DENIED';
   END IF;
@@ -354,13 +357,33 @@ FOR EACH ROW EXECUTE FUNCTION guard_construction_purchase_request();
 CREATE OR REPLACE FUNCTION guard_construction_purchase_request_item()
 RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE current_status text;
+DECLARE target_tenant text;
+DECLARE target_org uuid;
+DECLARE target_request uuid;
 BEGIN
+  IF TG_OP = 'DELETE' THEN
+    target_tenant := OLD.tenant_id;
+    target_org := OLD.organization_id;
+    target_request := OLD.request_id;
+  ELSE
+    target_tenant := NEW.tenant_id;
+    target_org := NEW.organization_id;
+    target_request := NEW.request_id;
+  END IF;
+  IF TG_OP = 'UPDATE' AND (
+    OLD.tenant_id IS DISTINCT FROM NEW.tenant_id OR
+    OLD.organization_id IS DISTINCT FROM NEW.organization_id OR
+    OLD.request_id IS DISTINCT FROM NEW.request_id
+  ) THEN
+    RAISE EXCEPTION 'BTP_PURCHASE_REQUEST_ITEM_IDENTITY_IMMUTABLE';
+  END IF;
   SELECT status INTO current_status FROM construction_purchase_requests
-   WHERE tenant_id=NEW.tenant_id AND organization_id=NEW.organization_id AND id=NEW.request_id
+   WHERE tenant_id=target_tenant AND organization_id=target_org AND id=target_request
    FOR UPDATE;
   IF current_status IS DISTINCT FROM 'draft' THEN
     RAISE EXCEPTION 'BTP_PURCHASE_REQUEST_ITEMS_LOCKED';
   END IF;
+  IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
   RETURN NEW;
 END;
 $$;
@@ -400,7 +423,79 @@ CREATE TRIGGER trg_construction_purchase_request_decision
 BEFORE INSERT ON construction_purchase_request_approvals
 FOR EACH ROW EXECUTE FUNCTION decide_construction_purchase_request();
 
-CREATE OR REPLACE FUNCTION prevent_construction_btp_immutable_mutation()
+
+CREATE OR REPLACE FUNCTION guard_construction_purchase_order()
+RETURNS trigger LANGUAGE plpgsql AS $
+DECLARE request_row construction_purchase_requests%ROWTYPE;
+DECLARE supplier_status text;
+BEGIN
+  SELECT * INTO request_row FROM construction_purchase_requests
+   WHERE tenant_id=NEW.tenant_id AND organization_id=NEW.organization_id AND id=NEW.request_id
+   FOR SHARE;
+  IF request_row.id IS NULL OR request_row.status <> 'approved' THEN
+    RAISE EXCEPTION 'BTP_PURCHASE_ORDER_REQUEST_NOT_APPROVED';
+  END IF;
+  IF request_row.project_id <> NEW.project_id OR request_row.site_id IS DISTINCT FROM NEW.site_id THEN
+    RAISE EXCEPTION 'BTP_PURCHASE_ORDER_SCOPE_MISMATCH';
+  END IF;
+  SELECT status INTO supplier_status FROM construction_suppliers
+   WHERE tenant_id=NEW.tenant_id AND organization_id=NEW.organization_id AND id=NEW.supplier_id;
+  IF supplier_status IS DISTINCT FROM 'active' THEN
+    RAISE EXCEPTION 'BTP_PURCHASE_ORDER_SUPPLIER_NOT_ACTIVE';
+  END IF;
+  RETURN NEW;
+END;
+$;
+DROP TRIGGER IF EXISTS trg_construction_purchase_order_guard ON construction_purchase_orders;
+CREATE TRIGGER trg_construction_purchase_order_guard
+BEFORE INSERT ON construction_purchase_orders
+FOR EACH ROW EXECUTE FUNCTION guard_construction_purchase_order();
+
+CREATE OR REPLACE FUNCTION guard_construction_purchase_order_item()
+RETURNS trigger LANGUAGE plpgsql AS $
+DECLARE expected_request uuid;
+BEGIN
+  SELECT request_id INTO expected_request FROM construction_purchase_orders
+   WHERE tenant_id=NEW.tenant_id AND organization_id=NEW.organization_id AND id=NEW.purchase_order_id;
+  IF expected_request IS NULL THEN
+    RAISE EXCEPTION 'BTP_PURCHASE_ORDER_NOT_FOUND';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM construction_purchase_request_items
+     WHERE tenant_id=NEW.tenant_id AND organization_id=NEW.organization_id
+       AND request_id=expected_request AND id=NEW.request_item_id
+  ) THEN
+    RAISE EXCEPTION 'BTP_PURCHASE_ORDER_ITEM_REQUEST_MISMATCH';
+  END IF;
+  RETURN NEW;
+END;
+$;
+DROP TRIGGER IF EXISTS trg_construction_purchase_order_item_guard ON construction_purchase_order_items;
+CREATE TRIGGER trg_construction_purchase_order_item_guard
+BEFORE INSERT ON construction_purchase_order_items
+FOR EACH ROW EXECUTE FUNCTION guard_construction_purchase_order_item();
+
+CREATE OR REPLACE FUNCTION guard_construction_goods_receipt_item()
+RETURNS trigger LANGUAGE plpgsql AS $
+DECLARE expected_order uuid;
+BEGIN
+  SELECT purchase_order_id INTO expected_order FROM construction_goods_receipts
+   WHERE tenant_id=NEW.tenant_id AND organization_id=NEW.organization_id AND id=NEW.receipt_id;
+  IF expected_order IS NULL OR NOT EXISTS (
+    SELECT 1 FROM construction_purchase_order_items
+     WHERE tenant_id=NEW.tenant_id AND organization_id=NEW.organization_id
+       AND purchase_order_id=expected_order AND id=NEW.purchase_order_item_id
+  ) THEN
+    RAISE EXCEPTION 'BTP_GOODS_RECEIPT_ITEM_ORDER_MISMATCH';
+  END IF;
+  RETURN NEW;
+END;
+$;
+DROP TRIGGER IF EXISTS trg_construction_goods_receipt_item_guard ON construction_goods_receipt_items;
+CREATE TRIGGER trg_construction_goods_receipt_item_guard
+BEFORE INSERT ON construction_goods_receipt_items
+FOR EACH ROW EXECUTE FUNCTION guard_construction_goods_receipt_item();
+\nCREATE OR REPLACE FUNCTION prevent_construction_btp_immutable_mutation()
 RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   RAISE EXCEPTION 'BTP_IMMUTABLE_RECORD';
