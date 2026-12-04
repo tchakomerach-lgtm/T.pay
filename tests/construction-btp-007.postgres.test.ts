@@ -177,6 +177,13 @@ test("BTP-007 PostgreSQL enforces procurement approvals, inventory movements and
       /unique constraint/
     );
     await expectRejected(
+      () => client.query(
+        "INSERT INTO construction_inventory_movements (id,tenant_id,organization_id,site_id,material_id,movement_type,quantity_delta,unit_code,source_type,source_id,idempotency_key,actor_id) VALUES ($1,$2,$3,$4,$5,'receipt',8,'BAG','goods_receipt',$6,$7,$8)",
+        [randomUUID(), tenantId, organizationId, siteId, materialId, receiptId, "btp007-receipt-0002", actorId]
+      ),
+      /unique constraint/
+    );
+    await expectRejected(
       () => client.query("UPDATE construction_inventory_movements SET quantity_delta=99 WHERE idempotency_key='btp007-receipt-0001'"),
       /BTP_IMMUTABLE_RECORD/
     );
