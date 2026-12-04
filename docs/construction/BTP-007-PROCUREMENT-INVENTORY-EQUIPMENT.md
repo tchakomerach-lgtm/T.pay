@@ -41,7 +41,7 @@ Cette livraison est une fondation de persistance et de contraintes, pas un modul
 7. Affectation engins avec disponibilité calendaire, habilitations opérateur, relevés compteur, carburant et coûts d'utilisation.
 8. Règles de rétention documentaire, pièces justificatives privées et pilote terrain.
 
-Aucun bon de commande ne constitue une écriture comptable. Aucun payable, paiement, remboursement ou solde financier n'est créé par cette migration. Toute facture et tout règlement devront passer par les services autorisés et Financial Core; seul Financial Core écrit le Ledger.
+Les workflows CI, Android et Flutter incluent désormais la branche BTP dans leurs déclencheurs push afin que chaque mise à jour de cette branche puisse être contrôlée sur son SHA exact.\n\nAucun bon de commande ne constitue une écriture comptable. Aucun payable, paiement, remboursement ou solde financier n'est créé par cette migration. Toute facture et tout règlement devront passer par les services autorisés et Financial Core; seul Financial Core écrit le Ledger.
 
 ## Validation
 
