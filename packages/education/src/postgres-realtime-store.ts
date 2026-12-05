@@ -14,6 +14,7 @@ export class PostgresSchoolRealtimeStore {
     const payloadHash = createHash("sha256").update(payload, "utf8").digest("hex");
     await this.client.query("BEGIN");
     try {
+      await this.client.query("SELECT set_config('tpay.tenant_id',$1,true), set_config('tpay.organization_id',$2,true)",[event.tenantId,event.organizationId]);
       const existing = await this.client.query<{stream_sequence:string}>(
         `SELECT stream_sequence::text FROM education_realtime_events
           WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR UPDATE`,
@@ -60,6 +61,7 @@ export class PostgresSchoolRealtimeStore {
     if(!Number.isInteger(limit)||limit<1||limit>1000)throw new Error("REALTIME_INVALID_LIMIT");
     await this.client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
     try{
+      await this.client.query("SELECT set_config('tpay.tenant_id',$1,true), set_config('tpay.organization_id',$2,true)",[tenantId,organizationId]);
       const bounds=await this.client.query<{oldest:string|null;latest:string|null}>(
         `SELECT min(stream_sequence)::text AS oldest,max(stream_sequence)::text AS latest
            FROM education_realtime_events
@@ -97,11 +99,16 @@ export class PostgresSchoolRealtimeStore {
 
   async compact(tenantId:string,organizationId:string,olderThan:Date):Promise<number>{
     if (olderThan.getTime() > Date.now()) throw new Error("REALTIME_INVALID_RETENTION_CUTOFF");
-    const result=await this.client.query(
-      `DELETE FROM education_realtime_events
-        WHERE tenant_id=$1 AND organization_id=$2 AND created_at<$3`,
-      [tenantId,organizationId,olderThan.toISOString()]
-    );
-    return result.rowCount ?? 0;
+    await this.client.query("BEGIN");
+    try{
+      await this.client.query("SELECT set_config('tpay.tenant_id',$1,true), set_config('tpay.organization_id',$2,true)",[tenantId,organizationId]);
+      const result=await this.client.query(
+        `DELETE FROM education_realtime_events
+          WHERE tenant_id=$1 AND organization_id=$2 AND created_at<$3`,
+        [tenantId,organizationId,olderThan.toISOString()]
+      );
+      await this.client.query("COMMIT");
+      return result.rowCount ?? 0;
+    }catch(error){await this.client.query("ROLLBACK");throw error;}
   }
 }

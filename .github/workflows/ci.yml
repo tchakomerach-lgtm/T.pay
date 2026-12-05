@@ -4,6 +4,7 @@ on:
     branches:
       - main
       - investor/tpay-os-prototype
+      - feat/organization-construction-btp-os-001
   pull_request:
     branches:
       - main

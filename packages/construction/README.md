@@ -1,0 +1,25 @@
+# Construction OS runtime boundary
+
+This package contains BTP domain command governance. It is not an HTTP endpoint and does not infer authorization from model output.
+
+- The authenticated server constructs the principal from Identity Core; never accept principal fields from a prompt or request body.
+- The AI may propose only allowlisted command kinds and domain payloads.
+- The service checks tenant, organization, actor, permission, payload size and forbidden authority fields.
+- Low-risk explicit user requests may execute through an injected domain executor.
+- Budget revisions and invoice preparation are held for a different authorized approver, fresh MFA and immutable payload-hash confirmation.
+- The executor must use domain repositories, tenant/organization scoped queries, optimistic concurrency and the Financial Core APIs. It must never write the Ledger directly.
+- `PostgresConstructionCommandStore` is implemented in `src/postgres-command-store.ts`; migration `143_construction_os_core_and_ai_command_governance.sql` persists the scoped command and approval state. It sets tenant/org context transaction-locally, locks the command row, passes the same `PoolClient` to the domain executor, and commits domain writes, execution result, state transition and audit together. The executor must use that transaction handle. Implemented PostgreSQL executors currently support project create/update, task create/update and site-diary draft creation. Budget revision, invoice preparation and purchase requests remain blocked from the natural-language planner until their domain executors and workflows are implemented. The PostgreSQL tests cover database constraints and command replay; concurrency and least-privileged-role evidence must still pass in CI.
+
+The authenticated API routes are wired at `POST /v1/construction/commands` and `POST /v1/construction/commands/:commandId/approve`; Identity Core resolves the `construction` domain actor link. Runtime AI is disabled unless `TPAY_BTP_AI_ENABLED=true`, `OPENAI_API_KEY` and `TPAY_BTP_AI_MODEL` are present. A durable append-only PostgreSQL request ledger reserves before model invocation and enforces 20 requests/minute/actor and 100/minute/organization. The planner receives only a bounded read-only context of projects, sites and tasks from the authenticated organization. Review `docs/construction/BTP-005-API-AI-ENABLEMENT.md` before enabling the flag.
+
+
+Migrations `144_construction_transactional_outbox.sql` and `145_realtime_stream_tenant_org_rls.sql` add a tenant/organization-scoped transactional outbox and forced RLS on the durable realtime stream. The API runtime can activate the scoped dispatcher with `TPAY_BTP_OUTBOX_ENABLED=true` and an explicit `TPAY_BTP_OUTBOX_SCOPES` JSON list of provisioned tenant/organization pairs. The dispatcher atomically appends each event to the durable realtime stream and acknowledges the outbox lease in one transaction, then publishes to the in-process hub. `GET /v1/construction/events/stream` exposes authenticated SSE with the dedicated `btp.realtime.read` permission, `Last-Event-ID` replay and durable polling for multi-instance delivery. The React Experience OS and Flutter renderer now include a Construction workspace connected to the scoped read APIs and authenticated SSE stream, plus the governed AI command entry point. The dashboard aggregate requires `btp.dashboard.read`; project, site/site-diary, task, realtime and AI actions separately require `btp.project.read`, `btp.site.read`, `btp.schedule.read`, `btp.realtime.read` and `btp.ai.use`. This is not a WebSocket or offline sync implementation; deferred synchronization, photo/attachment upload, detailed site workflows, deployment configuration and load/terrain evidence remain outstanding. See `docs/construction/BTP-006-OUTBOX-REALTIME.md`.
+
+
+## BTP-007 — Procurement, inventory and equipment
+
+Migration `146_construction_procurement_inventory_equipment.sql` adds scoped supplier/material registers, maker-checker purchase requests, purchase orders, goods receipts, immutable stock movements with transactional balance projection, equipment assets/assignments and maintenance records. All new tables use tenant/organization FORCE RLS and composite foreign keys.
+
+The database enforces submitted-request immutability, distinct approver, payload-hash equality, fresh MFA, approved-request + active-supplier requirements for purchase orders, confirmed-receipt gating for stock intake, movement idempotency and non-negative stock. The migration deliberately creates no payable, payment, wallet or Ledger entries.
+
+This is a persistence foundation, not a complete user-facing module. The authenticated domain services/API, server-side canonical payload hashing, multi-supplier quotation workflow, automatic receipt-to-stock orchestration, atomic site transfers, inventory counts/returns, Web/Flutter screens, Identity permissions and operational proofs remain outstanding. See `docs/construction/BTP-007-PROCUREMENT-INVENTORY-EQUIPMENT.md`.

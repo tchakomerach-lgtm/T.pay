@@ -41,3 +41,122 @@ test("CT-042 verification, approval, and activation require separate explicit pe
  const activator={...base,permissions:["community.protection.activate"]} as const;
  assert.doesNotThrow(()=>assertAuthorized(activator,{organizationId:base.organizationId,requestedPermission:"community.protection.activate"}));
 });
+
+test("Construction OS command and approval routes are explicitly allowlisted and non-financial",()=>{
+ const command=authorizeRoute({method:"POST",route:"/v1/construction/commands",authClass:"member"});
+ const approval=authorizeRoute({
+  method:"POST",
+  route:"/v1/construction/commands/11111111-1111-4111-8111-111111111111/approve",
+  authClass:"member"
+ });
+ assert.equal(command.allowed,true);
+ assert.equal(approval.allowed,true);
+ assert.equal(command.policy?.financial,false);
+ assert.equal(approval.policy?.financial,false);
+ assert.equal(authorizeRoute({method:"GET",route:"/v1/construction/commands",authClass:"member"}).allowed,false);
+ assert.equal(authorizeRoute({method:"POST",route:"/v1/construction/commands/11111111/execute",authClass:"member"}).allowed,false);
+});
+
+test("Construction AI usage and approval are distinct from project mutation permissions",()=>{
+ const actor={
+  userId:"20000000-0000-4000-8000-000000000001",
+  organizationId:"20000000-0000-4000-8000-000000000002",
+  sessionId:"session-btp",
+  permissions:["btp.ai.use"]
+ } as const;
+ assert.doesNotThrow(()=>assertAuthorized(actor,{
+  organizationId:actor.organizationId,requestedPermission:"btp.ai.use"
+ }));
+ assert.throws(()=>assertAuthorized(actor,{
+  organizationId:actor.organizationId,requestedPermission:"btp.project.manage"
+ }),/FORBIDDEN/);
+ assert.throws(()=>assertAuthorized(actor,{
+  organizationId:actor.organizationId,requestedPermission:"btp.ai.command.approve"
+ }),/FORBIDDEN/);
+});
+
+
+test("Construction realtime stream is explicitly allowlisted and read-only",()=>{
+ const route="/v1/construction/events/stream";
+ const allowed=authorizeRoute({method:"GET",route,authClass:"member"});
+ assert.equal(allowed.allowed,true);
+ assert.equal(allowed.policy?.financial,false);
+ assert.equal(authorizeRoute({method:"POST",route,authClass:"member"}).allowed,false);
+ const principal={
+  userId:"20000000-0000-4000-8000-000000000001",
+  organizationId:"20000000-0000-4000-8000-000000000002",
+  sessionId:"session-btp-stream",
+  permissions:["btp.realtime.read"]
+ } as const;
+ assert.doesNotThrow(()=>assertAuthorized(principal,{
+  organizationId:principal.organizationId,requestedPermission:"btp.realtime.read"
+ }));
+ assert.throws(()=>assertAuthorized({...principal,permissions:[]},{
+  organizationId:principal.organizationId,requestedPermission:"btp.realtime.read"
+ }),/FORBIDDEN/);
+});
+
+
+test("Construction read APIs require explicit non-financial read permissions",()=>{
+ const cases=[
+  ["/v1/construction/dashboard","btp.dashboard.read"],
+  ["/v1/construction/projects","btp.project.read"],
+  ["/v1/construction/projects/11111111-1111-4111-8111-111111111111","btp.project.read"],
+  ["/v1/construction/sites","btp.site.read"],
+  ["/v1/construction/tasks","btp.schedule.read"],
+  ["/v1/construction/site-diary","btp.site.read"]
+ ] as const;
+ for(const [route,permission] of cases){
+  const policy=authorizeRoute({method:"GET",route,authClass:"member"});
+  assert.equal(policy.allowed,true,route);
+  assert.equal(policy.policy?.financial,false,route);
+  const principal={
+   userId:"20000000-0000-4000-8000-000000000001",
+   organizationId:"20000000-0000-4000-8000-000000000002",
+   sessionId:"session-btp-read",
+   permissions:[permission]
+  } as const;
+  assert.doesNotThrow(()=>assertAuthorized(principal,{
+   organizationId:principal.organizationId,requestedPermission:permission
+  }));
+ }
+ assert.equal(authorizeRoute({method:"POST",route:"/v1/construction/projects",authClass:"member"}).allowed,false);
+ const projectOnly={
+  userId:"20000000-0000-4000-8000-000000000003",
+  organizationId:"20000000-0000-4000-8000-000000000002",
+  sessionId:"session-btp-project-only",
+  permissions:["btp.project.read"]
+ } as const;
+ assert.throws(()=>assertAuthorized(projectOnly,{
+  organizationId:projectOnly.organizationId,requestedPermission:"btp.dashboard.read"
+ }),/FORBIDDEN/);
+});
+
+
+test("BTP-007 procurement, inventory and equipment read routes are explicitly allowlisted and non-financial",()=>{
+ const cases=[
+  ["/v1/construction/suppliers","btp.purchase.read"],
+  ["/v1/construction/materials","btp.purchase.read"],
+  ["/v1/construction/purchase-requests","btp.purchase.read"],
+  ["/v1/construction/purchase-orders","btp.purchase.read"],
+  ["/v1/construction/goods-receipts","btp.purchase.read"],
+  ["/v1/construction/inventory","btp.inventory.read"],
+  ["/v1/construction/equipment","btp.equipment.read"],
+  ["/v1/construction/equipment-maintenance","btp.equipment.read"]
+ ] as const;
+ for(const [route,permission] of cases){
+  const policy=authorizeRoute({method:"GET",route,authClass:"member"});
+  assert.equal(policy.allowed,true,route);
+  assert.equal(policy.policy?.financial,false,route);
+  const principal={
+   userId:"20000000-0000-4000-8000-000000000004",
+   organizationId:"20000000-0000-4000-8000-000000000002",
+   sessionId:"session-btp-007-read",
+   permissions:[permission]
+  } as const;
+  assert.doesNotThrow(()=>assertAuthorized(principal,{
+   organizationId:principal.organizationId,requestedPermission:permission
+  }));
+  assert.equal(authorizeRoute({method:"POST",route,authClass:"member"}).allowed,false,route);
+ }
+});

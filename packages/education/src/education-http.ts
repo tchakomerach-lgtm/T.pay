@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
+import { createS3CompatiblePresigner, type S3CompatibleStorageConfig } from "../../storage/src/s3-compatible-presigner.js";
 import { assertAuthorized } from "../../security/src/authorization.js";
 import type { Principal, Permission } from "../../security/src/policy.js";
 import { assertSessionActive, assertSessionOrganization, type OrganizationSession } from "../../security/src/session.js";
@@ -8,13 +9,14 @@ import { buildApiError, buildApiSuccess } from "../../api-gateway/src/api-contra
 import { canonicalRequestHash, newCorrelationId, ApiGatewayRepository, type ApiDb } from "../../api-gateway/src/repository.js";
 import { PostgresEducationSyncStore } from "./postgres-sync-fabric.js";
 import { computeSyncPayloadHash } from "./sync-fabric.js";
-import { SchoolRealtimeHub, toSseMessage, type SchoolRealtimeEvent } from "./school-realtime.js";
+import { CONSTRUCTION_REALTIME_EVENT_TYPES, EDUCATION_REALTIME_EVENT_TYPES, SchoolRealtimeHub, toSseMessage, type SchoolRealtimeEvent } from "./school-realtime.js";
 import { PostgresSchoolRealtimeStore } from "./postgres-realtime-store.js";
 import type { SchoolRealtimeMessage } from "./school-realtime.js";
+import type { ConstructionCommandPrincipal } from "../../construction/src/command-governance.js";
 import { reconcileAttendance, claimWorkItem, resolveWorkItem, type AttendanceRecord, type WorkItem } from "./school-operations.js";
 import { assignService, transitionService, type ActorRef, type ServiceRequest } from "./actor-services.js";
 
-export interface SchoolAuthContext { principal: Principal; session: OrganizationSession; tenantId: string; }
+export interface SchoolAuthContext { principal: Principal; session: OrganizationSession; tenantId: string; actorId?: string; mfaVerifiedAt?: string; }
 export interface SchoolApiDependencies {
   db: ApiDb & { query(sql:string,values?:unknown[]):Promise<{rows:Record<string,unknown>[];rowCount:number|null}> };
   authenticate(request: IncomingMessage): Promise<SchoolAuthContext>;
@@ -23,6 +25,11 @@ export interface SchoolApiDependencies {
   realtime?: SchoolRealtimeHub;
   realtimeStore?: Pick<PostgresSchoolRealtimeStore,"replay"|"append">;
   corsOrigins?: readonly string[];
+  objectStorage?: S3CompatibleStorageConfig;
+  constructionCommands?: {
+    handle(instruction: string, principal: ConstructionCommandPrincipal, requestId: string, authorizedFacts?: readonly string[] | (() => Promise<readonly string[]>)): Promise<unknown>;
+    approve(commandId: string, payloadSha256: string, reason: string, principal: ConstructionCommandPrincipal): Promise<unknown>;
+  };
 }
 const CORRELATION_ID=/^[A-Za-z0-9._:-]{1,128}$/;
 const IDEMPOTENCY_KEY=/^[A-Za-z0-9._:-]{12,128}$/;
@@ -85,6 +92,30 @@ function route(path:string){
    if(parts.length===7&&parts[3]&&parts[4]==="protection-policies"&&parts[5]&&["verify-insurer","approve","activate"].includes(parts[6]??""))return ["tontine-protection-governance",parts[3],parts[5],parts[6]] as const;
    if(parts.length===5&&parts[3]&&parts[4]==="protection-policies")return ["tontine-protection",parts[3]] as const;
  }
+ if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="client-access"&&parts.length===5)return ["construction-client-access-grant",parts[3]] as const;
+ if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="client-access"&&parts[5]&&parts[6]==="revoke"&&parts.length===7)return ["construction-client-access-revoke",parts[3],parts[5]] as const;
+ if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="client-progress"&&parts.length===5)return ["construction-client-progress-publish",parts[3]] as const;
+ if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="media-upload-intents"&&parts.length===5)return ["construction-media-upload-intent",parts[3]] as const;
+ if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="portal"&&parts.length===4)return ["construction-client-portal"] as const;
+ if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="projects"&&parts.length===5&&parts[4])return ["construction-client-project",parts[4]] as const;
+ if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="projects"&&parts.length===6&&parts[4]&&parts[5]==="requests")return ["construction-client-request",parts[4]] as const;
+ if(parts[1]==="construction"&&parts[2]==="dashboard"&&parts.length===3)return ["construction-read-dashboard"] as const;
+ if(parts[1]==="construction"&&parts[2]==="projects"&&parts.length===3)return ["construction-read-projects"] as const;
+ if(parts[1]==="construction"&&parts[2]==="projects"&&parts.length===4&&parts[3])return ["construction-read-project",parts[3]] as const;
+ if(parts[1]==="construction"&&parts[2]==="sites"&&parts.length===3)return ["construction-read-sites"] as const;
+ if(parts[1]==="construction"&&parts[2]==="tasks"&&parts.length===3)return ["construction-read-tasks"] as const;
+ if(parts[1]==="construction"&&parts[2]==="site-diary"&&parts.length===3)return ["construction-read-site-diary"] as const;
+ if(parts[1]==="construction"&&parts[2]==="suppliers"&&parts.length===3)return ["construction-read-suppliers"] as const;
+ if(parts[1]==="construction"&&parts[2]==="materials"&&parts.length===3)return ["construction-read-materials"] as const;
+ if(parts[1]==="construction"&&parts[2]==="purchase-requests"&&parts.length===3)return ["construction-read-purchase-requests"] as const;
+ if(parts[1]==="construction"&&parts[2]==="purchase-orders"&&parts.length===3)return ["construction-read-purchase-orders"] as const;
+ if(parts[1]==="construction"&&parts[2]==="goods-receipts"&&parts.length===3)return ["construction-read-goods-receipts"] as const;
+ if(parts[1]==="construction"&&parts[2]==="inventory"&&parts.length===3)return ["construction-read-inventory"] as const;
+ if(parts[1]==="construction"&&parts[2]==="equipment"&&parts.length===3)return ["construction-read-equipment"] as const;
+ if(parts[1]==="construction"&&parts[2]==="equipment-maintenance"&&parts.length===3)return ["construction-read-equipment-maintenance"] as const;
+ if(parts[1]==="construction"&&parts[2]==="events"&&parts[3]==="stream"&&parts.length===4)return ["construction-stream"] as const;
+ if(parts[1]==="construction"&&parts[2]==="commands"&&parts.length===3)return ["construction-command"] as const;
+ if(parts[1]==="construction"&&parts[2]==="commands"&&parts.length===5&&parts[3]&&parts[4]==="approve")return ["construction-command-approve",parts[3]] as const;
  if(parts[1]!=="education")return null;
  if(parts[2]==="actors"&&parts.length===4&&parts[3])return ["actor",parts[3]] as const;
  if(parts[2]==="sync"&&parts[3]==="events"&&parts.length===4)return ["sync"] as const;
@@ -97,6 +128,21 @@ function route(path:string){
  return null;
 }
 function permissionFor(kind:string,method="POST",action=""):Permission{
+ if(kind==="construction-client-portal"||kind==="construction-client-project")return "btp.client.portal.read";
+ if(kind==="construction-client-request")return "btp.client.request.create";
+ if(kind==="construction-client-access-grant"||kind==="construction-client-access-revoke")return "btp.client.access.manage";
+ if(kind==="construction-client-progress-publish")return "btp.client.progress.publish";
+ if(kind==="construction-media-upload-intent")return "btp.media.upload.create";
+ if(kind==="construction-read-dashboard")return "btp.dashboard.read";
+ if(kind==="construction-read-projects"||kind==="construction-read-project")return "btp.project.read";
+ if(kind==="construction-read-sites"||kind==="construction-read-site-diary")return "btp.site.read";
+ if(kind==="construction-read-tasks")return "btp.schedule.read";
+ if(["construction-read-suppliers","construction-read-materials","construction-read-purchase-requests","construction-read-purchase-orders","construction-read-goods-receipts"].includes(kind))return "btp.purchase.read";
+ if(kind==="construction-read-inventory")return "btp.inventory.read";
+ if(kind==="construction-read-equipment"||kind==="construction-read-equipment-maintenance")return "btp.equipment.read";
+ if(kind==="construction-stream")return "btp.realtime.read";
+ if(kind==="construction-command")return "btp.ai.use";
+ if(kind==="construction-command-approve")return "btp.ai.command.approve";
  if(kind==="actor")return "org.read";
  if(kind.startsWith("tontine-")&&method==="GET")return "community.tontine.read";
  if(kind==="tontine-groups")return "community.groups.manage";
@@ -149,9 +195,11 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    const organizationId=auth.principal.organizationId; if(!auth.tenantId)throw new Error("TENANT_CONTEXT_REQUIRED");
    if(!organizationId)throw new Error("ORGANIZATION_CONTEXT_REQUIRED");
    assertAuthorized(auth.principal,{organizationId,requestedPermission:permissionFor(r[0],method,r[3]??"")});
-   if(r[0]==="stream"){
+   if(r[0]==="stream"||r[0]==="construction-stream"){
     if(method!=="GET")throw new Error("REALTIME_METHOD_NOT_ALLOWED");
     if(!deps.realtime)throw new Error("REALTIME_NOT_CONFIGURED");
+    const constructionStream=r[0]==="construction-stream";
+    if(constructionStream&&!deps.realtimeStore)throw new Error("REALTIME_DURABLE_REPLAY_NOT_CONFIGURED");
     const lastEventId=String(req.headers["last-event-id"]??"").trim();
     let replayCursor:bigint|undefined;
     if(lastEventId){
@@ -159,38 +207,303 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
       try{replayCursor=BigInt(lastEventId);}catch{throw new Error("REALTIME_INVALID_CURSOR");}
       if(replayCursor<0n)throw new Error("REALTIME_INVALID_CURSOR");
     }
-    res.statusCode=200;res.setHeader("content-type","text/event-stream; charset=utf-8");res.setHeader("cache-control","no-cache, no-transform");res.setHeader("x-content-type-options","nosniff");res.setHeader("x-frame-options","DENY");res.setHeader("cross-origin-resource-policy","same-origin");res.setHeader("x-permitted-cross-domain-policies","none");res.setHeader("strict-transport-security","max-age=31536000; includeSubDomains");res.setHeader("connection","keep-alive");res.write(": connected\\n\\n");
+    res.statusCode=200;res.setHeader("content-type","text/event-stream; charset=utf-8");res.setHeader("cache-control","no-cache, no-transform");res.setHeader("x-content-type-options","nosniff");res.setHeader("x-frame-options","DENY");res.setHeader("cross-origin-resource-policy","same-origin");res.setHeader("x-permitted-cross-domain-policies","none");res.setHeader("strict-transport-security","max-age=31536000; includeSubDomains");res.setHeader("connection","keep-alive");res.write(": connected\n\n");
     let replaying=true;
-    const buffered: SchoolRealtimeEvent[]=[];
+    let pollCursor=replayCursor??0n;
+    let polling=false;
+    let pollTimer:ReturnType<typeof setInterval>|undefined;
+    let unsubscribe=()=>{};
+    let cleaned=false;
+    const buffered:SchoolRealtimeEvent[]=[];
     const seen=new Set<string>();
+    const cleanup=()=>{
+      if(cleaned)return;
+      cleaned=true;
+      if(pollTimer)clearInterval(pollTimer);
+      unsubscribe();
+    };
     const sendNow=(message:SchoolRealtimeMessage)=>{
+      if(res.writableEnded)return;
       if(message.kind==="event"){
         if(seen.has(message.event.id))return;
         seen.add(message.event.id);
+        if(seen.size>2000){const oldest=seen.values().next().value as string|undefined;if(oldest)seen.delete(oldest);}
       }
       const accepted=res.write(toSseMessage(message));
       if(accepted)deps.realtime?.ack(correlationId);else res.once("drain",()=>deps.realtime?.ack(correlationId));
     };
-    const unsubscribe=deps.realtime.subscribe({
+    unsubscribe=deps.realtime.subscribe({
       id:correlationId,tenantId:auth.tenantId,organizationId,
+      eventTypes:constructionStream?CONSTRUCTION_REALTIME_EVENT_TYPES:EDUCATION_REALTIME_EVENT_TYPES,
       send:message=>{if(replaying){if(message.kind==="event")buffered.push(message.event);else sendNow(message);}else sendNow(message);},
-      close:()=>res.end()
+      close:()=>{cleanup();res.end();}
     });
+    res.on("close",cleanup);
     try{
       if(replayCursor!==undefined){
         const replay=await deps.realtimeStore!.replay(auth.tenantId,organizationId,replayCursor);
         if(replay.state==="CURSOR_EXPIRED"){
           sendNow({kind:"resync_required",reason:"CURSOR_EXPIRED",lastEventId:lastEventId});
-          unsubscribe();res.end();return;
+          cleanup();res.end();return;
         }
-        for(const event of replay.events)sendNow({kind:"event",event});
+        for(const event of replay.events){
+          if(event.streamSequence)pollCursor=BigInt(event.streamSequence);
+          sendNow({kind:"event",event});
+        }
+      }else if(constructionStream){
+        // New construction subscribers start at the current durable head; old
+        // events are replayed only when the client explicitly supplies a cursor.
+        const snapshot=await deps.realtimeStore!.replay(auth.tenantId,organizationId,0n,1);
+        pollCursor=snapshot.latestSequence??0n;
       }
       replaying=false;
       for(const event of buffered)sendNow({kind:"event",event});
+      if(constructionStream){
+        // Poll the durable stream as well as listening to the local hub. This
+        // keeps SSE subscribers current when another API replica owns the lease.
+        pollTimer=setInterval(()=>{
+          if(polling||res.writableEnded||cleaned)return;
+          polling=true;
+          void deps.realtimeStore!.replay(auth.tenantId,organizationId,pollCursor,100)
+            .then(replay=>{
+              if(replay.state==="CURSOR_EXPIRED"){
+                sendNow({kind:"resync_required",reason:"CURSOR_EXPIRED",lastEventId:pollCursor.toString()});
+                cleanup();res.end();return;
+              }
+              for(const event of replay.events){
+                if(event.streamSequence)pollCursor=BigInt(event.streamSequence);
+                sendNow({kind:"event",event});
+              }
+            })
+            .catch(()=>{cleanup();res.end();})
+            .finally(()=>{polling=false;});
+        },1000);
+      }
     }catch(error){
-      replaying=false;unsubscribe();res.end();return;
+      replaying=false;cleanup();res.end();return;
     }
-    req.on("close",()=>unsubscribe());return;
+    return;
+   }
+   if(r[0].startsWith("construction-read-")||r[0]==="construction-client-portal"||r[0]==="construction-client-project"){
+    if(method!=="GET")throw new Error("CONSTRUCTION_READ_METHOD_NOT_ALLOWED");
+    const client=await deps.syncClient();
+    let responseStatus=200;
+    let responseData:Record<string,unknown>={};
+    try{
+      await client.query("BEGIN");
+      await client.query("SELECT set_config('tpay.tenant_id',$1,true), set_config('tpay.organization_id',$2,true)",[auth.tenantId,organizationId]);
+      if(r[0].startsWith("construction-client-")) await client.query("SELECT set_config('tpay.subject_id',$1,true)",[auth.principal.userId]);
+      if(r[0]==="construction-client-portal"){
+        const result=await client.query(
+          `SELECT p.id,p.code,p.name,p.status,p.currency,p.planned_start_date,p.planned_end_date,
+                  p.site_address,a.valid_from AS access_valid_from,
+                  latest.progress_percent,latest.progress_title,latest.progress_published_at,
+                  (SELECT count(*)::int FROM construction_client_progress_publications cp
+                    WHERE cp.tenant_id=p.tenant_id AND cp.organization_id=p.organization_id
+                      AND cp.project_id=p.id AND cp.status='published') AS published_update_count,
+                  (SELECT count(*)::int FROM construction_client_media_publications cm
+                    WHERE cm.tenant_id=p.tenant_id AND cm.organization_id=p.organization_id
+                      AND cm.project_id=p.id AND cm.status='published') AS published_media_count
+             FROM construction_client_project_access a
+             JOIN construction_projects p ON p.tenant_id=a.tenant_id AND p.organization_id=a.organization_id AND p.id=a.project_id
+             LEFT JOIN LATERAL (
+               SELECT progress_percent,title AS progress_title,published_at AS progress_published_at
+                 FROM construction_client_progress_publications cp
+                WHERE cp.tenant_id=p.tenant_id AND cp.organization_id=p.organization_id
+                  AND cp.project_id=p.id AND cp.status='published'
+                ORDER BY cp.published_at DESC,cp.revision DESC LIMIT 1
+             ) latest ON true
+            WHERE a.tenant_id=$1 AND a.organization_id=$2 AND a.client_subject_id=$3
+              AND a.status='active' AND a.revoked_at IS NULL
+              AND a.valid_from<=now() AND (a.valid_until IS NULL OR a.valid_until>now())
+            ORDER BY p.updated_at DESC,p.id LIMIT 100`,
+          [auth.tenantId,organizationId,auth.principal.userId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-client-project"){
+        const projectId=String(r[1]??"");
+        if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId))throw new Error("CONSTRUCTION_PROJECT_ID_INVALID");
+        const project=await client.query(
+          `SELECT p.id,p.code,p.name,p.description,p.status,p.currency,p.planned_start_date,p.planned_end_date,p.site_address
+             FROM construction_client_project_access a
+             JOIN construction_projects p ON p.tenant_id=a.tenant_id AND p.organization_id=a.organization_id AND p.id=a.project_id
+            WHERE a.tenant_id=$1 AND a.organization_id=$2 AND a.client_subject_id=$3 AND a.project_id=$4
+              AND a.status='active' AND a.revoked_at IS NULL
+              AND a.valid_from<=now() AND (a.valid_until IS NULL OR a.valid_until>now())
+            LIMIT 1`,
+          [auth.tenantId,organizationId,auth.principal.userId,projectId]
+        );
+        if(!project.rows[0])responseStatus=404;
+        else{
+          const [sites,progress,media]=await Promise.all([
+            client.query("SELECT id,code,name,status FROM construction_sites WHERE tenant_id=$1 AND organization_id=$2 AND project_id=$3 ORDER BY name,id",[auth.tenantId,organizationId,projectId]),
+            client.query("SELECT id,site_id,milestone_code,title,summary,progress_percent,published_at,revision FROM construction_client_progress_publications WHERE tenant_id=$1 AND organization_id=$2 AND project_id=$3 AND status='published' ORDER BY published_at DESC,revision DESC LIMIT 200",[auth.tenantId,organizationId,projectId]),
+            client.query("SELECT id,progress_publication_id,media_type,title,caption,detected_mime_type,byte_size,captured_at,published_at FROM construction_client_media_publications WHERE tenant_id=$1 AND organization_id=$2 AND project_id=$3 AND status='published' ORDER BY captured_at DESC NULLS LAST,published_at DESC LIMIT 200",[auth.tenantId,organizationId,projectId])
+          ]);
+          responseData={project:project.rows[0],sites:sites.rows,progress:progress.rows,media:media.rows};
+        }
+      }else if(r[0]==="construction-read-dashboard"){
+        const result=await client.query(
+          `SELECT
+             (SELECT count(*)::int FROM construction_projects WHERE tenant_id=$1 AND organization_id=$2) AS project_count,
+             (SELECT count(*)::int FROM construction_projects WHERE tenant_id=$1 AND organization_id=$2 AND status='active') AS active_project_count,
+             (SELECT count(*)::int FROM construction_sites WHERE tenant_id=$1 AND organization_id=$2) AS site_count,
+             (SELECT count(*)::int FROM construction_sites WHERE tenant_id=$1 AND organization_id=$2 AND status='active') AS active_site_count,
+             (SELECT count(*)::int FROM construction_tasks WHERE tenant_id=$1 AND organization_id=$2) AS task_count,
+             (SELECT count(*)::int FROM construction_tasks WHERE tenant_id=$1 AND organization_id=$2 AND status='todo') AS todo_task_count,
+             (SELECT count(*)::int FROM construction_tasks WHERE tenant_id=$1 AND organization_id=$2 AND status='in_progress') AS in_progress_task_count,
+             (SELECT count(*)::int FROM construction_tasks WHERE tenant_id=$1 AND organization_id=$2 AND status='blocked') AS blocked_task_count,
+             (SELECT count(*)::int FROM construction_tasks WHERE tenant_id=$1 AND organization_id=$2 AND status='done') AS done_task_count,
+             (SELECT count(*)::int FROM construction_site_diary_entries WHERE tenant_id=$1 AND organization_id=$2 AND entry_date>=CURRENT_DATE-7) AS diary_last_7_days`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={metrics:result.rows[0]??{}};
+      }else if(r[0]==="construction-read-projects"){
+        const result=await client.query(
+          `SELECT id,code,name,description,client_id,status,currency,planned_start_date,planned_end_date,site_address,version,created_at,updated_at
+             FROM construction_projects WHERE tenant_id=$1 AND organization_id=$2
+             ORDER BY updated_at DESC,id LIMIT 200`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-project"){
+        const projectId=String(r[1]??"");
+        if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId)){
+          throw new Error("CONSTRUCTION_PROJECT_ID_INVALID");
+        }
+        const result=await client.query(
+          `SELECT id,code,name,description,client_id,status,currency,planned_start_date,planned_end_date,site_address,version,created_at,updated_at
+             FROM construction_projects WHERE tenant_id=$1 AND organization_id=$2 AND id=$3`,
+          [auth.tenantId,organizationId,projectId]
+        );
+        if(!result.rows[0])responseStatus=404;
+        else responseData={project:result.rows[0]};
+      }else if(r[0]==="construction-read-sites"){
+        const result=await client.query(
+          `SELECT id,project_id,code,name,address,status,version,created_at,updated_at
+             FROM construction_sites WHERE tenant_id=$1 AND organization_id=$2
+             ORDER BY updated_at DESC,id LIMIT 200`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-tasks"){
+        const result=await client.query(
+          `SELECT id,project_id,site_id,title,description,status,priority,assigned_to,due_date,version,created_at,updated_at
+             FROM construction_tasks WHERE tenant_id=$1 AND organization_id=$2
+             ORDER BY updated_at DESC,id LIMIT 300`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-site-diary"){
+        const result=await client.query(
+          `SELECT id,project_id,site_id,entry_date,weather_summary,work_summary,blockers,crew_count,status,version,created_at,updated_at
+             FROM construction_site_diary_entries WHERE tenant_id=$1 AND organization_id=$2
+             ORDER BY entry_date DESC,created_at DESC LIMIT 200`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-suppliers"){
+        const result=await client.query(
+          `SELECT id,supplier_code,legal_name,display_name,email,phone,address,status,created_at,updated_at
+             FROM construction_suppliers WHERE tenant_id=$1 AND organization_id=$2
+             ORDER BY updated_at DESC,id LIMIT 200`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-materials"){
+        const result=await client.query(
+          `SELECT id,sku,name,description,unit_code,reorder_threshold,is_active,created_at,updated_at
+             FROM construction_materials WHERE tenant_id=$1 AND organization_id=$2
+             ORDER BY name,id LIMIT 300`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-purchase-requests"){
+        const result=await client.query(
+          `SELECT pr.id,pr.project_id,p.code AS project_code,pr.site_id,s.code AS site_code,
+                  pr.request_code,pr.status,pr.needed_by,pr.reason,pr.requested_by,
+                  pr.submitted_at,pr.decided_at,pr.decision_actor_id,pr.version,pr.created_at,
+                  count(pri.id)::int AS item_count
+             FROM construction_purchase_requests pr
+             JOIN construction_projects p ON p.tenant_id=pr.tenant_id AND p.organization_id=pr.organization_id AND p.id=pr.project_id
+             LEFT JOIN construction_sites s ON s.tenant_id=pr.tenant_id AND s.organization_id=pr.organization_id AND s.id=pr.site_id
+             LEFT JOIN construction_purchase_request_items pri ON pri.tenant_id=pr.tenant_id AND pri.organization_id=pr.organization_id AND pri.request_id=pr.id
+            WHERE pr.tenant_id=$1 AND pr.organization_id=$2
+            GROUP BY pr.id,p.code,s.code ORDER BY pr.created_at DESC,pr.id LIMIT 200`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-purchase-orders"){
+        const result=await client.query(
+          `SELECT po.id,po.project_id,po.site_id,po.request_id,po.supplier_id,s.legal_name AS supplier_name,
+                  po.order_code,po.status,po.currency,po.expected_delivery_date,po.issued_at,po.version,po.created_at
+             FROM construction_purchase_orders po
+             JOIN construction_suppliers s ON s.tenant_id=po.tenant_id AND s.organization_id=po.organization_id AND s.id=po.supplier_id
+            WHERE po.tenant_id=$1 AND po.organization_id=$2
+            ORDER BY po.created_at DESC,po.id LIMIT 200`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-goods-receipts"){
+        const result=await client.query(
+          `SELECT gr.id,gr.purchase_order_id,po.order_code,gr.receipt_code,gr.status,
+                  gr.received_by,gr.received_at,gr.notes,gr.created_at
+             FROM construction_goods_receipts gr
+             JOIN construction_purchase_orders po ON po.tenant_id=gr.tenant_id AND po.organization_id=gr.organization_id AND po.id=gr.purchase_order_id
+            WHERE gr.tenant_id=$1 AND gr.organization_id=$2
+            ORDER BY gr.created_at DESC,gr.id LIMIT 200`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-inventory"){
+        const result=await client.query(
+          `SELECT b.id,b.site_id,s.code AS site_code,s.name AS site_name,b.material_id,m.sku,m.name AS material_name,
+                  m.unit_code,b.quantity,m.reorder_threshold,(b.quantity<=m.reorder_threshold) AS reorder_required,b.updated_at
+             FROM construction_inventory_balances b
+             JOIN construction_sites s ON s.tenant_id=b.tenant_id AND s.organization_id=b.organization_id AND s.id=b.site_id
+             JOIN construction_materials m ON m.tenant_id=b.tenant_id AND m.organization_id=b.organization_id AND m.id=b.material_id
+            WHERE b.tenant_id=$1 AND b.organization_id=$2
+            ORDER BY reorder_required DESC,s.name,m.name LIMIT 500`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-equipment"){
+        const result=await client.query(
+          `SELECT a.id,a.asset_code,a.name,a.category,a.ownership,a.status,a.serial_number,a.meter_unit,a.meter_value,
+                  ea.project_id,ea.site_id,ea.assigned_to,ea.starts_at AS assigned_at
+             FROM construction_equipment_assets a
+             LEFT JOIN construction_equipment_assignments ea
+               ON ea.tenant_id=a.tenant_id AND ea.organization_id=a.organization_id AND ea.equipment_id=a.id AND ea.released_at IS NULL
+            WHERE a.tenant_id=$1 AND a.organization_id=$2
+            ORDER BY a.status,a.name LIMIT 300`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-equipment-maintenance"){
+        const result=await client.query(
+          `SELECT m.id,m.equipment_id,a.asset_code,a.name AS equipment_name,m.maintenance_type,m.status,
+                  m.description,m.scheduled_at,m.completed_at,m.meter_value,m.created_at
+             FROM construction_equipment_maintenance m
+             JOIN construction_equipment_assets a ON a.tenant_id=m.tenant_id AND a.organization_id=m.organization_id AND a.id=m.equipment_id
+            WHERE m.tenant_id=$1 AND m.organization_id=$2
+            ORDER BY m.scheduled_at,m.id LIMIT 300`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }
+      await client.query("COMMIT");
+    }catch(error){
+      await client.query("ROLLBACK").catch(()=>undefined);
+      throw error;
+    }finally{
+      client.release?.();
+    }
+    if(responseStatus===404){
+      json(res,404,buildApiError(new Error("CONSTRUCTION_PROJECT_NOT_FOUND"),correlationId),correlationId);
+    }else{
+      json(res,200,buildApiSuccess("v1",correlationId,responseData),correlationId);
+    }
+    return;
    }
    const bodyText=await readBody(req);
    if(method!=="GET"){
@@ -202,7 +515,9 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    const idem=String(req.headers["x-idempotency-key"]??"");
    if(method!=="GET" && !IDEMPOTENCY_KEY.test(idem))throw new Error("API_IDEMPOTENCY_KEY_INVALID");
    const gateway=new ApiGatewayRepository(deps.db);
-   const dedupe=method==="GET"?null:await gateway.reserveOrReplay({organizationId,key:idem,requestHash,route:path,expiresAt:new Date(Date.now()+86400000).toISOString()});
+   const isConstructionCommand=r[0].startsWith("construction-command");
+   const isMediaUploadIntent=r[0]==="construction-media-upload-intent";
+   const dedupe=method==="GET"||isConstructionCommand||isMediaUploadIntent?null:await gateway.reserveOrReplay({organizationId,key:idem,requestHash,route:path,expiresAt:new Date(Date.now()+86400000).toISOString()});
    if(dedupe?.status==="conflict")throw new Error("API_IDEMPOTENCY_CONFLICT");
    if(dedupe?.status==="replay"){
      if(r[0]==="tontine-groups"&&method==="POST"){
@@ -219,7 +534,196 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      res.statusCode=dedupe.statusCode??200;json(res,res.statusCode,{ok:true,replayed:true,requestId:dedupe.requestId},correlationId);return;
    }
    let data:unknown;
-   if(r[0].startsWith("tontine-")){
+   if(r[0]==="construction-media-upload-intent"){
+     if(method!=="POST")throw new Error("BTP_MEDIA_UPLOAD_METHOD_NOT_ALLOWED");
+     if(!deps.objectStorage)throw new Error("OBJECT_STORAGE_NOT_CONFIGURED");
+     const projectId=String(r[1]??"");
+     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId))throw new Error("CONSTRUCTION_PROJECT_ID_INVALID");
+     const payload=body as Record<string,unknown>;
+     const mediaType=String(payload.mediaType??"");
+     const title=String(payload.title??"").trim();
+     const declaredMimeType=String(payload.declaredMimeType??"").trim().toLowerCase();
+     const declaredByteSize=Number(payload.declaredByteSize);
+     const limits:Record<string,number>={"image/jpeg":20*1024*1024,"image/png":20*1024*1024,"image/webp":20*1024*1024,"video/mp4":512*1024*1024,"video/webm":512*1024*1024,"model/gltf-binary":100*1024*1024,"model/gltf+json":20*1024*1024,"application/pdf":100*1024*1024};
+     const allowed:Record<string,string[]>={photo:["image/jpeg","image/png","image/webp"],video:["video/mp4","video/webm"],model_3d:["model/gltf-binary","model/gltf+json"],plan:["application/pdf"]};
+     const maxByteSize=limits[declaredMimeType];
+     if(!allowed[mediaType]?.includes(declaredMimeType)||maxByteSize===undefined||title.length<1||title.length>180||!Number.isSafeInteger(declaredByteSize)||declaredByteSize<1||declaredByteSize>maxByteSize)throw new Error("BTP_MEDIA_UPLOAD_INTENT_INPUT_INVALID");
+     const now=(deps.now??(()=>new Date()))();
+     const intentId=randomUUID();
+     const objectKey="private/"+auth.tenantId+"/"+organizationId+"/"+projectId+"/"+intentId;
+     const expiresAt=new Date(now.getTime()+10*60_000).toISOString();
+     const client=await deps.syncClient();
+     let intent:Record<string,unknown>|undefined;
+     try{
+       await client.query("BEGIN");
+       await client.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[auth.tenantId,organizationId]);
+       const inserted=await client.query(
+         "INSERT INTO construction_client_media_upload_intents(id,tenant_id,organization_id,project_id,media_type,title,declared_mime_type,declared_byte_size,private_object_key,idempotency_key,requested_by,expires_at) "+
+         "SELECT $1,$2,$3,p.id,$5,$6,$7,$8,$9,$10,$11,$12::timestamptz FROM construction_projects p WHERE p.tenant_id=$2 AND p.organization_id=$3 AND p.id=$4 "+
+         "ON CONFLICT (tenant_id,organization_id,requested_by,idempotency_key) DO NOTHING "+
+         "RETURNING id,project_id,media_type,title,declared_mime_type,declared_byte_size,status,expires_at,private_object_key",
+         [intentId,auth.tenantId,organizationId,projectId,mediaType,title,declaredMimeType,declaredByteSize,objectKey,idem,auth.principal.userId,expiresAt]
+       );
+       if(inserted.rows[0])intent=inserted.rows[0];
+       else{
+         const existing=await client.query(
+           "SELECT id,project_id,media_type,title,declared_mime_type,declared_byte_size,status,expires_at,private_object_key FROM construction_client_media_upload_intents WHERE tenant_id=$1 AND organization_id=$2 AND requested_by=$3 AND idempotency_key=$4 FOR UPDATE",
+           [auth.tenantId,organizationId,auth.principal.userId,idem]
+         );
+         const row=existing.rows[0];
+         if(!row){
+           const project=await client.query("SELECT 1 FROM construction_projects WHERE tenant_id=$1 AND organization_id=$2 AND id=$3",[auth.tenantId,organizationId,projectId]);
+           if(!project.rows[0])throw new Error("CONSTRUCTION_PROJECT_NOT_FOUND");
+           throw new Error("BTP_MEDIA_UPLOAD_INTENT_CREATE_FAILED");
+         }
+         if(String(row.project_id)!==projectId||String(row.media_type)!==mediaType||String(row.title)!==title||String(row.declared_mime_type)!==declaredMimeType||Number(row.declared_byte_size)!==declaredByteSize)throw new Error("API_IDEMPOTENCY_CONFLICT");
+         if(String(row.status)!=="created"||Date.parse(String(row.expires_at))<=now.getTime())throw new Error("BTP_MEDIA_UPLOAD_INTENT_NOT_ACTIVE");
+         intent=row;
+       }
+       await client.query("COMMIT");
+     }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
+     finally{client.release?.();}
+     const presigner=createS3CompatiblePresigner(deps.objectStorage,()=>now);
+     const upload=presigner.presignUpload({objectKey:String(intent?.private_object_key??objectKey),contentType:declaredMimeType,expiresInSeconds:120});
+     data={intent:{id:intent?.id,projectId:intent?.project_id,mediaType:intent?.media_type,title:intent?.title,declaredMimeType:intent?.declared_mime_type,declaredByteSize:intent?.declared_byte_size,status:intent?.status,expiresAt:intent?.expires_at},upload:{url:upload.url,method:upload.method,expiresAt:upload.expiresAt,requiredHeaders:upload.requiredHeaders}};
+   }else if(r[0]==="construction-client-access-grant"||r[0]==="construction-client-access-revoke"){
+     if(method!=="POST")throw new Error("BTP_CLIENT_ACCESS_METHOD_NOT_ALLOWED");
+     const projectId=String(r[1]??"");
+     const subjectId=r[0]==="construction-client-access-revoke"?String(r[2]??""):String((body as Record<string,unknown>).clientSubjectId??"");
+     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId)||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(subjectId))throw new Error("BTP_CLIENT_ACCESS_IDENTIFIER_INVALID");
+     const reason=String((body as Record<string,unknown>).reason??"").trim();
+     if(reason.length<3||reason.length>1000)throw new Error("BTP_CLIENT_ACCESS_REASON_REQUIRED");
+     const client=await deps.syncClient();
+     try{
+       await client.query("BEGIN");
+       await client.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[auth.tenantId,organizationId]);
+       if(r[0]==="construction-client-access-grant"){
+         const membership=await client.query(
+           "SELECT 1 FROM identity_organization_memberships om JOIN identity_subjects s ON s.id=om.subject_id WHERE om.subject_id=$1 AND om.tenant_id=$2 AND om.organization_id=$3 AND om.status='active' AND om.revoked_at IS NULL AND s.status='active' LIMIT 1",
+           [subjectId,auth.tenantId,organizationId]
+         );
+         if(!membership.rows[0])throw new Error("BTP_CLIENT_IDENTITY_NOT_ACTIVE_IN_ORGANIZATION");
+         const rawUntil=(body as Record<string,unknown>).validUntil;
+         let validUntil:string|null=null;
+         if(rawUntil!==undefined&&rawUntil!==null&&rawUntil!==""){
+           if(typeof rawUntil!=="string"||!Number.isFinite(Date.parse(rawUntil))||Date.parse(rawUntil)<=Date.now())throw new Error("BTP_CLIENT_ACCESS_EXPIRY_INVALID");
+           validUntil=new Date(rawUntil).toISOString();
+         }
+         const granted=await client.query(
+           `INSERT INTO construction_client_project_access(id,tenant_id,organization_id,project_id,client_subject_id,status,valid_from,valid_until,granted_by,revoked_at)
+            SELECT $1,$2,$3,p.id,$4,'active',now(),$5,$6,NULL
+              FROM construction_projects p
+             WHERE p.tenant_id=$2 AND p.organization_id=$3 AND p.id=$7
+            ON CONFLICT (tenant_id,organization_id,project_id,client_subject_id)
+            DO UPDATE SET status='active',valid_from=now(),valid_until=EXCLUDED.valid_until,granted_by=EXCLUDED.granted_by,revoked_at=NULL
+            RETURNING id,project_id,client_subject_id,status,valid_from,valid_until`,
+           [randomUUID(),auth.tenantId,organizationId,subjectId,validUntil,auth.principal.userId,projectId]
+         );
+         if(!granted.rows[0])throw new Error("CONSTRUCTION_PROJECT_NOT_FOUND");
+         await client.query("INSERT INTO construction_client_access_audit(id,tenant_id,organization_id,project_id,client_subject_id,actor_id,action,reason) VALUES ($1,$2,$3,$4,$5,$6,'grant',$7)",[randomUUID(),auth.tenantId,organizationId,projectId,subjectId,auth.principal.userId,reason]);
+         data={access:granted.rows[0]};
+       }else{
+         const revoked=await client.query(
+           "UPDATE construction_client_project_access SET status='revoked',revoked_at=now() WHERE tenant_id=$1 AND organization_id=$2 AND project_id=$3 AND client_subject_id=$4 AND status='active' AND revoked_at IS NULL RETURNING id,project_id,client_subject_id,status,revoked_at",
+           [auth.tenantId,organizationId,projectId,subjectId]
+         );
+         if(!revoked.rows[0])throw new Error("BTP_CLIENT_ACCESS_NOT_FOUND");
+         await client.query("INSERT INTO construction_client_access_audit(id,tenant_id,organization_id,project_id,client_subject_id,actor_id,action,reason) VALUES ($1,$2,$3,$4,$5,$6,'revoke',$7)",[randomUUID(),auth.tenantId,organizationId,projectId,subjectId,auth.principal.userId,reason]);
+         data={access:revoked.rows[0]};
+       }
+       await client.query("COMMIT");
+     }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
+     finally{client.release?.();}
+   }else if(r[0]==="construction-client-progress-publish"){
+     if(method!=="POST")throw new Error("BTP_CLIENT_PROGRESS_METHOD_NOT_ALLOWED");
+     const projectId=String(r[1]??"");
+     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId))throw new Error("CONSTRUCTION_PROJECT_ID_INVALID");
+     const payload=body as Record<string,unknown>;
+     const title=String(payload.title??"").trim(),summary=String(payload.summary??"").trim();
+     const milestone=payload.milestoneCode==null?"":String(payload.milestoneCode).trim();
+     const siteId=payload.siteId==null||payload.siteId===""?null:String(payload.siteId);
+     const progressPercent=Number(payload.progressPercent);
+     if(title.length<1||title.length>180||summary.length<1||summary.length>4000||!Number.isFinite(progressPercent)||progressPercent<0||progressPercent>100)throw new Error("BTP_CLIENT_PROGRESS_PAYLOAD_INVALID");
+     if(milestone.length>64)throw new Error("BTP_CLIENT_PROGRESS_MILESTONE_INVALID");
+     if(siteId&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(siteId))throw new Error("BTP_CLIENT_PROGRESS_SITE_INVALID");
+     const client=await deps.syncClient();
+     try{
+       await client.query("BEGIN");
+       await client.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[auth.tenantId,organizationId]);
+       const published=await client.query(
+         `INSERT INTO construction_client_progress_publications(id,tenant_id,organization_id,project_id,site_id,milestone_code,title,summary,progress_percent,published_by)
+          SELECT $1,$2,$3,p.id,$5,$6,$7,$8,$9,$10
+            FROM construction_projects p
+           WHERE p.tenant_id=$2 AND p.organization_id=$3 AND p.id=$4
+             AND ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM construction_sites s WHERE s.tenant_id=$2 AND s.organization_id=$3 AND s.project_id=p.id AND s.id=$5))
+          RETURNING id,project_id,site_id,milestone_code,title,summary,progress_percent,published_at,revision`,
+         [randomUUID(),auth.tenantId,organizationId,projectId,siteId,milestone||null,title,summary,progressPercent,auth.principal.userId]
+       );
+       if(!published.rows[0])throw new Error("CONSTRUCTION_PROJECT_OR_SITE_NOT_FOUND");
+       data={publication:published.rows[0]};
+       await client.query("COMMIT");
+     }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
+     finally{client.release?.();}
+   }else if(r[0]==="construction-client-request"){
+     if(method!=="POST")throw new Error("BTP_CLIENT_REQUEST_METHOD_NOT_ALLOWED");
+     const projectId=String(r[1]??"");
+     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId))throw new Error("CONSTRUCTION_PROJECT_ID_INVALID");
+     const requestType=String((body as Record<string,unknown>).requestType??"observation");
+     const subject=String((body as Record<string,unknown>).subject??"").trim();
+     const message=String((body as Record<string,unknown>).message??"").trim();
+     if(!["question","observation","change_request","reservation"].includes(requestType))throw new Error("BTP_CLIENT_REQUEST_TYPE_INVALID");
+     if(subject.length<1||subject.length>180||message.length<1||message.length>4000)throw new Error("BTP_CLIENT_REQUEST_CONTENT_INVALID");
+     const client=await deps.syncClient();
+     try{
+       await client.query("BEGIN");
+       await client.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true),set_config('tpay.subject_id',$3,true)",[auth.tenantId,organizationId,auth.principal.userId]);
+       const inserted=await client.query(
+         `INSERT INTO construction_client_requests(id,tenant_id,organization_id,project_id,client_subject_id,request_type,subject,message,idempotency_key)
+          SELECT $1,$2,$3,a.project_id,$4,$5,$6,$7,$8
+            FROM construction_client_project_access a
+           WHERE a.tenant_id=$2 AND a.organization_id=$3 AND a.project_id=$9
+             AND a.client_subject_id=$4 AND a.status='active' AND a.revoked_at IS NULL
+             AND a.valid_from<=now() AND (a.valid_until IS NULL OR a.valid_until>now())
+          ON CONFLICT (tenant_id,organization_id,client_subject_id,idempotency_key) DO NOTHING
+          RETURNING id,project_id,request_type,subject,message,status,created_at`,
+         [randomUUID(),auth.tenantId,organizationId,auth.principal.userId,requestType,subject,message,idem,projectId]
+       );
+       if(inserted.rows[0]){
+         data={request:inserted.rows[0]};
+       }else{
+         const existing=await client.query("SELECT id,project_id,request_type,subject,message,status,created_at FROM construction_client_requests WHERE tenant_id=$1 AND organization_id=$2 AND client_subject_id=$3 AND idempotency_key=$4",[auth.tenantId,organizationId,auth.principal.userId,idem]);
+         if(!existing.rows[0])throw new Error("BTP_CLIENT_PROJECT_ACCESS_DENIED");
+         data={request:existing.rows[0],replayed:true};
+       }
+       await client.query("COMMIT");
+     }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
+     finally{client.release?.();}
+   }else if(r[0]==="construction-command"||r[0]==="construction-command-approve"){
+     if(method!=="POST")throw new Error("BTP_COMMAND_METHOD_NOT_ALLOWED");
+     if(!deps.constructionCommands)throw new Error("BTP_COMMAND_SERVICE_NOT_CONFIGURED");
+     if(!/^[A-Za-z0-9._:-]{16,128}$/.test(idem))throw new Error("BTP_COMMAND_IDEMPOTENCY_KEY_INVALID");
+     const principal:ConstructionCommandPrincipal={
+       tenantId:auth.tenantId,
+       organizationId,
+       actorId:auth.actorId??auth.principal.userId,
+       sessionId:auth.principal.sessionId,
+       permissions:auth.principal.permissions,
+       authenticatedAt:new Date(auth.session.createdAt).toISOString(),
+       ...(auth.mfaVerifiedAt?{mfaVerifiedAt:auth.mfaVerifiedAt}:{})
+     };
+     if(r[0]==="construction-command"){
+       const instruction=(body as Record<string,unknown>).instruction;
+       if(typeof instruction!=="string"||!instruction.trim()||instruction.length>4000)throw new Error("BTP_COMMAND_INSTRUCTION_INVALID");
+       data=await deps.constructionCommands.handle(instruction,principal,idem,[]);
+     }else{
+       if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(r[1]))throw new Error("BTP_COMMAND_ID_INVALID");
+       const payloadSha256=(body as Record<string,unknown>).payloadSha256;
+       const reason=(body as Record<string,unknown>).reason;
+       if(typeof payloadSha256!=="string"||!/^[a-f0-9]{64}$/.test(payloadSha256))throw new Error("BTP_COMMAND_PAYLOAD_HASH_INVALID");
+       if(typeof reason!=="string"||!reason.trim()||reason.length>1000)throw new Error("BTP_COMMAND_APPROVAL_REASON_INVALID");
+       data=await deps.constructionCommands.approve(r[1],payloadSha256,reason,principal);
+     }
+   } else if(r[0].startsWith("tontine-")){
      const client=await deps.syncClient();
      const now=(deps.now??(()=>new Date()))().toISOString();
      try{
@@ -543,6 +1047,6 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    if(dedupe?.status==="reserved")await gateway.completeIdempotency({requestId:dedupe.requestId,state:"succeeded",responseHash:canonicalRequestHash("RESPONSE",path,JSON.stringify(response)),statusCode:200});
    await gateway.audit({organizationId,requestId:dedupe?.requestId??correlationId,route:path,actorId:auth.principal.userId,authClass:"member",outcome:"accepted",correlationId,metadata:JSON.stringify({method,path})});
    json(res,200,response,correlationId);
-  }catch(error){const status=String(error).startsWith("Error: FORBIDDEN")?403:400;json(res,status,buildApiError(error,correlationId),correlationId);}
+  }catch(error){const message=String(error);const status=message.includes("BTP_AI_PERMISSION_DENIED")||message.includes("BTP_AI_FRESH_MFA_REQUIRED")||message.startsWith("Error: FORBIDDEN")?403:message.includes("BTP_COMMAND_SERVICE_NOT_CONFIGURED")||message.includes("OBJECT_STORAGE_NOT_CONFIGURED")?503:message.includes("BTP_AI_RATE_LIMITED")||message.includes("BTP_AI_ORGANIZATION_RATE_LIMITED")?429:message.includes("IDEMPOTENCY_COLLISION")||message.includes("REQUEST_REPLAY")||message.includes("VERSION_CONFLICT")||message.includes("COMMAND_NOT_PENDING")?409:message.includes("METHOD_NOT_ALLOWED")?405:400;json(res,status,buildApiError(error,correlationId),correlationId);}
  });
 }

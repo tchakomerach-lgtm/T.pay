@@ -1,9 +1,16 @@
 export type SchoolRealtimeEvent={
- id:string; tenantId:string; organizationId:string; type:"student.changed"|"attendance.changed"|"work_item.changed"|"service_request.changed"|"sync.accepted"|"sync.pending";
+ id:string; tenantId:string; organizationId:string; type:"student.changed"|"attendance.changed"|"work_item.changed"|"service_request.changed"|"sync.accepted"|"sync.pending"|"construction.project.created"|"construction.project.updated"|"construction.site.created"|"construction.site.updated"|"construction.task.created"|"construction.task.updated"|"construction.site_diary.recorded";
  occurredAt:string; entityId:string; version:number; data:Record<string,unknown>; streamSequence?:string;
 };
+export const EDUCATION_REALTIME_EVENT_TYPES = [
+ "student.changed","attendance.changed","work_item.changed","service_request.changed","sync.accepted","sync.pending"
+] as const;
+export const CONSTRUCTION_REALTIME_EVENT_TYPES = [
+ "construction.project.created","construction.project.updated","construction.site.created","construction.site.updated",
+ "construction.task.created","construction.task.updated","construction.site_diary.recorded"
+] as const;
 export type SchoolRealtimeMessage={kind:"event";event:SchoolRealtimeEvent}|{kind:"resync_required";reason:"QUEUE_OVERFLOW"|"CURSOR_EXPIRED";lastEventId:string|null};
-export type SchoolSubscriber={id:string;tenantId:string;organizationId:string;send(message:SchoolRealtimeMessage):void;close():void};
+export type SchoolSubscriber={id:string;tenantId:string;organizationId:string;eventTypes?:readonly SchoolRealtimeEvent["type"][];send(message:SchoolRealtimeMessage):void;close():void};
 export class SchoolRealtimeHub{
  private subscribers=new Map<string,SchoolSubscriber>();
  private readonly maxQueue:number;
@@ -18,6 +25,7 @@ export class SchoolRealtimeHub{
  publish(event:SchoolRealtimeEvent):void{
   for(const [id,sub] of this.subscribers){
    if(sub.tenantId!==event.tenantId||sub.organizationId!==event.organizationId)continue;
+   if(sub.eventTypes&&!sub.eventTypes.includes(event.type))continue;
    const depth=(this.queues.get(id)??0)+1;
    if(depth>this.maxQueue){
     sub.send({kind:"resync_required",reason:"QUEUE_OVERFLOW",lastEventId:event.id});

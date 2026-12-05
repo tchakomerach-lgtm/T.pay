@@ -1,14 +1,27 @@
 import { createServer as createHttpsServer } from "node:https";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import pg, { type Pool, type PoolClient, type QueryResultRow } from "pg";
 import type { IncomingMessage, Server, RequestListener } from "node:http";
 import { DeviceTrustRepository } from "../../../packages/api-gateway/src/auth-device.js";
-import { resolveCommunityTontineIdentity } from "../../../packages/identity/src/postgres-runtime.js";
+import { resolveCommunityTontineIdentity, resolveOrganizationDomainIdentity } from "../../../packages/identity/src/postgres-runtime.js";
+import { AiCore } from "../../../packages/ai/src/ai-core.js";
+import { AiProviderRegistry } from "../../../packages/ai/src/provider.js";
+import { AiToolRegistry } from "../../../packages/ai/src/tool-registry.js";
+import { OpenAiResponsesProvider } from "../../../packages/ai/src/openai-responses-provider.js";
+import { AiCoreConstructionIntentPlanner } from "../../../packages/ai/src/construction-command-planner.js";
+import { ConstructionNaturalLanguageCommandService } from "../../../packages/construction/src/natural-language-command.js";
+import { ConstructionCommandGovernance } from "../../../packages/construction/src/command-governance.js";
+import { PostgresConstructionCommandStore } from "../../../packages/construction/src/postgres-command-store.js";
+import { PostgresConstructionCommandExecutor } from "../../../packages/construction/src/postgres-command-executor.js";
+import { PostgresConstructionContextRepository } from "../../../packages/construction/src/postgres-context-repository.js";
 import { createSchoolApiServer } from "../../../packages/education/src/education-http.js";
+import type { S3CompatibleStorageConfig } from "../../../packages/storage/src/s3-compatible-presigner.js";
 import type { PostgresTransactionClient } from "../../../packages/education/src/postgres-sync-fabric.js";
 import { PostgresSchoolRealtimeStore } from "../../../packages/education/src/postgres-realtime-store.js";
 import { SchoolRealtimeHub } from "../../../packages/education/src/school-realtime.js";
+import { createConstructionOutboxDispatcherFromEnv } from "./construction-outbox-dispatcher.js";
 import type { Permission } from "../../../packages/security/src/policy.js";
 
 const REQUIRED_ENV=["TPAY_DATABASE_URL","TPAY_TLS_KEY_FILE","TPAY_TLS_CERT_FILE"] as const;
@@ -18,7 +31,14 @@ const permissionSet=new Set<Permission>([
   "community.tontine.read","community.groups.manage","community.members.manage","community.admission.decide",
   "community.contribution.initiate","community.governance.propose","community.governance.vote",
   "community.payout.approve","community.dispute.manage",
-  "community.commission.propose.tpay","community.commission.propose.microfinance","community.commission.propose.admin"
+  "community.commission.propose.tpay","community.commission.propose.microfinance","community.commission.propose.admin",
+  "btp.dashboard.read","btp.project.read","btp.site.read","btp.schedule.read","btp.realtime.read","btp.ai.use","btp.ai.command.approve","btp.project.manage","btp.schedule.manage","btp.site.manage",
+  "btp.purchase.request","btp.purchase.approve","btp.purchase.read","btp.purchase.manage","btp.inventory.read","btp.inventory.move","btp.equipment.read","btp.equipment.maintain","btp.cost.manage","btp.invoice.prepare","btp.invoice.approve","btp.client.portal.read","btp.client.request.create","btp.client.access.manage","btp.client.progress.publish","btp.media.upload.create"
+]);
+
+const CONSTRUCTION_PERMISSIONS=new Set<Permission>([
+  "btp.dashboard.read","btp.project.read","btp.site.read","btp.schedule.read","btp.realtime.read","btp.ai.use","btp.ai.command.approve","btp.project.manage","btp.schedule.manage","btp.site.manage",
+  "btp.purchase.request","btp.purchase.approve","btp.purchase.read","btp.purchase.manage","btp.inventory.read","btp.inventory.move","btp.equipment.read","btp.equipment.maintain","btp.cost.manage","btp.invoice.prepare","btp.invoice.approve","btp.client.portal.read","btp.client.request.create","btp.media.upload.create"
 ]);
 
 export interface RuntimeConfig{
@@ -28,6 +48,7 @@ export interface RuntimeConfig{
   host:string;
   port:number;
   webOrigins:readonly string[];
+  objectStorage?:S3CompatibleStorageConfig;
 }
 
 export function readRuntimeConfig(source=process.env):RuntimeConfig{
@@ -42,13 +63,26 @@ export function readRuntimeConfig(source=process.env):RuntimeConfig{
       throw new Error("TPAY_WEB_ORIGIN_HTTPS_REQUIRED");
     }
   }
+  const storageKeys=["TPAY_OBJECT_STORAGE_ENDPOINT","TPAY_OBJECT_STORAGE_BUCKET","TPAY_OBJECT_STORAGE_REGION","TPAY_OBJECT_STORAGE_ACCESS_KEY_ID","TPAY_OBJECT_STORAGE_SECRET_ACCESS_KEY"] as const;
+  const storageConfigured=storageKeys.some(name=>Boolean(source[name]?.trim()));
+  if(storageConfigured&&storageKeys.some(name=>!source[name]?.trim()))throw new Error("TPAY_OBJECT_STORAGE_CONFIGURATION_INCOMPLETE");
   return {
     databaseUrl:source.TPAY_DATABASE_URL!.trim(),
     tlsKeyFile:source.TPAY_TLS_KEY_FILE!.trim(),
     tlsCertFile:source.TPAY_TLS_CERT_FILE!.trim(),
     host:source.TPAY_API_HOST?.trim()||"0.0.0.0",
     port,
-    webOrigins
+    webOrigins,
+    ...(source.TPAY_OBJECT_STORAGE_ENDPOINT?.trim()||source.TPAY_OBJECT_STORAGE_BUCKET?.trim()||source.TPAY_OBJECT_STORAGE_REGION?.trim()||source.TPAY_OBJECT_STORAGE_ACCESS_KEY_ID?.trim()||source.TPAY_OBJECT_STORAGE_SECRET_ACCESS_KEY?{
+      objectStorage:{
+        endpoint:source.TPAY_OBJECT_STORAGE_ENDPOINT?.trim()??"",
+        bucket:source.TPAY_OBJECT_STORAGE_BUCKET?.trim()??"",
+        region:source.TPAY_OBJECT_STORAGE_REGION?.trim()??"",
+        accessKeyId:source.TPAY_OBJECT_STORAGE_ACCESS_KEY_ID?.trim()??"",
+        secretAccessKey:source.TPAY_OBJECT_STORAGE_SECRET_ACCESS_KEY??"",
+        ...(source.TPAY_OBJECT_STORAGE_SESSION_TOKEN?{sessionToken:source.TPAY_OBJECT_STORAGE_SESSION_TOKEN}:{})
+      }
+    }:{})
   };
 }
 
@@ -92,6 +126,7 @@ async function authenticateFactory(pool:Pool){
         expiresAt:validated.expiresAt
       });
       return {
+        actorId:validated.actorId,
         principal:{
           userId:identity.subjectId,
           organizationId:identity.organizationId,
@@ -107,6 +142,34 @@ async function authenticateFactory(pool:Pool){
           expiresAt:identity.expiresAt,
           assurance:identity.assurance
         }
+      };
+    }
+    if(requestPath==="/v1/construction"||requestPath.startsWith("/v1/construction/")){
+      const identity=await resolveOrganizationDomainIdentity(pool,{
+        sessionId:validated.sessionId,
+        actorId:validated.actorId,
+        organizationId:validated.organizationId,
+        issuedAt:validated.issuedAt,
+        expiresAt:validated.expiresAt
+      },"construction",CONSTRUCTION_PERMISSIONS);
+      return {
+        actorId:validated.actorId,
+        principal:{
+          userId:identity.subjectId,
+          organizationId:identity.organizationId,
+          permissions:identity.permissions,
+          sessionId:identity.sessionId
+        },
+        tenantId:identity.tenantId,
+        session:{
+          sessionId:identity.sessionId,
+          userId:identity.subjectId,
+          organizationId:identity.organizationId,
+          createdAt:identity.issuedAt,
+          expiresAt:identity.expiresAt,
+          assurance:identity.assurance
+        },
+        ...(identity.assurance==="step_up"?{mfaVerifiedAt:new Date(identity.issuedAt).toISOString()}: {})
       };
     }
     const actor=await pool.query(
@@ -146,7 +209,7 @@ async function authenticateFactory(pool:Pool){
  * Provision TPAY_DATABASE_URL as a least-privilege runtime credential.
  * Apply schema changes separately with TPAY_MIGRATION_DATABASE_URL via npm run db:migrate.
  */
-export async function buildProductionApiServer(config:RuntimeConfig):Promise<{server:Server;pool:Pool}>{
+export async function buildProductionApiServer(config:RuntimeConfig):Promise<{server:Server;pool:Pool;stopOutbox:()=>Promise<void>}>{
   const tlsKey=await readFile(config.tlsKeyFile);
   const tlsCert=await readFile(config.tlsCertFile);
   const localInsecureDb=process.env.TPAY_ALLOW_INSECURE_LOCAL_DB==="true" && process.env.TPAY_ALLOW_LOCAL_TEST_SEED==="true";
@@ -159,13 +222,48 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
   try{
     await pool.query("SELECT 1");
     const authenticate=await authenticateFactory(pool);
+    let constructionCommands: {
+      handle: ConstructionNaturalLanguageCommandService["handle"];
+      approve: ConstructionCommandGovernance["approve"];
+    } | undefined;
+    if(process.env.TPAY_BTP_AI_ENABLED==="true"){
+      const apiKey=process.env.OPENAI_API_KEY?.trim();
+      const model=process.env.TPAY_BTP_AI_MODEL?.trim();
+      if(!apiKey||!model)throw new Error("TPAY_BTP_AI_CONFIGURATION_REQUIRED");
+      const providers=new AiProviderRegistry();
+      providers.register(new OpenAiResponsesProvider({apiKey,timeoutMs:20000,maxResponseBytes:1_000_000}));
+      const aiCore=new AiCore(providers,new AiToolRegistry(),[],{
+        maxAgentHops:1,allowedProviders:["openai"],defaultMaxOutputTokens:700
+      });
+      const planner=new AiCoreConstructionIntentPlanner(aiCore,model);
+      const store=new PostgresConstructionCommandStore(pool);
+      const contextRepository=new PostgresConstructionContextRepository(pool);
+      const governance=new ConstructionCommandGovernance(store,new PostgresConstructionCommandExecutor(),{
+        now:()=>new Date(),
+        newId:randomUUID,
+        newIdempotencyKey:()=>"btp-ai-idem-"+randomUUID(),
+        maxPayloadBytes:8192,
+        planLifetimeMs:15*60_000,
+        maxMfaAgeMs:5*60_000
+      });
+      const service=new ConstructionNaturalLanguageCommandService(planner,governance,store);
+      constructionCommands={
+        handle:(instruction,principal,requestId)=>service.handle(
+          instruction,principal,requestId,()=>contextRepository.getAuthorizedFacts(principal)
+        ),
+        approve:governance.approve.bind(governance)
+      };
+    }
     const realtime=new SchoolRealtimeHub(Number(process.env.TPAY_REALTIME_QUEUE_LIMIT??"100"));
+    const outboxDispatcher=createConstructionOutboxDispatcherFromEnv(pool,realtime);
     const server=createSchoolApiServer({
       db:pool,
       authenticate,
       syncClient:()=>new PooledTransactionClient(pool),
       realtime,
       corsOrigins:config.webOrigins,
+      ...(config.objectStorage?{objectStorage:config.objectStorage}:{}),
+      ...(constructionCommands?{constructionCommands}:{}),
       realtimeStore:{
         append:async(event)=>{
           const client=new PooledTransactionClient(pool);
@@ -193,7 +291,10 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
         return server;
       }
     });
-    return {server,pool};
+    if(outboxDispatcher){
+      outboxDispatcher.start();
+    }
+    return {server,pool,stopOutbox:()=>outboxDispatcher?.stop()??Promise.resolve()};
   }catch(error){
     await pool.end();
     throw error;
@@ -202,8 +303,9 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
 
 export async function startProductionApi():Promise<void>{
   const config=readRuntimeConfig();
-  const {server,pool}=await buildProductionApiServer(config);
+  const {server,pool,stopOutbox}=await buildProductionApiServer(config);
   const shutdown=async(signal:string)=>{
+    await stopOutbox();
     server.close();
     await pool.end();
     process.exit(signal==="SIGINT"?130:143);
