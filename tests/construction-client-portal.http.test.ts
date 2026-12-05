@@ -43,7 +43,7 @@ test("client portal lists only projects explicitly attributed to authenticated s
   assert.ok(queries.some(q=>q.sql.includes("set_config('tpay.subject_id'")&&q.values?.[0]===subjectId));
   const portalQuery=queries.find(q=>q.sql.includes("LEFT JOIN LATERAL"));
   assert.deepEqual(portalQuery?.values,[tenantId,organizationId,subjectId]);
-  assert.match(portalQuery?.sql??"",/a.client_subject_id=$3/);
+  assert.match(portalQuery?.sql??"",/a\\.client_subject_id=\\$3/);
   assert.match(portalQuery?.sql??"",/a.status='active'/);
  }finally{
   await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));
@@ -68,7 +68,7 @@ test("client project detail returns not found when authenticated subject has no 
   assert.equal(response.status,404);
   const scoped=queries.find(q=>q.sql.includes("FROM construction_client_project_access a"));
   assert.deepEqual(scoped?.values,[tenantId,organizationId,subjectId,projectId]);
-  assert.match(scoped?.sql??"",/a.client_subject_id=$3/);
+  assert.match(scoped?.sql??"",/a\\.client_subject_id=\\$3/);
   assert.match(scoped?.sql??"",/a.project_id=$4/);
  }finally{
   await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));
