@@ -91,3 +91,57 @@ test("client portal routes deny a professional-only principal",async()=>{
   await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));
  }
 });
+
+
+test("authorized site manager can publish a verified progress snapshot for a project",async()=>{
+ const statements:Array<{sql:string;values?:unknown[]}>=[];
+ const publicationId="55555555-5555-4555-8555-555555555555";
+ const server=createSchoolApiServer({
+  db:{async query(sql:string,values?:unknown[]){return {rows:sql.includes("INSERT INTO api_request_deduplication")?[{id:"66666666-6666-4666-8666-666666666666"}]:[],rowCount:1};}} as never,
+  authenticate:auth(["btp.client.progress.publish"]),
+  async syncClient(){return {
+   async query(sql:string,values?:unknown[]){
+    statements.push(values===undefined?{sql}:{sql,values});
+    if(sql.includes("INSERT INTO construction_client_progress_publications"))return {rows:[{id:publicationId,project_id:projectId,progress_percent:"42.50"}],rowCount:1};
+    return {rows:[],rowCount:1};
+   },release(){}
+  } as never;}
+ });
+ const port=await listen(server);
+ try{
+  const response=await fetch("http://127.0.0.1:"+port+"/v1/construction/projects/"+projectId+"/client-progress",{
+   method:"POST",headers:{authorization:"Bearer test-session","content-type":"application/json","x-idempotency-key":"btp-client-progress-0001"},
+   body:JSON.stringify({title:"Murs du rez-de-chaussée",summary:"Maçonnerie contrôlée par le conducteur de travaux.",progressPercent:42.5})
+  });
+  assert.equal(response.status,200);
+  const body=await response.json() as {data:{publication:{id:string;progress_percent:string}}};
+  assert.equal(body.data.publication.id,publicationId);
+  assert.ok(statements.some(q=>q.sql.includes("INSERT INTO construction_client_progress_publications")&&q.values?.[3]===projectId&&q.values?.[8]===42.5));
+ }finally{await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
+});
+
+test("client project access grant verifies an active organization identity and records audit",async()=>{
+ const statements:Array<{sql:string;values?:unknown[]}>=[];
+ const server=createSchoolApiServer({
+  db:{async query(sql:string){return {rows:sql.includes("INSERT INTO api_request_deduplication")?[{id:"77777777-7777-4777-8777-777777777777"}]:[],rowCount:1};}} as never,
+  authenticate:auth(["btp.client.access.manage"]),
+  async syncClient(){return {
+   async query(sql:string,values?:unknown[]){
+    statements.push(values===undefined?{sql}:{sql,values});
+    if(sql.includes("FROM identity_organization_memberships"))return {rows:[{ok:1}],rowCount:1};
+    if(sql.includes("INSERT INTO construction_client_project_access"))return {rows:[{id:"88888888-8888-4888-8888-888888888888",project_id:projectId,client_subject_id:subjectId,status:"active"}],rowCount:1};
+    return {rows:[],rowCount:1};
+   },release(){}
+  } as never;}
+ });
+ const port=await listen(server);
+ try{
+  const response=await fetch("http://127.0.0.1:"+port+"/v1/construction/projects/"+projectId+"/client-access",{
+   method:"POST",headers:{authorization:"Bearer test-session","content-type":"application/json","x-idempotency-key":"btp-client-access-0001"},
+   body:JSON.stringify({clientSubjectId:subjectId,reason:"Contrat client signé et attribution confirmée"})
+  });
+  assert.equal(response.status,200);
+  assert.ok(statements.some(q=>q.sql.includes("FROM identity_organization_memberships")&&q.values?.[0]===subjectId));
+  assert.ok(statements.some(q=>q.sql.includes("INSERT INTO construction_client_access_audit")&&q.values?.[4]===subjectId));
+ }finally{await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
+});
