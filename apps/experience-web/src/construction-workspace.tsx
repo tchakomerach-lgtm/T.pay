@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { TPayApi } from "./api.js";
+import { ConstructionClientPortal } from "./construction-client-portal.js";
 
 type Project = {
   id: string; code: string; name: string; status: string; currency: string;
@@ -51,6 +52,7 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
   const [instruction, setInstruction] = useState("");
   const [commandBusy, setCommandBusy] = useState(false);
   const [commandResult, setCommandResult] = useState<string | null>(null);
+  const [clientPortalOpen, setClientPortalOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!api) return;
@@ -142,6 +144,8 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
   };
 
 
+  if (clientPortalOpen) return <ConstructionClientPortal api={api} onBack={() => setClientPortalOpen(false)} />;
+
   return <div className="content construction-workspace">
     <section className="construction-hero">
       <div>
@@ -157,7 +161,7 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
 
     <div className="construction-toolbar">
       <div><small>TABLEAU DE BORD ORGANISATIONNEL</small><h2>Vue d'ensemble</h2></div>
-      <div className="construction-toolbar-actions">
+      <div className="construction-toolbar-actions"><button type="button" onClick={() => setClientPortalOpen(true)}>Espace client ↗</button>
         <span className={"construction-live "+(streamState==="live"?"online":"")}>{streamState==="live"?"Flux en direct":streamState==="connecting"?"Connexion au flux…":streamState==="denied"?"Flux indisponible":streamState==="reconnecting"?"Reprise du flux":"Flux désactivé"}</span>
         {updatedAt && <span className="construction-updated">Mis à jour {new Date(updatedAt).toLocaleTimeString("fr-FR")}</span>}
         <button type="button" disabled={!api||loading} onClick={() => void load()}>↻ Actualiser</button>
