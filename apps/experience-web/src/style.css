@@ -554,3 +554,63 @@ header{box-shadow:0 5px 22px #102b2008;backdrop-filter:blur(18px)}
 .dark .construction-result{background:#234a38;color:#a9e6c6}
 @media(max-width:950px){.construction-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.construction-main-grid,.construction-secondary-grid{grid-template-columns:1fr}}
 @media(max-width:600px){.construction-hero{padding:21px 17px;min-height:190px}.construction-hero-mark{width:75px;height:75px;border-radius:17px}.construction-hero-mark span{font-size:22px}.construction-hero-mark i{font-size:8px}.construction-toolbar{align-items:flex-start;flex-direction:column}.construction-toolbar-actions{width:100%}.construction-metrics{gap:7px}.construction-metrics article{padding:11px;min-height:94px}.construction-metrics strong{font-size:22px}.construction-ai-actions{align-items:flex-start;flex-direction:column}.construction-ai-actions button{width:100%}}
+
+/* BTP-012 client portal: isolated customer-facing workspace */
+.construction-client-portal{animation:content-enter .35s var(--ease-out) both}
+.construction-client-hero{display:flex;align-items:center;justify-content:space-between;gap:24px;min-height:205px;padding:30px 34px;border-radius:20px;color:#fff;background:radial-gradient(circle at 80% 18%,#a5f1d055,transparent 25%),linear-gradient(115deg,#073f32,#0f8f68 68%,#48b58c);box-shadow:0 24px 48px #064c3730;overflow:hidden}
+.construction-client-hero small{letter-spacing:.16em;color:#d8f1e7}
+.construction-client-hero h1{font-size:clamp(28px,3.4vw,42px);line-height:1.08;letter-spacing:-.045em;margin:14px 0 9px}
+.construction-client-hero h1 em{font-style:normal;color:#a7efd2}
+.construction-client-hero p{max-width:580px;font-size:11px;line-height:1.6;color:#d8f1e7}
+.construction-client-orb{width:108px;height:108px;flex:0 0 108px;display:grid;place-items:center;border-radius:50%;font-size:32px;font-weight:900;color:#07563e;background:radial-gradient(circle at 28% 22%,#fff,#caffdf 22%,#5bd8a5 55%,#086b4d 82%);box-shadow:inset -12px -16px 24px #064c3750,inset 7px 7px 15px #ffffff88,0 22px 38px #003d2d66;transform:rotateX(12deg) rotateY(-18deg)}
+.construction-client-toolbar,.construction-client-section-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
+.construction-client-toolbar{margin:24px 0 14px}
+.construction-client-toolbar small,.construction-client-section-head small{color:var(--brand);letter-spacing:.12em;font-size:9px}
+.construction-client-toolbar h2{font-size:22px;margin:5px 0 0}
+.construction-client-toolbar>div:last-child{display:flex;gap:8px}
+.construction-client-toolbar button,.construction-client-request button{border:1px solid var(--line);border-radius:9px;padding:9px 12px;background:var(--surface);color:var(--brand);font-size:10px;font-weight:700}
+.construction-client-project-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.construction-client-project-card{display:flex;flex-direction:column;align-items:stretch;gap:9px;padding:17px;text-align:left;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:15px;box-shadow:var(--depth-shadow);transition:transform var(--motion-base) var(--ease-out),box-shadow var(--motion-base),border-color var(--motion-base)}
+.construction-client-project-card:hover{transform:translateY(-4px);box-shadow:var(--depth-shadow-hover);border-color:#8bc8aa}
+.construction-client-card-top{display:flex;justify-content:space-between;color:var(--brand);font-size:9px;text-transform:uppercase;letter-spacing:.08em}
+.construction-client-project-card h3{font-size:17px;margin:3px 0}
+.construction-client-project-card strong{font-size:11px;color:var(--brand)}
+.construction-client-project-card small{font-size:10px;color:var(--muted);line-height:1.5}
+.construction-client-progress{height:8px;border-radius:20px;background:#e8eee9;overflow:hidden}
+.construction-client-progress span{display:block;height:100%;border-radius:20px;background:linear-gradient(90deg,#0f8f68,#6bcda0);transition:width .35s}
+.construction-client-detail{display:grid;gap:13px}
+.construction-client-summary{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:18px;background:var(--surface);border:1px solid var(--line);border-radius:15px}
+.construction-client-summary small{font-size:9px;color:var(--brand);letter-spacing:.1em}
+.construction-client-summary h3{font-size:20px;margin:6px 0}
+.construction-client-summary p{font-size:10px;color:var(--muted)}
+.construction-client-progress-large{text-align:right;min-width:120px}
+.construction-client-progress-large strong{display:block;font-size:32px;color:var(--brand)}
+.construction-client-progress-large span{font-size:9px;color:var(--muted)}
+.construction-client-section{padding:17px;background:var(--surface);border:1px solid var(--line);border-radius:15px;box-shadow:0 5px 20px #102b2008}
+.construction-client-section-head{margin-bottom:14px}
+.construction-client-section-head h3{font-size:17px;margin:5px 0 0}
+.construction-client-section-head>span{font-size:9px;color:var(--muted)}
+.construction-client-timeline{display:grid;grid-template-columns:12px minmax(0,1fr);gap:10px;padding:12px 0;border-top:1px solid var(--line)}
+.construction-client-timeline>i{width:9px;height:9px;margin-top:4px;border-radius:50%;background:#0f8f68;box-shadow:0 0 0 4px #0f8f6818}
+.construction-client-timeline-meta{display:flex;justify-content:space-between;gap:10px}
+.construction-client-timeline-meta b{font-size:12px}
+.construction-client-timeline-meta span,.construction-client-timeline small{font-size:9px;color:var(--muted)}
+.construction-client-timeline p{font-size:10px;line-height:1.6;color:var(--muted);white-space:pre-wrap}
+.construction-client-media-row{display:flex;align-items:center;gap:11px;padding:11px 0;border-top:1px solid var(--line)}
+.construction-client-media-row>span:first-child{width:34px;height:34px;display:grid;place-items:center;border-radius:9px;background:#e8f5ed;color:var(--brand);font-size:17px}
+.construction-client-media-row>div{display:flex;flex:1;flex-direction:column;gap:4px;min-width:0}
+.construction-client-media-row b{font-size:11px}
+.construction-client-media-row small{font-size:9px;color:var(--muted)}
+.construction-client-state{padding:4px 7px;border-radius:6px;background:#e7f5ed;color:#087b55;font-size:9px}
+.construction-client-request{display:grid;gap:10px;max-width:720px}
+.construction-client-request label{display:grid;gap:5px;font-size:10px;font-weight:700;color:var(--muted)}
+.construction-client-request input,.construction-client-request select,.construction-client-request textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--canvas);color:inherit;font:inherit;font-size:11px}
+.construction-client-request button{justify-self:start;background:var(--brand);color:#fff;border:0}
+.construction-client-request button:disabled{opacity:.5}
+.construction-client-empty{padding:22px;text-align:center;border:1px dashed var(--line);border-radius:11px;color:var(--muted);font-size:11px;line-height:1.6}
+.construction-client-success{padding:10px;border-radius:9px;background:#e8f5ed;color:#087b55;font-size:10px;margin-bottom:10px}
+.construction-client-footnote{font-size:9px;line-height:1.6;color:var(--muted);margin:12px 0}
+.dark .construction-client-project-card,.dark .construction-client-summary,.dark .construction-client-section{background:var(--surface)}
+.dark .construction-client-progress{background:#34443b}
+@media(max-width:680px){.construction-client-hero{padding:22px 18px;min-height:175px}.construction-client-orb{width:70px;height:70px;flex-basis:70px;font-size:23px}.construction-client-project-grid{grid-template-columns:1fr}.construction-client-toolbar{align-items:flex-start;flex-direction:column}.construction-client-toolbar>div:last-child{width:100%;justify-content:space-between}.construction-client-summary{align-items:flex-start;flex-direction:column}.construction-client-progress-large{text-align:left}.construction-client-timeline-meta{flex-direction:column;gap:3px}}
+@media(prefers-reduced-motion:reduce){.construction-client-portal,.construction-client-project-card,.construction-client-progress span{animation:none!important;transition:none!important}}
