@@ -17,6 +17,7 @@ import { PostgresConstructionCommandStore } from "../../../packages/construction
 import { PostgresConstructionCommandExecutor } from "../../../packages/construction/src/postgres-command-executor.js";
 import { PostgresConstructionContextRepository } from "../../../packages/construction/src/postgres-context-repository.js";
 import { createSchoolApiServer } from "../../../packages/education/src/education-http.js";
+import type { S3CompatibleStorageConfig } from "../../../packages/storage/src/s3-compatible-presigner.js";
 import type { PostgresTransactionClient } from "../../../packages/education/src/postgres-sync-fabric.js";
 import { PostgresSchoolRealtimeStore } from "../../../packages/education/src/postgres-realtime-store.js";
 import { SchoolRealtimeHub } from "../../../packages/education/src/school-realtime.js";
@@ -32,7 +33,7 @@ const permissionSet=new Set<Permission>([
   "community.payout.approve","community.dispute.manage",
   "community.commission.propose.tpay","community.commission.propose.microfinance","community.commission.propose.admin",
   "btp.dashboard.read","btp.project.read","btp.site.read","btp.schedule.read","btp.realtime.read","btp.ai.use","btp.ai.command.approve","btp.project.manage","btp.schedule.manage","btp.site.manage",
-  "btp.purchase.request","btp.purchase.approve","btp.purchase.read","btp.purchase.manage","btp.inventory.read","btp.inventory.move","btp.equipment.read","btp.equipment.maintain","btp.cost.manage","btp.invoice.prepare","btp.invoice.approve","btp.client.portal.read","btp.client.request.create","btp.client.access.manage","btp.client.progress.publish"
+  "btp.purchase.request","btp.purchase.approve","btp.purchase.read","btp.purchase.manage","btp.inventory.read","btp.inventory.move","btp.equipment.read","btp.equipment.maintain","btp.cost.manage","btp.invoice.prepare","btp.invoice.approve","btp.client.portal.read","btp.client.request.create","btp.client.access.manage","btp.client.progress.publish","btp.media.upload.create"
 ]);
 
 const CONSTRUCTION_PERMISSIONS=new Set<Permission>([
@@ -47,6 +48,7 @@ export interface RuntimeConfig{
   host:string;
   port:number;
   webOrigins:readonly string[];
+  objectStorage?:S3CompatibleStorageConfig;
 }
 
 export function readRuntimeConfig(source=process.env):RuntimeConfig{
@@ -67,7 +69,17 @@ export function readRuntimeConfig(source=process.env):RuntimeConfig{
     tlsCertFile:source.TPAY_TLS_CERT_FILE!.trim(),
     host:source.TPAY_API_HOST?.trim()||"0.0.0.0",
     port,
-    webOrigins
+    webOrigins,
+    ...(source.TPAY_OBJECT_STORAGE_ENDPOINT?.trim()||source.TPAY_OBJECT_STORAGE_BUCKET?.trim()||source.TPAY_OBJECT_STORAGE_REGION?.trim()||source.TPAY_OBJECT_STORAGE_ACCESS_KEY_ID?.trim()||source.TPAY_OBJECT_STORAGE_SECRET_ACCESS_KEY?{
+      objectStorage:{
+        endpoint:source.TPAY_OBJECT_STORAGE_ENDPOINT?.trim()??"",
+        bucket:source.TPAY_OBJECT_STORAGE_BUCKET?.trim()??"",
+        region:source.TPAY_OBJECT_STORAGE_REGION?.trim()??"",
+        accessKeyId:source.TPAY_OBJECT_STORAGE_ACCESS_KEY_ID?.trim()??"",
+        secretAccessKey:source.TPAY_OBJECT_STORAGE_SECRET_ACCESS_KEY??"",
+        ...(source.TPAY_OBJECT_STORAGE_SESSION_TOKEN?{sessionToken:source.TPAY_OBJECT_STORAGE_SESSION_TOKEN}:{})
+      }
+    }:{})
   };
 }
 
@@ -247,6 +259,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
       syncClient:()=>new PooledTransactionClient(pool),
       realtime,
       corsOrigins:config.webOrigins,
+      ...(config.objectStorage?{objectStorage:config.objectStorage}:{}),
       ...(constructionCommands?{constructionCommands}:{}),
       realtimeStore:{
         append:async(event)=>{
