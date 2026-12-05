@@ -87,19 +87,21 @@ export async function inspectPrivateConstructionObject(input: {
     declaredMimeType: input.declaredMimeType,
     declaredByteSize: input.declaredByteSize
   });
-  let malware: Awaited<ReturnType<ConstructionMalwareScanner["scan"]>>;
-  try {
-    malware = await input.scanner.scan({
-      objectKey: input.objectKey,
-      chunks: scannerChunks,
-      declaredMimeType: input.declaredMimeType,
-      declaredByteSize: input.declaredByteSize
-    });
-  } catch {
-    throw new Error("BTP_MEDIA_SCANNER_UNAVAILABLE");
-  } finally {
-    await scannerChunks.return(undefined);
-  }
+  const scannerPromise = (async () => {
+    try {
+      return await input.scanner!.scan({
+        objectKey: input.objectKey,
+        chunks: scannerChunks,
+        declaredMimeType: input.declaredMimeType,
+        declaredByteSize: input.declaredByteSize
+      });
+    } catch {
+      throw new Error("BTP_MEDIA_SCANNER_UNAVAILABLE");
+    } finally {
+      await scannerChunks.return(undefined);
+    }
+  })();
+  const [inspection, malware] = await Promise.all([inspectionPromise, scannerPromise]);
   if (scannerByteCount !== input.declaredByteSize) throw new Error("BTP_MEDIA_SCANNER_INCOMPLETE");
   const inspection = await inspectionPromise;
   if (malware.verdict !== "clean" || !malware.engine.trim()) {
