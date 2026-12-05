@@ -119,3 +119,14 @@ On PR #231 HEAD `f0b365ac4b67fa5b08c789c52129a62855b86cfe`, T.Pay CI #4840 reach
 
 ## Construction OS / BTP-012 client portal and media — 2026-12-05
 The accepted Construction Bible now defines a client portal with project-scoped access, published progress, dated photos/videos, 3D viewing, documents, requests, milestones and reception/reservations. Media must reuse Documents/GED and private storage; Identity Core remains the identity authority; client attribution + explicit publication + tenant/org RLS/FORCE RLS are mandatory; Financial Core remains the only Ledger writer. The implementation record is `docs/construction/BTP-012-CLIENT-PORTAL-MEDIA-RECORD.md`. This is a specification/architecture record only: client invitation APIs, persistence extensions, media upload/processing, React/Flutter UI and 3D viewer are not yet implemented or certified.
+
+
+## BTP-012 client portal implementation — 2026-12-05
+Implemented on the Construction OS branch:
+- Migrations 147/148: client project grants, published progress snapshots, private media metadata, client requests, immutable access audit.
+- Authenticated client read APIs, scoped request submission, audited grant/revoke endpoints, and staff progress publication endpoint.
+- React and Flutter client portal views; React staff UI for progress publication and access grant/revocation.
+- HTTP tests for subject scoping, IDOR denial, permission denial, progress publication and client grant; PostgreSQL test registered in `test:postgres`.
+- Required client permissions: `btp.client.portal.read`, `btp.client.request.create`, `btp.client.access.manage`, `btp.client.progress.publish`. Client subjects must already be active Identity Core members in the same organization; this is not yet an external invitation flow.
+- Media metadata schema is present, but R2/S3 object upload, server-side byte/hash verification, temporary download URLs, video processing and an interactive 3D viewer are not implemented. Do not claim media playback, 3D viewing or field production.
+- Final release gates remain PostgreSQL, Android and Flutter green on the same final SHA, followed by security review and a real pilot. No merge or production certification is implied.
