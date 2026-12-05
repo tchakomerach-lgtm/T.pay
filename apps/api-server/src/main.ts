@@ -63,6 +63,9 @@ export function readRuntimeConfig(source=process.env):RuntimeConfig{
       throw new Error("TPAY_WEB_ORIGIN_HTTPS_REQUIRED");
     }
   }
+  const storageKeys=["TPAY_OBJECT_STORAGE_ENDPOINT","TPAY_OBJECT_STORAGE_BUCKET","TPAY_OBJECT_STORAGE_REGION","TPAY_OBJECT_STORAGE_ACCESS_KEY_ID","TPAY_OBJECT_STORAGE_SECRET_ACCESS_KEY"] as const;
+  const storageConfigured=storageKeys.some(name=>Boolean(source[name]?.trim()));
+  if(storageConfigured&&storageKeys.some(name=>!source[name]?.trim()))throw new Error("TPAY_OBJECT_STORAGE_CONFIGURATION_INCOMPLETE");
   return {
     databaseUrl:source.TPAY_DATABASE_URL!.trim(),
     tlsKeyFile:source.TPAY_TLS_KEY_FILE!.trim(),
