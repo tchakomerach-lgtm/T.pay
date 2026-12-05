@@ -23,13 +23,13 @@ export interface PrivateConstructionObjectInspection {
   malware: { verdict: "clean"; engine: string };
 }
 
-async function* streamChunks(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
+async function* streamChunks(stream: ReadableStream<Uint8Array>, onChunk?: (chunk: Uint8Array) => void): AsyncGenerator<Uint8Array> {
   const reader = stream.getReader();
   try {
     while (true) {
       const next = await reader.read();
       if (next.done) return;
-      if (next.value) yield next.value;
+      if (next.value) { onChunk?.(next.value); yield next.value; }
     }
   } finally {
     reader.releaseLock();
@@ -79,22 +79,29 @@ export async function inspectPrivateConstructionObject(input: {
   // tee() streams the same bytes to the bounded inspector and scanner; neither
   // branch needs to buffer a complete video in application memory.
   const [inspectionStream, scannerStream] = response.body.tee();
-  const [inspection, malware] = await Promise.all([
-    inspectConstructionMediaStream({
-      chunks: streamChunks(inspectionStream),
-      mediaType: input.mediaType,
-      declaredMimeType: input.declaredMimeType,
-      declaredByteSize: input.declaredByteSize
-    }),
-    input.scanner.scan({
+  let scannerByteCount = 0;
+  const scannerChunks = streamChunks(scannerStream, chunk => { scannerByteCount += chunk.byteLength; });
+  const inspectionPromise = inspectConstructionMediaStream({
+    chunks: streamChunks(inspectionStream),
+    mediaType: input.mediaType,
+    declaredMimeType: input.declaredMimeType,
+    declaredByteSize: input.declaredByteSize
+  });
+  let malware: Awaited<ReturnType<ConstructionMalwareScanner["scan"]>>;
+  try {
+    malware = await input.scanner.scan({
       objectKey: input.objectKey,
-      chunks: streamChunks(scannerStream),
+      chunks: scannerChunks,
       declaredMimeType: input.declaredMimeType,
       declaredByteSize: input.declaredByteSize
-    }).catch(() => {
-      throw new Error("BTP_MEDIA_SCANNER_UNAVAILABLE");
-    })
-  ]);
+    });
+  } catch {
+    throw new Error("BTP_MEDIA_SCANNER_UNAVAILABLE");
+  } finally {
+    await scannerChunks.return(undefined);
+  }
+  if (scannerByteCount !== input.declaredByteSize) throw new Error("BTP_MEDIA_SCANNER_INCOMPLETE");
+  const inspection = await inspectionPromise;
   if (malware.verdict !== "clean" || !malware.engine.trim()) {
     throw new Error("BTP_MEDIA_MALWARE_REJECTED");
   }
