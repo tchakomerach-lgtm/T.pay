@@ -55,6 +55,9 @@ export const API_ROUTE_POLICIES:readonly ApiRoutePolicy[]=[
  {route:"/v1/construction/client/portal",methods:["GET"],auth:"member",financial:false},
  {route:"/v1/construction/client/projects/:projectId",methods:["GET"],auth:"member",financial:false},
  {route:"/v1/construction/client/projects/:projectId/requests",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/projects/:projectId/client-access",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/projects/:projectId/client-access/:subjectId/revoke",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/projects/:projectId/client-progress",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/education/events/stream",methods:["GET"],auth:"member",financial:false},
 ];
 const segments=(route:string)=>route.split("/").filter(Boolean);
