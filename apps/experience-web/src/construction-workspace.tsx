@@ -53,6 +53,12 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
   const [commandBusy, setCommandBusy] = useState(false);
   const [commandResult, setCommandResult] = useState<string | null>(null);
   const [clientPortalOpen, setClientPortalOpen] = useState(false);
+  const [publishTitle, setPublishTitle] = useState("");
+  const [publishSummary, setPublishSummary] = useState("");
+  const [publishPercent, setPublishPercent] = useState("0");
+  const [publishProjectId, setPublishProjectId] = useState("");
+  const [publishing, setPublishing] = useState(false);
+  const [publishNotice, setPublishNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!api) return;
@@ -111,6 +117,33 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
     });
     return () => controller.abort();
   }, [api, load]);
+
+  const publishProgress = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!api || publishing) return;
+    const projectId = publishProjectId || projects[0]?.id;
+    const percent = Number(publishPercent);
+    if (!projectId || !publishTitle.trim() || !publishSummary.trim() || !Number.isFinite(percent) || percent < 0 || percent > 100) {
+      setError("BTP_CLIENT_PROGRESS_FORM_INVALID"); return;
+    }
+    setPublishing(true); setError(null); setPublishNotice(null);
+    try {
+      const response = await api.command("/v1/construction/projects/" + encodeURIComponent(projectId) + "/client-progress", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: publishTitle.trim(), summary: publishSummary.trim(), progressPercent: percent })
+      });
+      if (!response.ok) {
+        let code = "BTP_CLIENT_PROGRESS_HTTP_" + response.status;
+        try { const body = await response.json() as ApiEnvelope<unknown>; code = body.error?.code ?? body.message ?? code; } catch {}
+        throw new Error(code);
+      }
+      setPublishTitle(""); setPublishSummary("");
+      setPublishNotice("L'étape a été publiée dans le portail client.");
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "BTP_CLIENT_PROGRESS_PUBLISH_FAILED");
+    } finally { setPublishing(false); }
+  };
 
   const submitCommand = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -192,6 +225,25 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
         <div className="construction-risk-row"><span className="risk-dot neutral"/><div><b>{metrics ? count(metrics.in_progress_task_count)+" tâche(s) en cours" : "Indicateur non autorisé"}</b><small>Avancement confirmé par les services métier</small></div></div>
         <div className="construction-risk-row"><span className="risk-dot good"/><div><b>{metrics ? count(metrics.project_count)+" projet(s) enregistré(s)" : "Indicateur non autorisé"}</b><small>Portefeuille de l'organisation active</small></div></div>
       </article>
+    </section>
+
+    <section className="construction-panel construction-publish-panel">
+      <div className="construction-panel-heading"><div><small>ESPACE CLIENT · PUBLICATION VALIDÉE</small><h2>Publier un avancement</h2></div><span>Visible par les clients attribués</span></div>
+      <p>Seules les étapes publiées ici apparaissent dans le portail client. Les pourcentages publiés sont des informations validées par l'organisation, pas une estimation automatique.</p>
+      {publishNotice && <div className="construction-result" role="status">{publishNotice}</div>}
+      <form onSubmit={publishProgress}>
+        <label htmlFor="btp-client-project">Projet</label>
+        <select id="btp-client-project" value={publishProjectId || projects[0]?.id || ""} onChange={e=>setPublishProjectId(e.target.value)} required>
+          {projects.map(project=><option key={project.id} value={project.id}>{project.code} · {project.name}</option>)}
+        </select>
+        <label htmlFor="btp-client-progress-title">Étape / jalon</label>
+        <input id="btp-client-progress-title" maxLength={180} value={publishTitle} onChange={e=>setPublishTitle(e.target.value)} required placeholder="Ex. Fondations terminées"/>
+        <label htmlFor="btp-client-progress-percent">Avancement global publié (%)</label>
+        <input id="btp-client-progress-percent" type="number" min="0" max="100" step="0.01" value={publishPercent} onChange={e=>setPublishPercent(e.target.value)} required/>
+        <label htmlFor="btp-client-progress-summary">Compte rendu visible par le client</label>
+        <textarea id="btp-client-progress-summary" rows={3} maxLength={4000} value={publishSummary} onChange={e=>setPublishSummary(e.target.value)} required placeholder="Décrire les travaux contrôlés et les prochaines étapes."/>
+        <button type="submit" disabled={!api||publishing||projects.length===0||!publishTitle.trim()||!publishSummary.trim()}>{publishing?"Publication…":"Publier au client"}</button>
+      </form>
     </section>
 
     <section className="construction-panel">
