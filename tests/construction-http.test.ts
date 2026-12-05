@@ -312,7 +312,7 @@ test("Construction media upload intent is tenant-scoped, idempotent and returns 
   const tenantId = "tenant-btp";
   const projectId = "22222222-2222-4222-8222-222222222222";
   const actorId = "33333333-3333-4333-8333-333333333333";
-  const now = new Date("2026-12-05T12:00:00.000Z");
+  const now = new Date(Date.now() + 30_000);
   const queries: Array<{ sql: string; values?: unknown[] }> = [];
   const server = createSchoolApiServer({
     db: { async query() { return { rows: [], rowCount: 1 }; } } as never,
