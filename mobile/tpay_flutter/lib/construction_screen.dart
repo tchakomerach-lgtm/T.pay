@@ -212,7 +212,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
         Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
           const Text('CONTACT CHANTIER · OBSERVATION',style:TextStyle(fontSize:9,color:_btpGreen,fontWeight:FontWeight.w800)),
           if(_clientNotice!=null)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(_clientNotice!,style:const TextStyle(fontSize:10,color:_btpGreen))),
-          DropdownButtonFormField<String>(value:_clientRequestType,decoration:const InputDecoration(labelText:'Type de demande'),items:const [
+          DropdownButtonFormField<String>(initialValue:_clientRequestType,decoration:const InputDecoration(labelText:'Type de demande'),items:const [
             DropdownMenuItem(value:'observation',child:Text('Observation')),DropdownMenuItem(value:'question',child:Text('Question')),DropdownMenuItem(value:'change_request',child:Text('Demande de modification')),DropdownMenuItem(value:'reservation',child:Text('Réserve de réception'))
           ],onChanged:(value)=>setState(()=>_clientRequestType=value??'observation')),
           const SizedBox(height:8),TextField(controller:_clientSubject,decoration:const InputDecoration(labelText:'Objet',border:OutlineInputBorder())),
