@@ -491,7 +491,7 @@ FOR EACH ROW EXECUTE FUNCTION guard_construction_purchase_order_item();
 CREATE OR REPLACE FUNCTION guard_construction_goods_receipt_item()
 RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE expected_order uuid;
-DECLARE ordered_quantity numeric(18,3);
+DECLARE v_ordered_quantity numeric(18,3);
 DECLARE already_received numeric(18,3);
 DECLARE receipt_status text;
 BEGIN
@@ -518,14 +518,24 @@ BEGIN
   IF receipt_status IS DISTINCT FROM 'draft' THEN
     RAISE EXCEPTION 'BTP_GOODS_RECEIPT_ITEMS_LOCKED';
   END IF;
-  SELECT ordered_quantity INTO ordered_quantity FROM construction_purchase_order_items
-   WHERE tenant_id=NEW.tenant_id AND organization_id=NEW.organization_id AND id=NEW.purchase_order_item_id;
-  SELECT COALESCE(sum(accepted_quantity + rejected_quantity),0) INTO already_received
+  -- Serialize receipts for the same order line. Without this row lock, two
+  -- concurrent draft receipts could both pass the cumulative quantity check.
+  SELECT poi.ordered_quantity INTO v_ordered_quantity
+    FROM construction_purchase_order_items AS poi
+   WHERE poi.tenant_id=NEW.tenant_id
+     AND poi.organization_id=NEW.organization_id
+     AND poi.id=NEW.purchase_order_item_id
+   FOR UPDATE;
+  IF v_ordered_quantity IS NULL THEN
+    RAISE EXCEPTION 'BTP_GOODS_RECEIPT_ITEM_ORDER_MISMATCH';
+  END IF;
+  SELECT COALESCE(sum(gri.accepted_quantity + gri.rejected_quantity),0) INTO already_received
+    FROM construction_goods_receipt_items AS gri
     FROM construction_goods_receipt_items
-   WHERE tenant_id=NEW.tenant_id AND organization_id=NEW.organization_id
-     AND purchase_order_item_id=NEW.purchase_order_item_id
-     AND (TG_OP <> 'UPDATE' OR id <> NEW.id);
-  IF already_received + NEW.accepted_quantity + NEW.rejected_quantity > ordered_quantity THEN
+   WHERE gri.tenant_id=NEW.tenant_id AND gri.organization_id=NEW.organization_id
+     AND gri.purchase_order_item_id=NEW.purchase_order_item_id
+     AND (TG_OP <> 'UPDATE' OR gri.id <> NEW.id);
+  IF already_received + NEW.accepted_quantity + NEW.rejected_quantity > v_ordered_quantity THEN
     RAISE EXCEPTION 'BTP_GOODS_RECEIPT_QUANTITY_EXCEEDS_ORDER';
   END IF;
   RETURN NEW;
