@@ -119,7 +119,7 @@ test("BTP-007 PostgreSQL enforces procurement approvals, inventory movements and
       [receiptId, tenantId, organizationId, orderId, actorId]
     );
     await client.query(
-      "INSERT INTO construction_goods_receipt_items (id,tenant_id,organization_id,receipt_id,purchase_order_item_id,accepted_quantity,rejected_quantity) VALUES ($1,$2,$3,$4,$5,8,2)",
+      "INSERT INTO construction_goods_receipt_items (id,tenant_id,organization_id,receipt_id,purchase_order_item_id,accepted_quantity,rejected_quantity,rejection_reason) VALUES ($1,$2,$3,$4,$5,8,2,'Materials damaged on arrival')",
       [randomUUID(), tenantId, organizationId, receiptId, orderItemId]
     );
 
