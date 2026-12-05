@@ -28,12 +28,16 @@ test("BTP-013 persists scoped upload intents and enforces lifecycle transitions"
    [intentId,tenantId,organizationId,projectId,"private/"+tenantId+"/"+organizationId+"/"+projectId+"/"+intentId,actorId]
   );
   await client.query("UPDATE construction_client_media_upload_intents SET status='uploaded',uploaded_at=now() WHERE id=$1",[intentId]);
+  await client.query(
+   "UPDATE construction_client_media_upload_intents SET status='quarantined',actual_mime_type='image/jpeg',actual_byte_size=4096,sha256=$2 WHERE id=$1",
+   [intentId,"a".repeat(64)]
+  );
   const row=await client.query("SELECT status,private_object_key FROM construction_client_media_upload_intents WHERE id=$1",[intentId]);
-  assert.equal(row.rows[0]?.status,"uploaded");
+  assert.equal(row.rows[0]?.status,"quarantined");
   assert.ok(String(row.rows[0]?.private_object_key).startsWith("private/"+tenantId+"/"));
   await client.query("SAVEPOINT invalid_transition");
   await assert.rejects(
-   client.query("UPDATE construction_client_media_upload_intents SET status='verified',actual_mime_type='image/jpeg',actual_byte_size=4096,sha256=$2,verified_at=now() WHERE id=$1",[intentId,"a".repeat(64)]),
+   client.query("UPDATE construction_client_media_upload_intents SET status='verified',verified_at=now() WHERE id=$1",[intentId]),
    /BTP_MEDIA_VERIFICATION_SERVER_ONLY/
   );
   await client.query("ROLLBACK TO SAVEPOINT invalid_transition");
