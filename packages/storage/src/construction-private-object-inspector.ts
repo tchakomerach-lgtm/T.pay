@@ -104,7 +104,6 @@ export async function inspectPrivateConstructionObject(input: {
   })();
   const [inspection, malware] = await Promise.all([inspectionPromise, scannerPromise]);
   if (scannerByteCount !== input.declaredByteSize) throw new Error("BTP_MEDIA_SCANNER_INCOMPLETE");
-  const inspection = await inspectionPromise;
   if (malware.verdict !== "clean" || !malware.engine.trim()) {
     throw new Error("BTP_MEDIA_MALWARE_REJECTED");
   }
