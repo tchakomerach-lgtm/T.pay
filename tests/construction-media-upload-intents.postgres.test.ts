@@ -31,14 +31,18 @@ test("BTP-013 persists scoped upload intents and enforces lifecycle transitions"
   const row=await client.query("SELECT status,private_object_key FROM construction_client_media_upload_intents WHERE id=$1",[intentId]);
   assert.equal(row.rows[0]?.status,"uploaded");
   assert.ok(String(row.rows[0]?.private_object_key).startsWith("private/"+tenantId+"/"));
+  await client.query("SAVEPOINT invalid_transition");
   await assert.rejects(
    client.query("UPDATE construction_client_media_upload_intents SET status='verified',actual_mime_type='image/jpeg',actual_byte_size=4096,sha256=$2,verified_at=now() WHERE id=$1",[intentId,"a".repeat(64)]),
    /BTP_MEDIA_UPLOAD_TRANSITION_INVALID/
   );
+  await client.query("ROLLBACK TO SAVEPOINT invalid_transition");
+  await client.query("SAVEPOINT immutable_fields");
   await assert.rejects(
    client.query("UPDATE construction_client_media_upload_intents SET private_object_key='other/key' WHERE id=$1",[intentId]),
    /BTP_MEDIA_UPLOAD_INTENT_IMMUTABLE_FIELDS/
   );
+  await client.query("ROLLBACK TO SAVEPOINT immutable_fields");
   const flags=await client.query("SELECT relrowsecurity,relforcerowsecurity FROM pg_class WHERE relname='construction_client_media_upload_intents'");
   assert.equal(flags.rows[0]?.relrowsecurity,true);
   assert.equal(flags.rows[0]?.relforcerowsecurity,true);
