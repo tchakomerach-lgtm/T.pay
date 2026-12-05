@@ -189,3 +189,73 @@ Pilote sur une entreprise et un chantier réel avec données autorisées: créat
 ## 13. État initial
 
 Dans BTP-001, le type d'organisation, le catalogue déclaratif et un agent IA consultatif sans outil de mutation sont intégrés. Les modules métier BTP persistés, migrations, API, UI connectées, workflows terrain et agents IA reliés aux données autorisées restent planifiés jusqu'à implémentation et preuves exactes.
+
+## 3.11 Portail client et maîtrise d'ouvrage
+
+Le portail client est une surface produit de première classe, liée à l'identité T.Pay existante. Il n'est ni un compte chantier partagé, ni un accès générique à l'organisation BTP.
+
+### Capacités client
+- Tableau de bord de chacun de ses projets/contrats: avancement physique validé, jalons, dates de référence/révisées, alertes, prochaines étapes et dernière synchronisation.
+- Vue par lot/poste: quantité prévue, quantité exécutée déclarée, quantité contrôlée/validée, unité, période, responsable de validation et historique des révisions.
+- Journal de chantier publié au client après validation par un rôle autorisé; les notes internes, données RH, incidents confidentiels et coûts internes restent invisibles.
+- Galerie photo/vidéo chronologique: média, date de capture déclarée, date de réception serveur, étape/lot associé, légende, auteur professionnel, statut de validation et éventuelle comparaison avant/après.
+- Plans, rendus 3D, maquette BIM/IFC ou modèle 3D consultable selon les formats et capacités réellement disponibles; vues par niveau/pièce/zone, annotations et comparaison conception/réalisation. Le rendu 3D ne certifie ni conformité ni quantité exécutée.
+- Planning client: jalons contractuels, prévision actualisée, retards expliqués, décisions attendues et prochaines interventions.
+- Espace contractuel: contrat et avenants publiés, devis/situations/factures autorisés, reçus issus de Financial Core, documents et procès-verbaux.
+- Demandes client: question, observation, demande de modification, pièce jointe, statut, responsable, réponse et historique.
+- Notifications configurables pour nouveau rapport, média publié, jalon atteint, retard, demande de validation, échéance et document disponible.
+- Réception: convocations, inspection, réserves, responsables, dates cibles, preuves de levée et procès-verbal final.
+- Accès web/mobile responsive, français par défaut, faible bande passante, pagination, miniatures, téléchargement autorisé et mode lecture seule en cas de synchronisation indisponible.
+
+### Autorité et publication
+- Le client ne modifie jamais le journal terrain, l'avancement officiel, le planning de référence, les quantités validées, le budget interne ou les pièces comptables.
+- Les données terrain sont des déclarations tant qu'elles n'ont pas été contrôlées par le rôle métier compétent.
+- Seuls les éléments explicitement publiés par l'organisation sont visibles côté client; le partage est limité à un projet/contrat et à une classification de document.
+- Les budgets internes, marges, coûts d'achat, paie, évaluations RH, offres concurrentes, incidents confidentiels et échanges internes ne sont pas exposés par défaut.
+- Les montants client affichés distinguent contractuel, facturé, reçu/confirmé et reste dû; les règlements sont lus depuis Financial Core et jamais recalculés dans Construction OS.
+- Toute publication, révocation, consultation de média sensible, téléchargement, export, validation client et changement de périmètre est auditée.
+- L'accès est révocable immédiatement; sessions courtes, step-up auth pour documents sensibles et liens média signés à durée courte.
+- Les comptes clients peuvent être invités par invitation à usage unique, avec expiration, acceptation explicite, rattachement au principal Identity Core et vérification de l'appartenance au contrat. Pas de partage de mot de passe ni de compte commun.
+
+## 3.12 Médias de chantier, photos, vidéos et 3D
+
+### Métadonnées et stockage
+- Réutiliser Documents/GED et le stockage privé déjà approuvés; ne pas créer de stockage public de médias ni exposer les clés objet.
+- Ajouter uniquement les métadonnées métier nécessaires: tenant, organisation, projet, chantier, document/media ID, type, taille, MIME détecté, SHA-256 serveur, auteur, dates, lot/étape, statut de revue, classification, publication client et rétention.
+- Les octets sont téléversés par flux HTTPS vers un stockage privé via une intention de téléversement courte, limitée à l'objet, au type, à la taille et au hash attendus.
+- Vérifier côté serveur les octets réels, signature binaire/magic bytes, MIME, taille, hash et antivirus/scan disponible; ne jamais faire confiance au nom ou Content-Type envoyé par le navigateur.
+- Générer miniatures/versions de lecture via traitement isolé; supprimer métadonnées EXIF sensibles des dérivés publics au client. Conserver les originaux selon la politique de rétention autorisée.
+- Vidéos: upload segmenté/reprise, transcodage asynchrone, limites durée/taille, streaming adaptatif si l'infrastructure le permet; jamais rendre public l'original par URL permanente.
+- 3D: formats autorisés et bornés (par ex. glTF/GLB pour visualisation Web/mobile; IFC comme document source si le pipeline le prend en charge), analyse des fichiers, limites de triangles/textures/taille, isolation du viewer et interdiction d'exécuter scripts embarqués.
+- Une maquette 3D, un rendu ou une vidéo accélérée sont identifiés comme représentation visuelle, jamais comme preuve autonome d'avancement réel.
+
+### Preuve de progression
+Chaque média de progression publié doit pointer vers un chantier et, si possible, un lot/jalon; porter auteur, date de capture déclarée, date serveur, hash SHA-256, commentaire et statut de revue. Les modifications sont append-only via nouvelle version ou nouvel événement, sans écraser la preuve originale. Les comparaisons avant/après doivent montrer les dates et le même angle/zone lorsqu'il est vérifiable. La géolocalisation est optionnelle, explicite et soumise au consentement et à la politique de l'organisation; ne jamais inférer une position fiable à partir des seules métadonnées EXIF.
+
+### Permissions client dédiées
+- `btp.client.portal.read`: lire le tableau client des projets explicitement attribués.
+- `btp.client.progress.read`: lire uniquement les avancements publiés.
+- `btp.client.media.read`: lire les médias publiés sur ses projets.
+- `btp.client.documents.read`: lire les documents classifiés client et publiés.
+- `btp.client.messages.create`: créer une demande/observation sur ses projets.
+- `btp.client.milestone.acknowledge`: accuser réception d'un jalon sans modifier son état métier.
+- `btp.client.acceptance.submit`: soumettre observations/réserves de réception, sans clôture unilatérale.
+Les permissions internes de lecture/gestion ne sont jamais héritées par un rôle client.
+
+### Isolation obligatoire
+La résolution du projet client part du principal authentifié et d'une attribution active vérifiée côté serveur; aucun projectId/siteId fourni par le client ne suffit à établir l'accès. Toute lecture doit appliquer tenant + organisation + attribution client + statut de publication. FK composites, RLS FORCE, requêtes scoped et tests adversariaux doivent empêcher l'IDOR, les liens devinés, le rejeu d'invitation, l'accès après révocation, le cache inter-client et les URL média réutilisées hors TTL. Les réponses client ne contiennent jamais de clés de stockage ni de chemins internes.
+
+## 11.1 Plan complémentaire — BTP-012 Portail client et preuves visuelles
+
+1. Inventorier Identity/Organization, Documents/GED, stockage privé, Notifications, Messages, Progress et API Construction déjà présents; ne créer aucune table concurrente avant cette revue.
+2. Formaliser l'attribution client ↔ contrat ↔ projet/chantier, invitations à usage unique, révocation, permissions et publication explicite.
+3. Ajouter les extensions de persistance minimales, migrations réversibles, FK composites, FORCE RLS et index de lecture client.
+4. Construire les routes API de lecture client et commandes d'observation/accusé de réception, avec pagination, validation, rate limiting, audit et idempotence.
+5. Intégrer les médias via Documents/GED et stockage privé: upload-intent, validation octets/hash, dérivés, publication et liens signés temporaires.
+6. Construire Experience OS React et Flutter à partir du même contrat API: dashboard client, planning, journal publié, galerie, documents, messagerie et réserves.
+7. Ajouter le viewer 3D isolé et borné, les formats autorisés, les états d'erreur et le mode faible bande passante; tester sur Android réel.
+8. Tester RLS/IDOR, révocation, expiration de liens, cache, médias malformés/surdimensionnés, replay, concurrence, reprise upload et événements.
+9. Vérifier la cohérence des montants avec Financial Core; aucune écriture Ledger depuis le portail.
+10. Pilote terrain avec un client autorisé, médias réels consentis, mesure de bande passante, audit de partage et procédure de suppression/rétention.
+
+Critère de sortie: code Web + Android/Flutter, migrations et rollback, contrats partagés, tests PostgreSQL adversariaux, revue sécurité, CI exacte verte et pilote documenté. La présence d'une maquette 3D ou de données fictives ne vaut pas intégration ni preuve terrain.
