@@ -383,8 +383,9 @@ test("Construction media upload intent is tenant-scoped, idempotent and returns 
       },
       body: JSON.stringify({ mediaType: "photo", title: "Fondations", declaredMimeType: "image/jpeg", declaredByteSize: 4096 })
     });
-    assert.equal(response.status, 200);
-    const body = await response.json() as { data: { intent: { id: string; status: string }; upload: { url: string; method: string; expiresAt: string; requiredHeaders: Record<string, string> } } };
+    const responseText = await response.text();
+    assert.equal(response.status, 200, responseText);
+    const body = JSON.parse(responseText) as { data: { intent: { id: string; status: string }; upload: { url: string; method: string; expiresAt: string; requiredHeaders: Record<string, string> } } };
     assert.equal(body.data.intent.id, "55555555-5555-4555-8555-555555555555");
     assert.equal(body.data.intent.status, "created");
     assert.equal(body.data.upload.method, "PUT");
