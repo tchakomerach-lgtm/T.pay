@@ -259,3 +259,15 @@ La résolution du projet client part du principal authentifié et d'une attribut
 10. Pilote terrain avec un client autorisé, médias réels consentis, mesure de bande passante, audit de partage et procédure de suppression/rétention.
 
 Critère de sortie: code Web + Android/Flutter, migrations et rollback, contrats partagés, tests PostgreSQL adversariaux, revue sécurité, CI exacte verte et pilote documenté. La présence d'une maquette 3D ou de données fictives ne vaut pas intégration ni preuve terrain.
+
+
+## 3.13 État d'implémentation BTP-012 — 2026-12-05
+
+Les tranches 1 et 2 sont codées sur la branche de Construction OS:
+- migrations 147/148: attribution client-projet, publications d'avancement, métadonnées médias privées, demandes client et audit immuable des accès;
+- routes de portail, détail projet, demande client, attribution/révocation et publication d'avancement;
+- filtrage par sujet Identity Core authentifié, attribution active, validité, tenant/organisation et contenu publié;
+- Experience OS React et Flutter Android avec espaces client distincts;
+- tests HTTP d'autorisation/IDOR/publication/attribution et test PostgreSQL dédié.
+
+Limites: le stockage R2/S3, l'upload réel et la lecture signée des photos/vidéos/modèles 3D, le viewer 3D, les invitations externes et les notifications restent à implémenter. Les médias présents en base ne sont que des métadonnées privées; aucun accès binaire n'est exposé. Le périmètre BTP-012 n'est donc pas encore complet ni certifié.
