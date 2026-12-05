@@ -96,6 +96,7 @@ function route(path:string){
  if(parts[1]==="construction"&&parts[2]==="sites"&&parts.length===3)return ["construction-read-sites"] as const;
  if(parts[1]==="construction"&&parts[2]==="tasks"&&parts.length===3)return ["construction-read-tasks"] as const;
  if(parts[1]==="construction"&&parts[2]==="site-diary"&&parts.length===3)return ["construction-read-site-diary"] as const;
+ if(parts[1]==="construction"&&parts.length===3&&["suppliers","materials","purchase-requests","purchase-orders","goods-receipts","inventory","equipment","equipment-maintenance"].includes(parts[2]??""))return [("construction-read-"+parts[2]) as const] as const;
  if(parts[1]==="construction"&&parts[2]==="events"&&parts[3]==="stream"&&parts.length===4)return ["construction-stream"] as const;
  if(parts[1]==="construction"&&parts[2]==="commands"&&parts.length===3)return ["construction-command"] as const;
  if(parts[1]==="construction"&&parts[2]==="commands"&&parts.length===5&&parts[3]&&parts[4]==="approve")return ["construction-command-approve",parts[3]] as const;
@@ -115,6 +116,9 @@ function permissionFor(kind:string,method="POST",action=""):Permission{
  if(kind==="construction-read-projects"||kind==="construction-read-project")return "btp.project.read";
  if(kind==="construction-read-sites"||kind==="construction-read-site-diary")return "btp.site.read";
  if(kind==="construction-read-tasks")return "btp.schedule.read";
+ if(["construction-read-suppliers","construction-read-materials","construction-read-purchase-requests","construction-read-purchase-orders","construction-read-goods-receipts"].includes(kind))return "btp.purchase.read";
+ if(kind==="construction-read-inventory")return "btp.inventory.read";
+ if(kind==="construction-read-equipment"||kind==="construction-read-equipment-maintenance")return "btp.equipment.read";
  if(kind==="construction-stream")return "btp.realtime.read";
  if(kind==="construction-command")return "btp.ai.use";
  if(kind==="construction-command-approve")return "btp.ai.command.approve";
@@ -324,6 +328,94 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
           `SELECT id,project_id,site_id,entry_date,weather_summary,work_summary,blockers,crew_count,status,version,created_at,updated_at
              FROM construction_site_diary_entries WHERE tenant_id=$1 AND organization_id=$2
              ORDER BY entry_date DESC,created_at DESC LIMIT 200`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-suppliers"){
+        const result=await client.query(
+          `SELECT id,supplier_code,legal_name,display_name,email,phone,address,status,created_at,updated_at
+             FROM construction_suppliers WHERE tenant_id=$1 AND organization_id=$2
+             ORDER BY updated_at DESC,id LIMIT 200`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-materials"){
+        const result=await client.query(
+          `SELECT id,sku,name,description,unit_code,reorder_threshold,is_active,created_at,updated_at
+             FROM construction_materials WHERE tenant_id=$1 AND organization_id=$2
+             ORDER BY name,id LIMIT 300`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-purchase-requests"){
+        const result=await client.query(
+          `SELECT pr.id,pr.project_id,p.code AS project_code,pr.site_id,s.code AS site_code,
+                  pr.request_code,pr.status,pr.needed_by,pr.reason,pr.requested_by,
+                  pr.submitted_at,pr.decided_at,pr.decision_actor_id,pr.version,pr.created_at,
+                  count(pri.id)::int AS item_count
+             FROM construction_purchase_requests pr
+             JOIN construction_projects p ON p.tenant_id=pr.tenant_id AND p.organization_id=pr.organization_id AND p.id=pr.project_id
+             LEFT JOIN construction_sites s ON s.tenant_id=pr.tenant_id AND s.organization_id=pr.organization_id AND s.id=pr.site_id
+             LEFT JOIN construction_purchase_request_items pri ON pri.tenant_id=pr.tenant_id AND pri.organization_id=pr.organization_id AND pri.request_id=pr.id
+            WHERE pr.tenant_id=$1 AND pr.organization_id=$2
+            GROUP BY pr.id,p.code,s.code ORDER BY pr.created_at DESC,pr.id LIMIT 200`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-purchase-orders"){
+        const result=await client.query(
+          `SELECT po.id,po.project_id,po.site_id,po.request_id,po.supplier_id,s.legal_name AS supplier_name,
+                  po.order_code,po.status,po.currency,po.expected_delivery_date,po.issued_at,po.version,po.created_at
+             FROM construction_purchase_orders po
+             JOIN construction_suppliers s ON s.tenant_id=po.tenant_id AND s.organization_id=po.organization_id AND s.id=po.supplier_id
+            WHERE po.tenant_id=$1 AND po.organization_id=$2
+            ORDER BY po.created_at DESC,po.id LIMIT 200`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-goods-receipts"){
+        const result=await client.query(
+          `SELECT gr.id,gr.purchase_order_id,po.order_code,gr.receipt_code,gr.status,
+                  gr.received_by,gr.received_at,gr.notes,gr.created_at
+             FROM construction_goods_receipts gr
+             JOIN construction_purchase_orders po ON po.tenant_id=gr.tenant_id AND po.organization_id=gr.organization_id AND po.id=gr.purchase_order_id
+            WHERE gr.tenant_id=$1 AND gr.organization_id=$2
+            ORDER BY gr.created_at DESC,gr.id LIMIT 200`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-inventory"){
+        const result=await client.query(
+          `SELECT b.id,b.site_id,s.code AS site_code,s.name AS site_name,b.material_id,m.sku,m.name AS material_name,
+                  m.unit_code,b.quantity,m.reorder_threshold,(b.quantity<=m.reorder_threshold) AS reorder_required,b.updated_at
+             FROM construction_inventory_balances b
+             JOIN construction_sites s ON s.tenant_id=b.tenant_id AND s.organization_id=b.organization_id AND s.id=b.site_id
+             JOIN construction_materials m ON m.tenant_id=b.tenant_id AND m.organization_id=b.organization_id AND m.id=b.material_id
+            WHERE b.tenant_id=$1 AND b.organization_id=$2
+            ORDER BY reorder_required DESC,s.name,m.name LIMIT 500`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-equipment"){
+        const result=await client.query(
+          `SELECT a.id,a.asset_code,a.name,a.category,a.ownership,a.status,a.serial_number,a.meter_unit,a.meter_value,
+                  ea.project_id,ea.site_id,ea.assigned_to,ea.starts_at AS assigned_at
+             FROM construction_equipment_assets a
+             LEFT JOIN construction_equipment_assignments ea
+               ON ea.tenant_id=a.tenant_id AND ea.organization_id=a.organization_id AND ea.equipment_id=a.id AND ea.released_at IS NULL
+            WHERE a.tenant_id=$1 AND a.organization_id=$2
+            ORDER BY a.status,a.name LIMIT 300`,
+          [auth.tenantId,organizationId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-read-equipment-maintenance"){
+        const result=await client.query(
+          `SELECT m.id,m.equipment_id,a.asset_code,a.name AS equipment_name,m.maintenance_type,m.status,
+                  m.description,m.scheduled_at,m.completed_at,m.meter_value,m.created_at
+             FROM construction_equipment_maintenance m
+             JOIN construction_equipment_assets a ON a.tenant_id=m.tenant_id AND a.organization_id=m.organization_id AND a.id=m.equipment_id
+            WHERE m.tenant_id=$1 AND m.organization_id=$2
+            ORDER BY m.scheduled_at,m.id LIMIT 300`,
           [auth.tenantId,organizationId]
         );
         responseData={items:result.rows};
