@@ -5,7 +5,7 @@ import { inspectConstructionMedia, assertConstructionUploadTransition } from "..
 
 const jpeg=Buffer.from([0xff,0xd8,0xff,0xe0,0x00,0x10,0x4a,0x46,0x49,0x46,0x00]);
 const png=Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x00]);
-const pdf=Buffer.from("%PDF-1.7\n");
+const pdf=Buffer.from("%PDF-1.7\\n");
 const glb=()=>{const b=Buffer.alloc(12);b.write("glTF",0);b.writeUInt32LE(2,4);b.writeUInt32LE(12,8);return b;};
 
 test("inspects JPEG bytes and computes a server-side SHA-256",()=>{
@@ -27,7 +27,7 @@ test("rejects empty, unknown, mismatched and mislabeled payloads",()=>{
 });
 test("rejects malformed GLB header and GLTF external resource references",()=>{
  const invalid=Buffer.from(glb());invalid.writeUInt32LE(1,4);
- assert.throws(()=>inspectConstructionMedia({bytes:invalid,mediaType:"model_3d",declaredMimeType:"model/gltf-binary"}),/GLB_BINARY_HEADER/);
+ assert.throws(()=>inspectConstructionMedia({bytes:invalid,mediaType:"model_3d",declaredMimeType:"model/gltf-binary"}),/GLTF_BINARY_HEADER/);
  const external=Buffer.from(JSON.stringify({asset:{version:"2.0"},buffers:[{uri:"https://example.invalid/model.bin"}]}));
  assert.throws(()=>inspectConstructionMedia({bytes:external,mediaType:"model_3d",declaredMimeType:"model/gltf+json"}),/SIGNATURE/);
 });
