@@ -107,6 +107,27 @@ Les permissions de gestion sont séparées et limitées aux rôles internes auto
 
 Aucun merge tant que les pipelines PostgreSQL, Android et Flutter ne sont pas verts sur le même SHA final. Aucun statut production-ready sans déploiement et pilote vérifiés.
 
-## Limites au moment de l'enregistrement
+## Implémentation enregistrée — tranches 1 et 2
 
-Cette livraison met à jour la Bible et formalise le contrat BTP-012. Elle ne prétend pas avoir livré les routes, tables, viewer 3D, uploads, notifications ni interfaces du portail client. La prochaine étape de code doit inventorier les composants réutilisables avant d'ajouter une migration ou un stockage spécifique.
+Le périmètre suivant est maintenant présent dans le code de la branche Construction OS:
+
+- Migration 147: attribution client-projet, publications d'avancement, métadonnées de médias privés et demandes client.
+- Migration 148: journal append-only des attributions/révocations.
+- Routes authentifiées: `GET /v1/construction/client/portal`, `GET /v1/construction/client/projects/:projectId`, `POST /v1/construction/client/projects/:projectId/requests`.
+- Gestion d'accès: `POST /v1/construction/projects/:projectId/client-access` et `POST /v1/construction/projects/:projectId/client-access/:subjectId/revoke`; la cible doit être une identité active de la même organisation.
+- Publication métier: `POST /v1/construction/projects/:projectId/client-progress`; seules les publications explicitement enregistrées sont visibles du client.
+- Le client est filtré par sujet authentifié, tenant, organisation, attribution active, dates de validité et statut publié. Un projet deviné sans attribution renvoie 404.
+- Experience OS React: liste de projets client, détail, progression publiée, liste de médias publiés et soumission de demandes; l'espace professionnel comprend les formulaires de publication d'avancement et de gestion d'accès.
+- Flutter Android: liste des chantiers attribués, détail, progression publiée, métadonnées de médias et soumission de demandes.
+- Tests HTTP: filtrage sujet, refus IDOR, refus sans permission, publication d'avancement et attribution client. Test PostgreSQL ajouté à `npm run test:postgres` pour les migrations et les politiques RLS.
+
+### Limites qui restent ouvertes
+
+- Le stockage d'objets R2/S3 privé n'est pas encore raccordé à ces métadonnées. Aucun upload photo/vidéo/GLB, traitement de miniature/transcodage, URL de lecture temporaire ou visualiseur 3D n'est revendiqué.
+- Le portail affiche actuellement les métadonnées des médias publiés, pas encore les fichiers binaires.
+- L'accès est attribué à une identité T.Pay déjà active dans l'organisation. Le parcours d'invitation externe, création de compte client et attribution automatique des permissions Identity Core restent à livrer.
+- Le flux de notification au personnel lors d'une nouvelle demande et la messagerie bidirectionnelle restent à raccorder.
+- Les paiements et reçus restent des lectures Financial Core à intégrer dans un incrément distinct; aucun montant n'est inventé.
+- Les tests GitHub du HEAD final doivent réussir sur PostgreSQL, Android et Flutter avant toute fusion. Aucun déploiement terrain ni activation de stockage externe n'est certifié.
+
+Cette livraison est une implémentation fonctionnelle partielle du portail client, pas une certification complète de BTP-012.
