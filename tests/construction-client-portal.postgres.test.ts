@@ -44,9 +44,9 @@ test("BTP-012 PostgreSQL persists client grants, published progress, private med
   );
   const flags=await client.query(
    "SELECT relname,relrowsecurity,relforcerowsecurity FROM pg_class WHERE relname=ANY($1::text[]) ORDER BY relname",
-   [["construction_client_project_access","construction_client_progress_publications","construction_client_media_publications","construction_client_requests"]]
+   [["construction_client_project_access","construction_client_progress_publications","construction_client_media_publications","construction_client_requests","construction_client_access_audit"]]
   );
-  assert.equal(flags.rows.length,4);
+  assert.equal(flags.rows.length,5);
   assert.ok(flags.rows.every(row=>row.relrowsecurity===true&&row.relforcerowsecurity===true));
   const visible=await client.query(
    "SELECT p.progress_percent,m.id AS media_id,m.private_object_key FROM construction_client_progress_publications p JOIN construction_client_media_publications m ON m.tenant_id=p.tenant_id AND m.organization_id=p.organization_id AND m.progress_publication_id=p.id WHERE p.tenant_id=$1 AND p.organization_id=$2 AND p.project_id=$3 AND p.status='published' AND m.status='published'",
