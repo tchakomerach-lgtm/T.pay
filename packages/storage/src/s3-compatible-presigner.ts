@@ -88,7 +88,7 @@ export function createS3CompatiblePresigner(config: S3CompatibleStorageConfig, n
     ];
     if (config.sessionToken) entries.push(["X-Amz-Security-Token", config.sessionToken]);
     const query = canonicalQuery(entries);
-    const canonicalRequest = [method, canonicalUri, query, headers, signedHeaders, "UNSIGNED-PAYLOAD"].join("\n");
+    const canonicalRequest = method + "\n" + canonicalUri + "\n" + query + "\n" + headers + signedHeaders + "\nUNSIGNED-PAYLOAD";
     const stringToSign = ["AWS4-HMAC-SHA256", date, scope, sha256(canonicalRequest)].join("\n");
     const signature = createHmac("sha256", signingKey(config.secretAccessKey, day, config.region)).update(stringToSign).digest("hex");
     const url = endpoint.origin + canonicalUri + "?" + query + "&X-Amz-Signature=" + signature;
