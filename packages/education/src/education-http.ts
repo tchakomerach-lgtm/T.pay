@@ -96,7 +96,14 @@ function route(path:string){
  if(parts[1]==="construction"&&parts[2]==="sites"&&parts.length===3)return ["construction-read-sites"] as const;
  if(parts[1]==="construction"&&parts[2]==="tasks"&&parts.length===3)return ["construction-read-tasks"] as const;
  if(parts[1]==="construction"&&parts[2]==="site-diary"&&parts.length===3)return ["construction-read-site-diary"] as const;
- if(parts[1]==="construction"&&parts.length===3&&["suppliers","materials","purchase-requests","purchase-orders","goods-receipts","inventory","equipment","equipment-maintenance"].includes(parts[2]??""))return [("construction-read-"+parts[2]) as const] as const;
+ if(parts[1]==="construction"&&parts[2]==="suppliers"&&parts.length===3)return ["construction-read-suppliers"] as const;
+ if(parts[1]==="construction"&&parts[2]==="materials"&&parts.length===3)return ["construction-read-materials"] as const;
+ if(parts[1]==="construction"&&parts[2]==="purchase-requests"&&parts.length===3)return ["construction-read-purchase-requests"] as const;
+ if(parts[1]==="construction"&&parts[2]==="purchase-orders"&&parts.length===3)return ["construction-read-purchase-orders"] as const;
+ if(parts[1]==="construction"&&parts[2]==="goods-receipts"&&parts.length===3)return ["construction-read-goods-receipts"] as const;
+ if(parts[1]==="construction"&&parts[2]==="inventory"&&parts.length===3)return ["construction-read-inventory"] as const;
+ if(parts[1]==="construction"&&parts[2]==="equipment"&&parts.length===3)return ["construction-read-equipment"] as const;
+ if(parts[1]==="construction"&&parts[2]==="equipment-maintenance"&&parts.length===3)return ["construction-read-equipment-maintenance"] as const;
  if(parts[1]==="construction"&&parts[2]==="events"&&parts[3]==="stream"&&parts.length===4)return ["construction-stream"] as const;
  if(parts[1]==="construction"&&parts[2]==="commands"&&parts.length===3)return ["construction-command"] as const;
  if(parts[1]==="construction"&&parts[2]==="commands"&&parts.length===5&&parts[3]&&parts[4]==="approve")return ["construction-command-approve",parts[3]] as const;
