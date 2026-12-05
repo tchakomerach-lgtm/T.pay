@@ -59,6 +59,10 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
   const [publishProjectId, setPublishProjectId] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [publishNotice, setPublishNotice] = useState<string | null>(null);
+  const [clientAccessSubjectId, setClientAccessSubjectId] = useState("");
+  const [clientAccessReason, setClientAccessReason] = useState("");
+  const [clientAccessBusy, setClientAccessBusy] = useState(false);
+  const [clientAccessNotice, setClientAccessNotice] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!api) return;
@@ -117,6 +121,34 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
     });
     return () => controller.abort();
   }, [api, load]);
+
+  const changeClientAccess = async (action: "grant" | "revoke") => {
+    if (!api || clientAccessBusy) return;
+    const projectId = publishProjectId || projects[0]?.id;
+    const subjectId = clientAccessSubjectId.trim();
+    const reason = clientAccessReason.trim();
+    if (!projectId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(subjectId) || reason.length < 3) {
+      setError("BTP_CLIENT_ACCESS_FORM_INVALID"); return;
+    }
+    const path = action === "grant"
+      ? "/v1/construction/projects/" + encodeURIComponent(projectId) + "/client-access"
+      : "/v1/construction/projects/" + encodeURIComponent(projectId) + "/client-access/" + encodeURIComponent(subjectId) + "/revoke";
+    setClientAccessBusy(true); setError(null); setClientAccessNotice(null);
+    try {
+      const response = await api.command(path, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify(action === "grant" ? { clientSubjectId: subjectId, reason } : { reason })
+      });
+      if (!response.ok) {
+        let code = "BTP_CLIENT_ACCESS_HTTP_" + response.status;
+        try { const body = await response.json() as ApiEnvelope<unknown>; code = body.error?.code ?? body.message ?? code; } catch {}
+        throw new Error(code);
+      }
+      setClientAccessNotice(action === "grant" ? "Accès client accordé." : "Accès client révoqué.");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "BTP_CLIENT_ACCESS_CHANGE_FAILED");
+    } finally { setClientAccessBusy(false); }
+  };
 
   const publishProgress = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -225,6 +257,20 @@ export function ConstructionWorkspace({ api }: { api: TPayApi | null }) {
         <div className="construction-risk-row"><span className="risk-dot neutral"/><div><b>{metrics ? count(metrics.in_progress_task_count)+" tâche(s) en cours" : "Indicateur non autorisé"}</b><small>Avancement confirmé par les services métier</small></div></div>
         <div className="construction-risk-row"><span className="risk-dot good"/><div><b>{metrics ? count(metrics.project_count)+" projet(s) enregistré(s)" : "Indicateur non autorisé"}</b><small>Portefeuille de l'organisation active</small></div></div>
       </article>
+    </section>
+
+    <section className="construction-panel construction-client-access-panel">
+      <div className="construction-panel-heading"><div><small>IDENTITÉ · AUTORISATIONS</small><h2>Gérer l'accès client</h2></div><span>Accès nominatif</span></div>
+      <p>Le client doit déjà disposer d'une identité T.Pay active dans cette organisation et des permissions client minimales. L'accès est limité au projet sélectionné et toute révocation est auditée.</p>
+      {clientAccessNotice && <div className="construction-result" role="status">{clientAccessNotice}</div>}
+      <label htmlFor="btp-client-subject">Identifiant du sujet client (UUID Identity Core)</label>
+      <input id="btp-client-subject" value={clientAccessSubjectId} onChange={e=>setClientAccessSubjectId(e.target.value)} maxLength={36} placeholder="xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx"/>
+      <label htmlFor="btp-client-access-reason">Motif de l'opération</label>
+      <input id="btp-client-access-reason" value={clientAccessReason} onChange={e=>setClientAccessReason(e.target.value)} maxLength={1000} placeholder="Ex. Attribution du contrat client signé"/>
+      <div className="construction-client-access-actions">
+        <button type="button" disabled={!api||clientAccessBusy||!projects.length} onClick={()=>void changeClientAccess("grant")}>Accorder l'accès</button>
+        <button type="button" className="secondary" disabled={!api||clientAccessBusy||!projects.length} onClick={()=>void changeClientAccess("revoke")}>Révoquer l'accès</button>
+      </div>
     </section>
 
     <section className="construction-panel construction-publish-panel">
