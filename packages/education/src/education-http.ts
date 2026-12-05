@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
+import { createS3CompatiblePresigner, type S3CompatibleStorageConfig } from "../../storage/src/s3-compatible-presigner.js";
 import { assertAuthorized } from "../../security/src/authorization.js";
 import type { Principal, Permission } from "../../security/src/policy.js";
 import { assertSessionActive, assertSessionOrganization, type OrganizationSession } from "../../security/src/session.js";
@@ -24,6 +25,7 @@ export interface SchoolApiDependencies {
   realtime?: SchoolRealtimeHub;
   realtimeStore?: Pick<PostgresSchoolRealtimeStore,"replay"|"append">;
   corsOrigins?: readonly string[];
+  objectStorage?: S3CompatibleStorageConfig;
   constructionCommands?: {
     handle(instruction: string, principal: ConstructionCommandPrincipal, requestId: string, authorizedFacts?: readonly string[] | (() => Promise<readonly string[]>)): Promise<unknown>;
     approve(commandId: string, payloadSha256: string, reason: string, principal: ConstructionCommandPrincipal): Promise<unknown>;
@@ -93,6 +95,7 @@ function route(path:string){
  if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="client-access"&&parts.length===5)return ["construction-client-access-grant",parts[3]] as const;
  if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="client-access"&&parts[5]&&parts[6]==="revoke"&&parts.length===7)return ["construction-client-access-revoke",parts[3],parts[5]] as const;
  if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="client-progress"&&parts.length===5)return ["construction-client-progress-publish",parts[3]] as const;
+ if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="media-upload-intents"&&parts.length===5)return ["construction-media-upload-intent",parts[3]] as const;
  if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="portal"&&parts.length===4)return ["construction-client-portal"] as const;
  if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="projects"&&parts.length===5&&parts[4])return ["construction-client-project",parts[4]] as const;
  if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="projects"&&parts.length===6&&parts[4]&&parts[5]==="requests")return ["construction-client-request",parts[4]] as const;
@@ -129,6 +132,7 @@ function permissionFor(kind:string,method="POST",action=""):Permission{
  if(kind==="construction-client-request")return "btp.client.request.create";
  if(kind==="construction-client-access-grant"||kind==="construction-client-access-revoke")return "btp.client.access.manage";
  if(kind==="construction-client-progress-publish")return "btp.client.progress.publish";
+ if(kind==="construction-media-upload-intent")return "btp.media.upload.create";
  if(kind==="construction-read-dashboard")return "btp.dashboard.read";
  if(kind==="construction-read-projects"||kind==="construction-read-project")return "btp.project.read";
  if(kind==="construction-read-sites"||kind==="construction-read-site-diary")return "btp.site.read";
@@ -512,7 +516,8 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    if(method!=="GET" && !IDEMPOTENCY_KEY.test(idem))throw new Error("API_IDEMPOTENCY_KEY_INVALID");
    const gateway=new ApiGatewayRepository(deps.db);
    const isConstructionCommand=r[0].startsWith("construction-command");
-   const dedupe=method==="GET"||isConstructionCommand?null:await gateway.reserveOrReplay({organizationId,key:idem,requestHash,route:path,expiresAt:new Date(Date.now()+86400000).toISOString()});
+   const isMediaUploadIntent=r[0]==="construction-media-upload-intent";
+   const dedupe=method==="GET"||isConstructionCommand||isMediaUploadIntent?null:await gateway.reserveOrReplay({organizationId,key:idem,requestHash,route:path,expiresAt:new Date(Date.now()+86400000).toISOString()});
    if(dedupe?.status==="conflict")throw new Error("API_IDEMPOTENCY_CONFLICT");
    if(dedupe?.status==="replay"){
      if(r[0]==="tontine-groups"&&method==="POST"){
@@ -529,7 +534,58 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      res.statusCode=dedupe.statusCode??200;json(res,res.statusCode,{ok:true,replayed:true,requestId:dedupe.requestId},correlationId);return;
    }
    let data:unknown;
-   if(r[0]==="construction-client-access-grant"||r[0]==="construction-client-access-revoke"){
+   if(r[0]==="construction-media-upload-intent"){
+     if(method!=="POST")throw new Error("BTP_MEDIA_UPLOAD_METHOD_NOT_ALLOWED");
+     if(!deps.objectStorage)throw new Error("OBJECT_STORAGE_NOT_CONFIGURED");
+     const projectId=String(r[1]??"");
+     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId))throw new Error("CONSTRUCTION_PROJECT_ID_INVALID");
+     const payload=body as Record<string,unknown>;
+     const mediaType=String(payload.mediaType??"");
+     const title=String(payload.title??"").trim();
+     const declaredMimeType=String(payload.declaredMimeType??"").trim().toLowerCase();
+     const declaredByteSize=Number(payload.declaredByteSize);
+     const limits:Record<string,number>={"image/jpeg":20*1024*1024,"image/png":20*1024*1024,"image/webp":20*1024*1024,"video/mp4":512*1024*1024,"video/webm":512*1024*1024,"model/gltf-binary":100*1024*1024,"model/gltf+json":20*1024*1024,"application/pdf":100*1024*1024};
+     const allowed:Record<string,string[]>={photo:["image/jpeg","image/png","image/webp"],video:["video/mp4","video/webm"],model_3d:["model/gltf-binary","model/gltf+json"],plan:["application/pdf"]};
+     if(!allowed[mediaType]?.includes(declaredMimeType)||title.length<1||title.length>180||!Number.isSafeInteger(declaredByteSize)||declaredByteSize<1||declaredByteSize>limits[declaredMimeType])throw new Error("BTP_MEDIA_UPLOAD_INTENT_INPUT_INVALID");
+     const now=(deps.now??(()=>new Date()))();
+     const intentId=randomUUID();
+     const objectKey="private/"+auth.tenantId+"/"+organizationId+"/"+projectId+"/"+intentId;
+     const expiresAt=new Date(now.getTime()+10*60_000).toISOString();
+     const client=await deps.syncClient();
+     let intent:Record<string,unknown>|undefined;
+     try{
+       await client.query("BEGIN");
+       await client.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[auth.tenantId,organizationId]);
+       const inserted=await client.query(
+         "INSERT INTO construction_client_media_upload_intents(id,tenant_id,organization_id,project_id,media_type,title,declared_mime_type,declared_byte_size,private_object_key,idempotency_key,requested_by,expires_at) "+
+         "SELECT $1,$2,$3,p.id,$5,$6,$7,$8,$9,$10,$11,$12::timestamptz FROM construction_projects p WHERE p.tenant_id=$2 AND p.organization_id=$3 AND p.id=$4 "+
+         "ON CONFLICT (tenant_id,organization_id,requested_by,idempotency_key) DO NOTHING "+
+         "RETURNING id,project_id,media_type,title,declared_mime_type,declared_byte_size,status,expires_at,private_object_key",
+         [intentId,auth.tenantId,organizationId,projectId,mediaType,title,declaredMimeType,declaredByteSize,objectKey,idem,auth.principal.userId,expiresAt]
+       );
+       if(inserted.rows[0])intent=inserted.rows[0];
+       else{
+         const existing=await client.query(
+           "SELECT id,project_id,media_type,title,declared_mime_type,declared_byte_size,status,expires_at,private_object_key FROM construction_client_media_upload_intents WHERE tenant_id=$1 AND organization_id=$2 AND requested_by=$3 AND idempotency_key=$4 FOR UPDATE",
+           [auth.tenantId,organizationId,auth.principal.userId,idem]
+         );
+         const row=existing.rows[0];
+         if(!row){
+           const project=await client.query("SELECT 1 FROM construction_projects WHERE tenant_id=$1 AND organization_id=$2 AND id=$3",[auth.tenantId,organizationId,projectId]);
+           if(!project.rows[0])throw new Error("CONSTRUCTION_PROJECT_NOT_FOUND");
+           throw new Error("BTP_MEDIA_UPLOAD_INTENT_CREATE_FAILED");
+         }
+         if(String(row.project_id)!==projectId||String(row.media_type)!==mediaType||String(row.title)!==title||String(row.declared_mime_type)!==declaredMimeType||Number(row.declared_byte_size)!==declaredByteSize)throw new Error("API_IDEMPOTENCY_CONFLICT");
+         if(String(row.status)!=="created"||Date.parse(String(row.expires_at))<=now.getTime())throw new Error("BTP_MEDIA_UPLOAD_INTENT_NOT_ACTIVE");
+         intent=row;
+       }
+       await client.query("COMMIT");
+     }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
+     finally{client.release?.();}
+     const presigner=createS3CompatiblePresigner(deps.objectStorage,()=>now);
+     const upload=presigner.presignUpload({objectKey:String(intent?.private_object_key??objectKey),contentType:declaredMimeType,expiresInSeconds:120});
+     data={intent:{id:intent?.id,projectId:intent?.project_id,mediaType:intent?.media_type,title:intent?.title,declaredMimeType:intent?.declared_mime_type,declaredByteSize:intent?.declared_byte_size,status:intent?.status,expiresAt:intent?.expires_at},upload:{url:upload.url,method:upload.method,expiresAt:upload.expiresAt,requiredHeaders:upload.requiredHeaders}};
+   }else if(r[0]==="construction-client-access-grant"||r[0]==="construction-client-access-revoke"){
      if(method!=="POST")throw new Error("BTP_CLIENT_ACCESS_METHOD_NOT_ALLOWED");
      const projectId=String(r[1]??"");
      const subjectId=r[0]==="construction-client-access-revoke"?String(r[2]??""):String((body as Record<string,unknown>).clientSubjectId??"");
