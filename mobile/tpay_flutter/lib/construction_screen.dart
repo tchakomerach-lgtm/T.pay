@@ -30,11 +30,21 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
   String? _error;
   String? _commandResult;
   DateTime? _updatedAt;
+  bool _clientPortalMode=false;
+  bool _clientLoading=false;
+  bool _clientSending=false;
+  List<Map<String,dynamic>> _clientProjects=[];
+  Map<String,dynamic>? _clientDetail;
+  final _clientSubject=TextEditingController();
+  final _clientMessage=TextEditingController();
+  String _clientRequestType='observation';
+  String? _clientError;
+  String? _clientNotice;
 
   @override
   void initState(){super.initState();if(widget.apiClient!=null){_load();_startStream();}}
   @override
-  void dispose(){_stream?.cancel();_instruction.dispose();super.dispose();}
+  void dispose(){_stream?.cancel();_instruction.dispose();_clientSubject.dispose();_clientMessage.dispose();super.dispose();}
 
   Future<Map<String,dynamic>> _read(String path) async {
     final response=await widget.apiClient!.get(path);
@@ -105,6 +115,115 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
     },onError:(Object error){if(mounted)setState(()=>_streamState='Flux indisponible');});
   }
 
+  Future<void> _loadClientPortal() async {
+    final api=widget.apiClient;if(api==null)return;
+    setState(()=>_clientLoading=true);_clientError=null;
+    try{
+      final data=await _read('/v1/construction/client/portal');
+      final raw=data['items'];
+      final items=raw is List?raw.whereType<Map>().map((item)=>Map<String,dynamic>.from(item)).toList():<Map<String,dynamic>>[];
+      if(mounted)setState(()=>_clientProjects=items);
+    }catch(error){if(mounted)setState(()=>_clientError=error.toString());}
+    finally{if(mounted)setState(()=>_clientLoading=false);}
+  }
+
+  Future<void> _openClientProject(String projectId) async {
+    final api=widget.apiClient;if(api==null)return;
+    setState(()=>_clientLoading=true);_clientError=null;_clientDetail=null;
+    try{
+      final data=await _read('/v1/construction/client/projects/$projectId');
+      if(mounted)setState(()=>_clientDetail=data);
+    }catch(error){if(mounted)setState(()=>_clientError=error.toString());}
+    finally{if(mounted)setState(()=>_clientLoading=false);}
+  }
+
+  Future<void> _sendClientRequest() async {
+    final api=widget.apiClient;final detail=_clientDetail;
+    final project=detail?['project'];
+    if(api==null||project is! Map||_clientSubject.text.trim().isEmpty||_clientMessage.text.trim().isEmpty||_clientSending)return;
+    final projectId=(project['id']??'').toString();
+    final path='/v1/construction/client/projects/$projectId/requests';
+    final payload=<String,dynamic>{'requestType':_clientRequestType,'subject':_clientSubject.text.trim(),'message':_clientMessage.text.trim()};
+    setState(()=>_clientSending=true);_clientError=null;_clientNotice=null;
+    try{
+      final key=_pendingKeys.forCommand(path,payload);
+      final response=await api.post(path,payload,key);
+      final raw=await response.transform(utf8.decoder).join();
+      final body=jsonDecode(raw) as Map<String,dynamic>;
+      if(response.statusCode<200||response.statusCode>=300){
+        final error=body['error'];final code=error is Map?(error['code']??'BTP_CLIENT_REQUEST_HTTP_${response.statusCode}'):'BTP_CLIENT_REQUEST_HTTP_${response.statusCode}';
+        throw StateError(code.toString());
+      }
+      _pendingKeys.complete(path,payload);
+      if(mounted)setState(()=>_clientNotice='Votre demande a été transmise à l’équipe du chantier.');
+      _clientSubject.clear();_clientMessage.clear();
+    }catch(error){if(mounted)setState(()=>_clientError=error.toString());}
+    finally{if(mounted)setState(()=>_clientSending=false);}
+  }
+
+  Widget _buildClientPortal(){
+    final detail=_clientDetail;
+    final project=detail?['project'];
+    final progress=detail?['progress'];
+    final media=detail?['media'];
+    return SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,28),children:[
+      Container(padding:const EdgeInsets.all(20),decoration:BoxDecoration(gradient:const LinearGradient(colors:[Color(0xff073f32),_btpGreen,Color(0xff48b58c)]),borderRadius:BorderRadius.circular(18)),child:const Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text('CONSTRUCTION OS · ESPACE CLIENT',style:TextStyle(fontSize:9,letterSpacing:1.2,color:Colors.white70,fontWeight:FontWeight.w800)),
+        SizedBox(height:12),Text('Votre chantier.\nEn toute transparence.',style:TextStyle(fontSize:23,height:1.12,color:Colors.white,fontWeight:FontWeight.w900)),
+        SizedBox(height:7),Text('Avancement publié, étapes, médias et demandes à votre équipe.',style:TextStyle(fontSize:10,color:Colors.white70)),
+      ])),
+      const SizedBox(height:12),
+      Row(children:[
+        Expanded(child:Text(detail==null?'MES CHANTIERS':(project is Map?(project['name']??'Détail du chantier').toString():'Détail du chantier'),style:const TextStyle(fontSize:11,color:_btpGreen,fontWeight:FontWeight.w800))),
+        TextButton(onPressed:()=>setState(()=>_clientPortalMode=false),child:const Text('Espace professionnel')),
+        if(detail!=null)IconButton(onPressed:()=>setState(()=>_clientDetail=null),icon:const Icon(Icons.arrow_back),tooltip:'Mes chantiers')
+        else IconButton(onPressed:_clientLoading?null:_loadClientPortal,icon:const Icon(Icons.refresh)),
+      ]),
+      if(_clientError!=null)_notice('Opération interrompue',_clientError!,error:true),
+      if(_clientLoading)const Padding(padding:EdgeInsets.all(20),child:Center(child:CircularProgressIndicator())),
+      if(detail==null&&!_clientLoading)...[
+        if(_clientProjects.isEmpty&&!_clientLoading)_empty('Aucun chantier attribué à cette identité client. Contactez l’entreprise pour obtenir un accès nominatif.'),
+        ..._clientProjects.map((item)=>Card(child:InkWell(onTap:()=>_openClientProject((item['id']??'').toString()),child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Row(children:[Expanded(child:Text((item['code']??'').toString(),style:const TextStyle(fontSize:9,color:_btpGreen,fontWeight:FontWeight.w800))),_statusChip((item['status']??'').toString())]),
+          const SizedBox(height:7),Text((item['name']??'Projet').toString(),style:const TextStyle(fontSize:14,fontWeight:FontWeight.w800)),
+          const SizedBox(height:9),ClipRRect(borderRadius:BorderRadius.circular(10),child:LinearProgressIndicator(value:item['progress_percent']==null?0:(double.tryParse(item['progress_percent'].toString())??0)/100,minHeight:7,backgroundColor:const Color(0xffe7eee9),color:_btpGreen)),
+          const SizedBox(height:7),Text(item['progress_percent']==null?'Aucun avancement publié':'${item['progress_percent']} % · ${item['published_update_count']??0} mise(s) à jour · ${item['published_media_count']??0} média(s)',style:const TextStyle(fontSize:9,color:_btpMuted)),
+        ]))))),
+      ],
+      if(detail!=null&&project is Map)...[
+        Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text((project['code']??'').toString(),style:const TextStyle(fontSize:9,color:_btpGreen,fontWeight:FontWeight.w800)),
+          Text((project['name']??'Chantier').toString(),style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900)),
+          Text((project['site_address']??'Adresse non communiquée').toString(),style:const TextStyle(fontSize:10,color:_btpMuted)),
+        ]))),
+        _section('JOURNAL DE PROGRESSION','Étapes publiées',progress is List?progress.length:0),
+        if(progress is List) ...progress.whereType<Map>().map((item)=>Card(child:ListTile(
+          leading:const CircleAvatar(backgroundColor:Color(0xffe8f5ee),child:Icon(Icons.task_alt,color:_btpGreen)),
+          title:Text((item['title']??'Étape').toString(),style:const TextStyle(fontSize:11,fontWeight:FontWeight.w800)),
+          subtitle:Text('${item['summary']??''}\n${item['progress_percent']??0} % · ${item['published_at']??''}',style:const TextStyle(fontSize:9,color:_btpMuted)),
+        ))),
+        _section('PHOTOS · VIDÉOS · 3D','Médias publiés',media is List?media.length:0),
+        if(media is List&&media.isEmpty)_empty('Aucun média publié pour le moment.'),
+        if(media is List) ...media.whereType<Map>().map((item)=>ListTile(
+          leading:Icon(item['media_type']=='video'?Icons.play_circle_outline:item['media_type']=='model_3d'?Icons.view_in_ar:Icons.image,color:_btpGreen),
+          title:Text((item['title']??'Média').toString(),style:const TextStyle(fontSize:11,fontWeight:FontWeight.w800)),
+          subtitle:Text((item['caption']??item['detected_mime_type']??'').toString(),style:const TextStyle(fontSize:9,color:_btpMuted)),
+        )),
+        Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          const Text('CONTACT CHANTIER · OBSERVATION',style:TextStyle(fontSize:9,color:_btpGreen,fontWeight:FontWeight.w800)),
+          if(_clientNotice!=null)Padding(padding:const EdgeInsets.symmetric(vertical:8),child:Text(_clientNotice!,style:const TextStyle(fontSize:10,color:_btpGreen))),
+          DropdownButtonFormField<String>(value:_clientRequestType,decoration:const InputDecoration(labelText:'Type de demande'),items:const [
+            DropdownMenuItem(value:'observation',child:Text('Observation')),DropdownMenuItem(value:'question',child:Text('Question')),DropdownMenuItem(value:'change_request',child:Text('Demande de modification')),DropdownMenuItem(value:'reservation',child:Text('Réserve de réception'))
+          ],onChanged:(value)=>setState(()=>_clientRequestType=value??'observation')),
+          const SizedBox(height:8),TextField(controller:_clientSubject,decoration:const InputDecoration(labelText:'Objet',border:OutlineInputBorder())),
+          const SizedBox(height:8),TextField(controller:_clientMessage,minLines:3,maxLines:5,decoration:const InputDecoration(labelText:'Message',border:OutlineInputBorder())),
+          const SizedBox(height:8),SizedBox(width:double.infinity,child:FilledButton(onPressed:_clientSending?null:_sendClientRequest,child:Text(_clientSending?'Envoi…':'Transmettre la demande'))),
+        ]))),
+      ],
+      const SizedBox(height:10),const Text('Seuls les projets attribués et les contenus explicitement publiés sont affichés. Les données internes de l’entreprise ne sont pas exposées.',style:TextStyle(fontSize:9,color:_btpMuted)),
+    ]));
+  }
+
   String _newIdempotencyKey()=> 'btp-${DateTime.now().microsecondsSinceEpoch}-${Random.secure().nextInt(1<<32)}';
 
   Future<void> _submitCommand() async {
@@ -147,6 +266,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
   @override
   Widget build(BuildContext context){
     final api=widget.apiClient;
+    if(_clientPortalMode)return _buildClientPortal();
     return SafeArea(child:ListView(padding:const EdgeInsets.fromLTRB(16,12,16,28),children:[
       Container(
         padding:const EdgeInsets.all(20),
@@ -172,6 +292,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
       else ...[
         Row(children:[
           const Expanded(child:Text('TABLEAU DE BORD',style:TextStyle(fontSize:10,letterSpacing:1.1,color:_btpGreen,fontWeight:FontWeight.w800))),
+          TextButton.icon(onPressed:(){setState(()=>_clientPortalMode=true);_loadClientPortal();},icon:const Icon(Icons.person_outline,size:15),label:const Text('Espace client',style:TextStyle(fontSize:9))),
           Container(padding:const EdgeInsets.symmetric(horizontal:9,vertical:6),decoration:BoxDecoration(color:_streamState=='Flux en direct'?const Color(0xffe4f5ed):const Color(0xfff1f3f2),borderRadius:BorderRadius.circular(20)),child:Text(_streamState,style:const TextStyle(fontSize:9,fontWeight:FontWeight.w700))),
           IconButton(onPressed:_loading?null:_load,icon:const Icon(Icons.refresh),tooltip:'Actualiser'),
         ]),
