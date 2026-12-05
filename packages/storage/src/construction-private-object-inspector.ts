@@ -99,6 +99,7 @@ export async function inspectPrivateConstructionObject(input: {
       throw new Error("BTP_MEDIA_SCANNER_UNAVAILABLE");
     } finally {
       await scannerChunks.return(undefined);
+      if (scannerByteCount !== input.declaredByteSize) await scannerStream.cancel().catch(() => undefined);
     }
   })();
   const [inspection, malware] = await Promise.all([inspectionPromise, scannerPromise]);
