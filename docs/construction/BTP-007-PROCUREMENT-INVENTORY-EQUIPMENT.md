@@ -1,7 +1,7 @@
 # BTP-007 — Achats, fournisseurs, stocks et parc matériel
 
 Version: 0.1.0
-État: fondation PostgreSQL livrée dans la branche; services API, interfaces et certification terrain non livrés.
+État: fondation PostgreSQL et API de lecture tenant-scoped livrées dans la branche; API de mutation, interfaces métier et certification terrain non livrées.
 Migration: `146_construction_procurement_inventory_equipment.sql`
 
 ## Périmètre persistant
@@ -32,12 +32,12 @@ La migration ajoute les registres tenant/organisation-scoped suivants:
 
 Cette livraison est une fondation de persistance et de contraintes, pas un module utilisateur complet. Restent à implémenter avant activation:
 
-1. Services métier transactionnels et API authentifiées pour fournisseurs, demandes, consultations, commandes et réceptions.
+1. Services métier transactionnels et API authentifiées de mutation pour fournisseurs, demandes, consultations, commandes et réceptions. Les API GET de lecture sont exposées sous `/v1/construction/suppliers`, `/materials`, `/purchase-requests`, `/purchase-orders`, `/goods-receipts`, `/inventory`, `/equipment` et `/equipment-maintenance`; elles appliquent le contexte tenant/organisation et les permissions `btp.purchase.read`, `btp.inventory.read` ou `btp.equipment.read`.
 2. Calcul serveur du payload canonique et SHA-256 avant soumission; les clients ne doivent jamais choisir l'empreinte de référence.
 3. Workflow de consultation multi-fournisseurs, comparaison, séparation demandeur/approbateur/acheteur/réceptionnaire et contrôles de délégation.
 4. Génération atomique des mouvements de stock à partir des réceptions confirmées, transferts, inventaires et retours.
 5. Contrôles de quantités commandées/reçues, reliquats, tolérances, écarts, pièces de réception et rapprochement facture.
-6. Interfaces Web/Flutter, permissions Identity Core, outbox/temps réel, rapports et tests de charge.
+6. Interfaces Web/Flutter dédiées, outbox/temps réel métier, rapports et tests de charge. Les routes de lecture sont allowlistées par API Gateway et couvertes par des tests de politique.
 7. Affectation engins avec disponibilité calendaire, habilitations opérateur, relevés compteur, carburant et coûts d'utilisation.
 8. Règles de rétention documentaire, pièces justificatives privées et pilote terrain.
 
