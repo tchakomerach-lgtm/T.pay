@@ -34,7 +34,7 @@ test("BTP-013 persists scoped upload intents and enforces lifecycle transitions"
   await client.query("SAVEPOINT invalid_transition");
   await assert.rejects(
    client.query("UPDATE construction_client_media_upload_intents SET status='verified',actual_mime_type='image/jpeg',actual_byte_size=4096,sha256=$2,verified_at=now() WHERE id=$1",[intentId,"a".repeat(64)]),
-   /BTP_MEDIA_UPLOAD_TRANSITION_INVALID/
+   /BTP_MEDIA_VERIFICATION_SERVER_ONLY/
   );
   await client.query("ROLLBACK TO SAVEPOINT invalid_transition");
   await client.query("SAVEPOINT immutable_fields");
