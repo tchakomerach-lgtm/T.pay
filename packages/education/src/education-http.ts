@@ -90,6 +90,9 @@ function route(path:string){
    if(parts.length===7&&parts[3]&&parts[4]==="protection-policies"&&parts[5]&&["verify-insurer","approve","activate"].includes(parts[6]??""))return ["tontine-protection-governance",parts[3],parts[5],parts[6]] as const;
    if(parts.length===5&&parts[3]&&parts[4]==="protection-policies")return ["tontine-protection",parts[3]] as const;
  }
+ if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="client-access"&&parts.length===5)return ["construction-client-access-grant",parts[3]] as const;
+ if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="client-access"&&parts[5]&&parts[6]==="revoke"&&parts.length===7)return ["construction-client-access-revoke",parts[3],parts[5]] as const;
+ if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="client-progress"&&parts.length===5)return ["construction-client-progress-publish",parts[3]] as const;
  if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="portal"&&parts.length===4)return ["construction-client-portal"] as const;
  if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="projects"&&parts.length===5&&parts[4])return ["construction-client-project",parts[4]] as const;
  if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="projects"&&parts.length===6&&parts[4]&&parts[5]==="requests")return ["construction-client-request",parts[4]] as const;
@@ -124,6 +127,8 @@ function route(path:string){
 function permissionFor(kind:string,method="POST",action=""):Permission{
  if(kind==="construction-client-portal"||kind==="construction-client-project")return "btp.client.portal.read";
  if(kind==="construction-client-request")return "btp.client.request.create";
+ if(kind==="construction-client-access-grant"||kind==="construction-client-access-revoke")return "btp.client.access.manage";
+ if(kind==="construction-client-progress-publish")return "btp.client.progress.publish";
  if(kind==="construction-read-dashboard")return "btp.dashboard.read";
  if(kind==="construction-read-projects"||kind==="construction-read-project")return "btp.project.read";
  if(kind==="construction-read-sites"||kind==="construction-read-site-diary")return "btp.site.read";
@@ -524,7 +529,85 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      res.statusCode=dedupe.statusCode??200;json(res,res.statusCode,{ok:true,replayed:true,requestId:dedupe.requestId},correlationId);return;
    }
    let data:unknown;
-   if(r[0]==="construction-client-request"){
+   if(r[0]==="construction-client-access-grant"||r[0]==="construction-client-access-revoke"){
+     if(method!=="POST")throw new Error("BTP_CLIENT_ACCESS_METHOD_NOT_ALLOWED");
+     const projectId=String(r[1]??"");
+     const subjectId=r[0]==="construction-client-access-revoke"?String(r[2]??""):String((body as Record<string,unknown>).clientSubjectId??"");
+     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId)||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(subjectId))throw new Error("BTP_CLIENT_ACCESS_IDENTIFIER_INVALID");
+     const reason=String((body as Record<string,unknown>).reason??"").trim();
+     if(reason.length<3||reason.length>1000)throw new Error("BTP_CLIENT_ACCESS_REASON_REQUIRED");
+     const client=await deps.syncClient();
+     try{
+       await client.query("BEGIN");
+       await client.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[auth.tenantId,organizationId]);
+       if(r[0]==="construction-client-access-grant"){
+         const membership=await client.query(
+           "SELECT 1 FROM identity_organization_memberships om JOIN identity_subjects s ON s.id=om.subject_id WHERE om.subject_id=$1 AND om.tenant_id=$2 AND om.organization_id=$3 AND om.status='active' AND om.revoked_at IS NULL AND s.status='active' LIMIT 1",
+           [subjectId,auth.tenantId,organizationId]
+         );
+         if(!membership.rows[0])throw new Error("BTP_CLIENT_IDENTITY_NOT_ACTIVE_IN_ORGANIZATION");
+         const rawUntil=(body as Record<string,unknown>).validUntil;
+         let validUntil:string|null=null;
+         if(rawUntil!==undefined&&rawUntil!==null&&rawUntil!==""){
+           if(typeof rawUntil!=="string"||!Number.isFinite(Date.parse(rawUntil))||Date.parse(rawUntil)<=Date.now())throw new Error("BTP_CLIENT_ACCESS_EXPIRY_INVALID");
+           validUntil=new Date(rawUntil).toISOString();
+         }
+         const granted=await client.query(
+           `INSERT INTO construction_client_project_access(id,tenant_id,organization_id,project_id,client_subject_id,status,valid_from,valid_until,granted_by,revoked_at)
+            SELECT $1,$2,$3,p.id,$4,'active',now(),$5,$6,NULL
+              FROM construction_projects p
+             WHERE p.tenant_id=$2 AND p.organization_id=$3 AND p.id=$7
+            ON CONFLICT (tenant_id,organization_id,project_id,client_subject_id)
+            DO UPDATE SET status='active',valid_from=now(),valid_until=EXCLUDED.valid_until,granted_by=EXCLUDED.granted_by,revoked_at=NULL
+            RETURNING id,project_id,client_subject_id,status,valid_from,valid_until`,
+           [randomUUID(),auth.tenantId,organizationId,subjectId,validUntil,auth.principal.userId,projectId]
+         );
+         if(!granted.rows[0])throw new Error("CONSTRUCTION_PROJECT_NOT_FOUND");
+         await client.query("INSERT INTO construction_client_access_audit(id,tenant_id,organization_id,project_id,client_subject_id,actor_id,action,reason) VALUES ($1,$2,$3,$4,$5,$6,'grant',$7)",[randomUUID(),auth.tenantId,organizationId,projectId,subjectId,auth.principal.userId,reason]);
+         data={access:granted.rows[0]};
+       }else{
+         const revoked=await client.query(
+           "UPDATE construction_client_project_access SET status='revoked',revoked_at=now() WHERE tenant_id=$1 AND organization_id=$2 AND project_id=$3 AND client_subject_id=$4 AND status='active' AND revoked_at IS NULL RETURNING id,project_id,client_subject_id,status,revoked_at",
+           [auth.tenantId,organizationId,projectId,subjectId]
+         );
+         if(!revoked.rows[0])throw new Error("BTP_CLIENT_ACCESS_NOT_FOUND");
+         await client.query("INSERT INTO construction_client_access_audit(id,tenant_id,organization_id,project_id,client_subject_id,actor_id,action,reason) VALUES ($1,$2,$3,$4,$5,$6,'revoke',$7)",[randomUUID(),auth.tenantId,organizationId,projectId,subjectId,auth.principal.userId,reason]);
+         data={access:revoked.rows[0]};
+       }
+       await client.query("COMMIT");
+     }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
+     finally{client.release?.();}
+   }else if(r[0]==="construction-client-progress-publish"){
+     if(method!=="POST")throw new Error("BTP_CLIENT_PROGRESS_METHOD_NOT_ALLOWED");
+     const projectId=String(r[1]??"");
+     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId))throw new Error("CONSTRUCTION_PROJECT_ID_INVALID");
+     const payload=body as Record<string,unknown>;
+     const title=String(payload.title??"").trim(),summary=String(payload.summary??"").trim();
+     const milestone=payload.milestoneCode==null?"":String(payload.milestoneCode).trim();
+     const siteId=payload.siteId==null||payload.siteId===""?null:String(payload.siteId);
+     const progressPercent=Number(payload.progressPercent);
+     if(title.length<1||title.length>180||summary.length<1||summary.length>4000||!Number.isFinite(progressPercent)||progressPercent<0||progressPercent>100)throw new Error("BTP_CLIENT_PROGRESS_PAYLOAD_INVALID");
+     if(milestone.length>64)throw new Error("BTP_CLIENT_PROGRESS_MILESTONE_INVALID");
+     if(siteId&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(siteId))throw new Error("BTP_CLIENT_PROGRESS_SITE_INVALID");
+     const client=await deps.syncClient();
+     try{
+       await client.query("BEGIN");
+       await client.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[auth.tenantId,organizationId]);
+       const published=await client.query(
+         `INSERT INTO construction_client_progress_publications(id,tenant_id,organization_id,project_id,site_id,milestone_code,title,summary,progress_percent,published_by)
+          SELECT $1,$2,$3,p.id,$5,$6,$7,$8,$9,$10
+            FROM construction_projects p
+           WHERE p.tenant_id=$2 AND p.organization_id=$3 AND p.id=$4
+             AND ($5::uuid IS NULL OR EXISTS (SELECT 1 FROM construction_sites s WHERE s.tenant_id=$2 AND s.organization_id=$3 AND s.project_id=p.id AND s.id=$5))
+          RETURNING id,project_id,site_id,milestone_code,title,summary,progress_percent,published_at,revision`,
+         [randomUUID(),auth.tenantId,organizationId,projectId,siteId,milestone||null,title,summary,progressPercent,auth.principal.userId]
+       );
+       if(!published.rows[0])throw new Error("CONSTRUCTION_PROJECT_OR_SITE_NOT_FOUND");
+       data={publication:published.rows[0]};
+       await client.query("COMMIT");
+     }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
+     finally{client.release?.();}
+   }else if(r[0]==="construction-client-request"){
      if(method!=="POST")throw new Error("BTP_CLIENT_REQUEST_METHOD_NOT_ALLOWED");
      const projectId=String(r[1]??"");
      if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId))throw new Error("CONSTRUCTION_PROJECT_ID_INVALID");
