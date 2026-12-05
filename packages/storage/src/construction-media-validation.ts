@@ -77,10 +77,78 @@ export function inspectConstructionMedia(input: {
   };
 }
 
-export type ConstructionUploadState = "created" | "uploaded" | "verified" | "rejected" | "expired";
+/**
+ * Inspects a streamed object without buffering large media. Only glTF JSON is
+ * retained in memory, and its independent 20 MiB limit is enforced while reading.
+ */
+export async function inspectConstructionMediaStream(input: {
+  chunks: AsyncIterable<Uint8Array>;
+  mediaType: ConstructionMediaType;
+  declaredMimeType: string;
+  declaredByteSize: number;
+}): Promise<ConstructionMediaInspection> {
+  if (!Number.isSafeInteger(input.declaredByteSize) || input.declaredByteSize <= 0) {
+    throw new Error("BTP_MEDIA_DECLARED_SIZE_INVALID");
+  }
+  if (!(ALLOWED[input.mediaType] ?? []).includes(input.declaredMimeType as ConstructionMediaMime)) {
+    throw new Error("BTP_MEDIA_DECLARED_MIME_UNSUPPORTED");
+  }
+  const declaredMime = input.declaredMimeType as ConstructionMediaMime;
+  const maxBytes = MAX_BYTES[declaredMime];
+  const hash = createHash("sha256");
+  const prefixParts: Buffer[] = [];
+  const jsonParts: Buffer[] = [];
+  let prefixSize = 0;
+  let total = 0;
+  let isJsonCandidate = false;
+
+  for await (const chunk of input.chunks) {
+    if (!(chunk instanceof Uint8Array)) throw new Error("BTP_MEDIA_STREAM_CHUNK_INVALID");
+    if (chunk.byteLength === 0) continue;
+    total += chunk.byteLength;
+    if (total > maxBytes || total > input.declaredByteSize) throw new Error("BTP_MEDIA_SIZE_LIMIT_EXCEEDED");
+    const bytes = Buffer.from(chunk);
+    hash.update(bytes);
+    if (prefixSize < 64) {
+      const take = bytes.subarray(0, 64 - prefixSize);
+      prefixParts.push(take);
+      prefixSize += take.length;
+      if (prefixSize >= 1) {
+        const prefix = Buffer.concat(prefixParts);
+        isJsonCandidate = prefix[0] === 0x7b;
+      }
+    }
+    if (isJsonCandidate) {
+      if (total > MAX_BYTES["model/gltf+json"]) throw new Error("BTP_MEDIA_SIZE_LIMIT_EXCEEDED");
+      jsonParts.push(bytes);
+    }
+  }
+
+  if (total === 0) throw new Error("BTP_MEDIA_EMPTY");
+  if (total !== input.declaredByteSize) throw new Error("BTP_MEDIA_SIZE_MISMATCH");
+  const prefix = Buffer.concat(prefixParts);
+  const detected = isJsonCandidate
+    ? detectedMime(Buffer.concat(jsonParts, total))
+    : detectedMime(prefix);
+  if (!detected) throw new Error("BTP_MEDIA_SIGNATURE_UNRECOGNIZED");
+  if (!(ALLOWED[input.mediaType] ?? []).includes(detected)) throw new Error("BTP_MEDIA_TYPE_MISMATCH");
+  if (input.declaredMimeType !== detected) throw new Error("BTP_MEDIA_DECLARED_MIME_MISMATCH");
+  if (total > MAX_BYTES[detected]) throw new Error("BTP_MEDIA_SIZE_LIMIT_EXCEEDED");
+  if (detected === "model/gltf-binary") {
+    if (prefix.length < 12) throw new Error("BTP_GLTF_BINARY_HEADER_INVALID");
+    const header = Buffer.concat(prefixParts);
+    if (header.readUInt32LE(4) !== 2 || header.readUInt32LE(8) !== total) {
+      throw new Error("BTP_GLTF_BINARY_HEADER_INVALID");
+    }
+  }
+  return { mediaType: input.mediaType, detectedMimeType: detected, byteSize: total, sha256: hash.digest("hex") };
+}
+
+export type ConstructionUploadState = "created" | "uploaded" | "quarantined" | "verified" | "rejected" | "expired";
 const TRANSITIONS: Record<ConstructionUploadState, readonly ConstructionUploadState[]> = {
   created:["uploaded","rejected","expired"],
-  uploaded:["verified","rejected","expired"],
+  uploaded:["quarantined","rejected","expired"],
+  quarantined:["verified","rejected","expired"],
   verified:[],
   rejected:[],
   expired:[]
