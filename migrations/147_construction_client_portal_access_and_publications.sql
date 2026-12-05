@@ -72,7 +72,7 @@ CREATE TABLE IF NOT EXISTS construction_client_media_publications (
   FOREIGN KEY (tenant_id, organization_id, progress_publication_id)
     REFERENCES construction_client_progress_publications(tenant_id, organization_id, id) ON DELETE RESTRICT,
   UNIQUE (tenant_id, organization_id, id),
-  CHECK ((status='published') = (published_by IS NOT NULL AND published_at IS NOT NULL))
+  CHECK ((status IN ('published','withdrawn')) = (published_by IS NOT NULL AND published_at IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_construction_client_media_project
   ON construction_client_media_publications(tenant_id, organization_id, project_id, captured_at DESC)
