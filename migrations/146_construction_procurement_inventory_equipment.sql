@@ -531,7 +531,6 @@ BEGIN
   END IF;
   SELECT COALESCE(sum(gri.accepted_quantity + gri.rejected_quantity),0) INTO already_received
     FROM construction_goods_receipt_items AS gri
-    FROM construction_goods_receipt_items
    WHERE gri.tenant_id=NEW.tenant_id AND gri.organization_id=NEW.organization_id
      AND gri.purchase_order_item_id=NEW.purchase_order_item_id
      AND (TG_OP <> 'UPDATE' OR gri.id <> NEW.id);
