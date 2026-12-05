@@ -131,3 +131,32 @@ test("Construction read APIs require explicit non-financial read permissions",()
   organizationId:projectOnly.organizationId,requestedPermission:"btp.dashboard.read"
  }),/FORBIDDEN/);
 });
+
+
+test("BTP-007 procurement, inventory and equipment read routes are explicitly allowlisted and non-financial",()=>{
+ const cases=[
+  ["/v1/construction/suppliers","btp.purchase.read"],
+  ["/v1/construction/materials","btp.purchase.read"],
+  ["/v1/construction/purchase-requests","btp.purchase.read"],
+  ["/v1/construction/purchase-orders","btp.purchase.read"],
+  ["/v1/construction/goods-receipts","btp.purchase.read"],
+  ["/v1/construction/inventory","btp.inventory.read"],
+  ["/v1/construction/equipment","btp.equipment.read"],
+  ["/v1/construction/equipment-maintenance","btp.equipment.read"]
+ ] as const;
+ for(const [route,permission] of cases){
+  const policy=authorizeRoute({method:"GET",route,authClass:"member"});
+  assert.equal(policy.allowed,true,route);
+  assert.equal(policy.policy?.financial,false,route);
+  const principal={
+   userId:"20000000-0000-4000-8000-000000000004",
+   organizationId:"20000000-0000-4000-8000-000000000002",
+   sessionId:"session-btp-007-read",
+   permissions:[permission]
+  } as const;
+  assert.doesNotThrow(()=>assertAuthorized(principal,{
+   organizationId:principal.organizationId,requestedPermission:permission
+  }));
+  assert.equal(authorizeRoute({method:"POST",route,authClass:"member"}).allowed,false,route);
+ }
+});
