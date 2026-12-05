@@ -90,6 +90,9 @@ function route(path:string){
    if(parts.length===7&&parts[3]&&parts[4]==="protection-policies"&&parts[5]&&["verify-insurer","approve","activate"].includes(parts[6]??""))return ["tontine-protection-governance",parts[3],parts[5],parts[6]] as const;
    if(parts.length===5&&parts[3]&&parts[4]==="protection-policies")return ["tontine-protection",parts[3]] as const;
  }
+ if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="portal"&&parts.length===4)return ["construction-client-portal"] as const;
+ if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="projects"&&parts.length===5&&parts[4])return ["construction-client-project",parts[4]] as const;
+ if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="projects"&&parts.length===6&&parts[4]&&parts[5]==="requests")return ["construction-client-request",parts[4]] as const;
  if(parts[1]==="construction"&&parts[2]==="dashboard"&&parts.length===3)return ["construction-read-dashboard"] as const;
  if(parts[1]==="construction"&&parts[2]==="projects"&&parts.length===3)return ["construction-read-projects"] as const;
  if(parts[1]==="construction"&&parts[2]==="projects"&&parts.length===4&&parts[3])return ["construction-read-project",parts[3]] as const;
@@ -119,6 +122,8 @@ function route(path:string){
  return null;
 }
 function permissionFor(kind:string,method="POST",action=""):Permission{
+ if(kind==="construction-client-portal"||kind==="construction-client-project")return "btp.client.portal.read";
+ if(kind==="construction-client-request")return "btp.client.request.create";
  if(kind==="construction-read-dashboard")return "btp.dashboard.read";
  if(kind==="construction-read-projects"||kind==="construction-read-project")return "btp.project.read";
  if(kind==="construction-read-sites"||kind==="construction-read-site-diary")return "btp.site.read";
@@ -270,7 +275,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
     }
     return;
    }
-   if(r[0].startsWith("construction-read-")){
+   if(r[0].startsWith("construction-read-")||(r[0].startsWith("construction-client-")&&r[0]!=="construction-client-request")){
     if(method!=="GET")throw new Error("CONSTRUCTION_READ_METHOD_NOT_ALLOWED");
     const client=await deps.syncClient();
     let responseStatus=200;
@@ -278,7 +283,57 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
     try{
       await client.query("BEGIN");
       await client.query("SELECT set_config('tpay.tenant_id',$1,true), set_config('tpay.organization_id',$2,true)",[auth.tenantId,organizationId]);
-      if(r[0]==="construction-read-dashboard"){
+      if(r[0].startsWith("construction-client-")) await client.query("SELECT set_config('tpay.subject_id',$1,true)",[auth.principal.userId]);
+      if(r[0]==="construction-client-portal"){
+        const result=await client.query(
+          `SELECT p.id,p.code,p.name,p.status,p.currency,p.planned_start_date,p.planned_end_date,
+                  p.site_address,a.valid_from AS access_valid_from,
+                  latest.progress_percent,latest.progress_title,latest.progress_published_at,
+                  (SELECT count(*)::int FROM construction_client_progress_publications cp
+                    WHERE cp.tenant_id=p.tenant_id AND cp.organization_id=p.organization_id
+                      AND cp.project_id=p.id AND cp.status='published') AS published_update_count,
+                  (SELECT count(*)::int FROM construction_client_media_publications cm
+                    WHERE cm.tenant_id=p.tenant_id AND cm.organization_id=p.organization_id
+                      AND cm.project_id=p.id AND cm.status='published') AS published_media_count
+             FROM construction_client_project_access a
+             JOIN construction_projects p ON p.tenant_id=a.tenant_id AND p.organization_id=a.organization_id AND p.id=a.project_id
+             LEFT JOIN LATERAL (
+               SELECT progress_percent,title AS progress_title,published_at AS progress_published_at
+                 FROM construction_client_progress_publications cp
+                WHERE cp.tenant_id=p.tenant_id AND cp.organization_id=p.organization_id
+                  AND cp.project_id=p.id AND cp.status='published'
+                ORDER BY cp.published_at DESC,cp.revision DESC LIMIT 1
+             ) latest ON true
+            WHERE a.tenant_id=$1 AND a.organization_id=$2 AND a.client_subject_id=$3
+              AND a.status='active' AND a.revoked_at IS NULL
+              AND a.valid_from<=now() AND (a.valid_until IS NULL OR a.valid_until>now())
+            ORDER BY p.updated_at DESC,p.id LIMIT 100`,
+          [auth.tenantId,organizationId,auth.principal.userId]
+        );
+        responseData={items:result.rows};
+      }else if(r[0]==="construction-client-project"){
+        const projectId=String(r[1]??"");
+        if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId))throw new Error("CONSTRUCTION_PROJECT_ID_INVALID");
+        const project=await client.query(
+          `SELECT p.id,p.code,p.name,p.description,p.status,p.currency,p.planned_start_date,p.planned_end_date,p.site_address
+             FROM construction_client_project_access a
+             JOIN construction_projects p ON p.tenant_id=a.tenant_id AND p.organization_id=a.organization_id AND p.id=a.project_id
+            WHERE a.tenant_id=$1 AND a.organization_id=$2 AND a.client_subject_id=$3 AND a.project_id=$4
+              AND a.status='active' AND a.revoked_at IS NULL
+              AND a.valid_from<=now() AND (a.valid_until IS NULL OR a.valid_until>now())
+            LIMIT 1`,
+          [auth.tenantId,organizationId,auth.principal.userId,projectId]
+        );
+        if(!project.rows[0])responseStatus=404;
+        else{
+          const [sites,progress,media]=await Promise.all([
+            client.query("SELECT id,code,name,status FROM construction_sites WHERE tenant_id=$1 AND organization_id=$2 AND project_id=$3 ORDER BY name,id",[auth.tenantId,organizationId,projectId]),
+            client.query("SELECT id,site_id,milestone_code,title,summary,progress_percent,published_at,revision FROM construction_client_progress_publications WHERE tenant_id=$1 AND organization_id=$2 AND project_id=$3 AND status='published' ORDER BY published_at DESC,revision DESC LIMIT 200",[auth.tenantId,organizationId,projectId]),
+            client.query("SELECT id,progress_publication_id,media_type,title,caption,detected_mime_type,byte_size,captured_at,published_at FROM construction_client_media_publications WHERE tenant_id=$1 AND organization_id=$2 AND project_id=$3 AND status='published' ORDER BY captured_at DESC NULLS LAST,published_at DESC LIMIT 200",[auth.tenantId,organizationId,projectId])
+          ]);
+          responseData={project:project.rows[0],sites:sites.rows,progress:progress.rows,media:media.rows};
+        }
+      }else if(r[0]==="construction-read-dashboard"){
         const result=await client.query(
           `SELECT
              (SELECT count(*)::int FROM construction_projects WHERE tenant_id=$1 AND organization_id=$2) AS project_count,
@@ -469,7 +524,41 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      res.statusCode=dedupe.statusCode??200;json(res,res.statusCode,{ok:true,replayed:true,requestId:dedupe.requestId},correlationId);return;
    }
    let data:unknown;
-   if(r[0]==="construction-command"||r[0]==="construction-command-approve"){
+   if(r[0]==="construction-client-request"){
+     if(method!=="POST")throw new Error("BTP_CLIENT_REQUEST_METHOD_NOT_ALLOWED");
+     const projectId=String(r[1]??"");
+     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(projectId))throw new Error("CONSTRUCTION_PROJECT_ID_INVALID");
+     const requestType=String((body as Record<string,unknown>).requestType??"observation");
+     const subject=String((body as Record<string,unknown>).subject??"").trim();
+     const message=String((body as Record<string,unknown>).message??"").trim();
+     if(!["question","observation","change_request","reservation"].includes(requestType))throw new Error("BTP_CLIENT_REQUEST_TYPE_INVALID");
+     if(subject.length<1||subject.length>180||message.length<1||message.length>4000)throw new Error("BTP_CLIENT_REQUEST_CONTENT_INVALID");
+     const client=await deps.syncClient();
+     try{
+       await client.query("BEGIN");
+       await client.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true),set_config('tpay.subject_id',$3,true)",[auth.tenantId,organizationId,auth.principal.userId]);
+       const inserted=await client.query(
+         `INSERT INTO construction_client_requests(id,tenant_id,organization_id,project_id,client_subject_id,request_type,subject,message,idempotency_key)
+          SELECT $1,$2,$3,a.project_id,$4,$5,$6,$7,$8
+            FROM construction_client_project_access a
+           WHERE a.tenant_id=$2 AND a.organization_id=$3 AND a.project_id=$9
+             AND a.client_subject_id=$4 AND a.status='active' AND a.revoked_at IS NULL
+             AND a.valid_from<=now() AND (a.valid_until IS NULL OR a.valid_until>now())
+          ON CONFLICT (tenant_id,organization_id,client_subject_id,idempotency_key) DO NOTHING
+          RETURNING id,project_id,request_type,subject,message,status,created_at`,
+         [randomUUID(),auth.tenantId,organizationId,auth.principal.userId,requestType,subject,message,idem,projectId]
+       );
+       if(inserted.rows[0]){
+         data={request:inserted.rows[0]};
+       }else{
+         const existing=await client.query("SELECT id,project_id,request_type,subject,message,status,created_at FROM construction_client_requests WHERE tenant_id=$1 AND organization_id=$2 AND client_subject_id=$3 AND idempotency_key=$4",[auth.tenantId,organizationId,auth.principal.userId,idem]);
+         if(!existing.rows[0])throw new Error("BTP_CLIENT_PROJECT_ACCESS_DENIED");
+         data={request:existing.rows[0],replayed:true};
+       }
+       await client.query("COMMIT");
+     }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
+     finally{client.release?.();}
+   }else if(r[0]==="construction-command"||r[0]==="construction-command-approve"){
      if(method!=="POST")throw new Error("BTP_COMMAND_METHOD_NOT_ALLOWED");
      if(!deps.constructionCommands)throw new Error("BTP_COMMAND_SERVICE_NOT_CONFIGURED");
      if(!/^[A-Za-z0-9._:-]{16,128}$/.test(idem))throw new Error("BTP_COMMAND_IDEMPOTENCY_KEY_INVALID");
