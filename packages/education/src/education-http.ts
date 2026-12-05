@@ -280,7 +280,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
     }
     return;
    }
-   if(r[0].startsWith("construction-read-")||(r[0].startsWith("construction-client-")&&r[0]!=="construction-client-request")){
+   if(r[0].startsWith("construction-read-")||r[0]==="construction-client-portal"||r[0]==="construction-client-project"){
     if(method!=="GET")throw new Error("CONSTRUCTION_READ_METHOD_NOT_ALLOWED");
     const client=await deps.syncClient();
     let responseStatus=200;
