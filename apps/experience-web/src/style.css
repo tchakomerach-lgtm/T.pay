@@ -614,3 +614,11 @@ header{box-shadow:0 5px 22px #102b2008;backdrop-filter:blur(18px)}
 .dark .construction-client-progress{background:#34443b}
 @media(max-width:680px){.construction-client-hero{padding:22px 18px;min-height:175px}.construction-client-orb{width:70px;height:70px;flex-basis:70px;font-size:23px}.construction-client-project-grid{grid-template-columns:1fr}.construction-client-toolbar{align-items:flex-start;flex-direction:column}.construction-client-toolbar>div:last-child{width:100%;justify-content:space-between}.construction-client-summary{align-items:flex-start;flex-direction:column}.construction-client-progress-large{text-align:left}.construction-client-timeline-meta{flex-direction:column;gap:3px}}
 @media(prefers-reduced-motion:reduce){.construction-client-portal,.construction-client-project-card,.construction-client-progress span{animation:none!important;transition:none!important}}
+
+.construction-publish-panel>p{font-size:10px;line-height:1.6;color:var(--muted);max-width:780px}
+.construction-publish-panel form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;max-width:900px}
+.construction-publish-panel label{grid-column:span 2;font-size:10px;font-weight:700;color:var(--muted)}
+.construction-publish-panel input,.construction-publish-panel select,.construction-publish-panel textarea{grid-column:span 2;min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--canvas);color:inherit;font:inherit;font-size:11px}
+.construction-publish-panel button{justify-self:start;border:0;border-radius:9px;padding:10px 14px;background:var(--brand);color:white;font-size:10px;font-weight:700}
+.construction-publish-panel button:disabled{opacity:.45}
+@media(max-width:600px){.construction-publish-panel form{grid-template-columns:1fr}}
