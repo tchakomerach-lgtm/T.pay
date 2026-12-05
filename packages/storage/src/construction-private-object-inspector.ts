@@ -12,15 +12,28 @@ import {
 export interface ConstructionMalwareScanner {
   scan(input: {
     objectKey: string;
-    sha256: string;
-    byteSize: number;
-    detectedMimeType: ConstructionMediaMime;
+    chunks: AsyncIterable<Uint8Array>;
+    declaredMimeType: string;
+    declaredByteSize: number;
   }): Promise<{ verdict: "clean" | "infected"; engine: string; signature?: string }>;
 }
 
 export interface PrivateConstructionObjectInspection {
   inspection: ConstructionMediaInspection;
   malware: { verdict: "clean"; engine: string };
+}
+
+async function* streamChunks(stream: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
+  const reader = stream.getReader();
+  try {
+    while (true) {
+      const next = await reader.read();
+      if (next.done) return;
+      if (next.value) yield next.value;
+    }
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 export async function inspectPrivateConstructionObject(input: {
@@ -53,7 +66,7 @@ export async function inspectPrivateConstructionObject(input: {
   }
   const contentLength = response.headers.get("content-length");
   if (contentLength !== null) {
-    if (!/^\d+$/.test(contentLength) || !Number.isSafeInteger(Number(contentLength))) {
+    if (!/^\\d+$/.test(contentLength) || !Number.isSafeInteger(Number(contentLength))) {
       await response.body.cancel().catch(() => undefined);
       throw new Error("BTP_MEDIA_OBJECT_LENGTH_INVALID");
     }
@@ -62,38 +75,28 @@ export async function inspectPrivateConstructionObject(input: {
       throw new Error("BTP_MEDIA_SIZE_MISMATCH");
     }
   }
-  const body = response.body;
-  async function* chunks(): AsyncGenerator<Uint8Array> {
-    const reader = body.getReader();
-    try {
-      while (true) {
-        const next = await reader.read();
-        if (next.done) return;
-        if (next.value) yield next.value;
-      }
-    } finally {
-      reader.releaseLock();
-    }
-  }
-  const inspection = await inspectConstructionMediaStream({
-    chunks: chunks(),
-    mediaType: input.mediaType,
-    declaredMimeType: input.declaredMimeType,
-    declaredByteSize: input.declaredByteSize
-  });
-  let verdict: Awaited<ReturnType<ConstructionMalwareScanner["scan"]>>;
-  try {
-    verdict = await input.scanner.scan({
+
+  // tee() streams the same bytes to the bounded inspector and scanner; neither
+  // branch needs to buffer a complete video in application memory.
+  const [inspectionStream, scannerStream] = response.body.tee();
+  const [inspection, malware] = await Promise.all([
+    inspectConstructionMediaStream({
+      chunks: streamChunks(inspectionStream),
+      mediaType: input.mediaType,
+      declaredMimeType: input.declaredMimeType,
+      declaredByteSize: input.declaredByteSize
+    }),
+    input.scanner.scan({
       objectKey: input.objectKey,
-      sha256: inspection.sha256,
-      byteSize: inspection.byteSize,
-      detectedMimeType: inspection.detectedMimeType
-    });
-  } catch {
-    throw new Error("BTP_MEDIA_SCANNER_UNAVAILABLE");
-  }
-  if (verdict.verdict !== "clean" || !verdict.engine.trim()) {
+      chunks: streamChunks(scannerStream),
+      declaredMimeType: input.declaredMimeType,
+      declaredByteSize: input.declaredByteSize
+    }).catch(() => {
+      throw new Error("BTP_MEDIA_SCANNER_UNAVAILABLE");
+    })
+  ]);
+  if (malware.verdict !== "clean" || !malware.engine.trim()) {
     throw new Error("BTP_MEDIA_MALWARE_REJECTED");
   }
-  return { inspection, malware: { verdict: "clean", engine: verdict.engine } };
+  return { inspection, malware: { verdict: "clean", engine: malware.engine } };
 }
