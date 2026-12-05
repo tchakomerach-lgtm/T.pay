@@ -546,7 +546,8 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      const declaredByteSize=Number(payload.declaredByteSize);
      const limits:Record<string,number>={"image/jpeg":20*1024*1024,"image/png":20*1024*1024,"image/webp":20*1024*1024,"video/mp4":512*1024*1024,"video/webm":512*1024*1024,"model/gltf-binary":100*1024*1024,"model/gltf+json":20*1024*1024,"application/pdf":100*1024*1024};
      const allowed:Record<string,string[]>={photo:["image/jpeg","image/png","image/webp"],video:["video/mp4","video/webm"],model_3d:["model/gltf-binary","model/gltf+json"],plan:["application/pdf"]};
-     if(!allowed[mediaType]?.includes(declaredMimeType)||title.length<1||title.length>180||!Number.isSafeInteger(declaredByteSize)||declaredByteSize<1||declaredByteSize>limits[declaredMimeType])throw new Error("BTP_MEDIA_UPLOAD_INTENT_INPUT_INVALID");
+     const maxByteSize=limits[declaredMimeType];
+     if(!allowed[mediaType]?.includes(declaredMimeType)||maxByteSize===undefined||title.length<1||title.length>180||!Number.isSafeInteger(declaredByteSize)||declaredByteSize<1||declaredByteSize>maxByteSize)throw new Error("BTP_MEDIA_UPLOAD_INTENT_INPUT_INVALID");
      const now=(deps.now??(()=>new Date()))();
      const intentId=randomUUID();
      const objectKey="private/"+auth.tenantId+"/"+organizationId+"/"+projectId+"/"+intentId;
