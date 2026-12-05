@@ -66,7 +66,7 @@ export async function inspectPrivateConstructionObject(input: {
   }
   const contentLength = response.headers.get("content-length");
   if (contentLength !== null) {
-    if (!/^\\d+$/.test(contentLength) || !Number.isSafeInteger(Number(contentLength))) {
+    if (!/^\d+$/.test(contentLength) || !Number.isSafeInteger(Number(contentLength))) {
       await response.body.cancel().catch(() => undefined);
       throw new Error("BTP_MEDIA_OBJECT_LENGTH_INVALID");
     }
