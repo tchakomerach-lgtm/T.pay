@@ -281,7 +281,7 @@ Les composants suivants sont maintenant présents sur la branche Construction OS
 - Migration 153 : persistance de l'expiration de la dernière URL PUT signée et verrouillage de cette preuve dès que l'intention quitte l'état `created`.
 - `PostgresConstructionMediaLeaseStore` : réservation atomique d'un média en quarantaine via `FOR UPDATE SKIP LOCKED`; la transaction est validée avant toute lecture réseau.
 - `ConstructionMediaScanWorker` : lecture du bucket privé, validation en flux, SHA-256, ClamAV INSTREAM, finalisation sur le bail exact et backoff après erreur.
-- Route `POST /v1/construction/media-upload-intents/:intentId/complete` : contrôle du demandeur authentifié, expiration de l'intention et de la dernière URL PUT, lecture réelle de l'objet, validation de la signature/MIME/taille/hash, puis transition transactionnelle `created -> uploaded -> quarantined`.
+- Route `POST /v1/construction/media-upload-intents/:intentId/complete` : contrôle du demandeur authentifié, expiration de l'intention et de la dernière URL PUT, puis mise en file `created -> uploaded`. Le worker effectue la lecture réelle du média, la validation signature/MIME/taille/SHA-256 et ClamAV avant la transition transactionnelle `uploaded -> quarantined -> verified` ou `uploaded -> quarantined -> rejected`.
 - Le worker est opt-in : `TPAY_MEDIA_SCAN_WORKER_ENABLED=true`, bucket privé configuré, daemon clamd sur réseau privé et scopes tenant/organisation explicitement provisionnés.
 - Les réponses API ne contiennent ni clé objet privée ni URL de lecture.
 
@@ -297,4 +297,5 @@ Limites restantes et gates obligatoires :
 6. Galerie Web/Flutter, streaming vidéo et viewer GLB/glTF.
 
 BTP-015 n'est pas déclaré production-ready. Les composants de code et les tests automatisés ne constituent pas une preuve de bucket, de daemon ou de pilote terrain réellement provisionnés.
+- Migration 154 indexe les uploads terminés et les médias en quarantaine pour le worker asynchrone.
 - Le worker renouvelle son bail pendant les analyses longues; le renouvellement exige le jeton exact et un bail encore valide. Le worker interrompt proprement son attente lors de l'arrêt du runtime.
