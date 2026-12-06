@@ -327,7 +327,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
          if(existing.rows[0].status==="published"){
            replayed=true;
            await client.query("COMMIT");
-           json(res,200,buildApiSuccess({publicationId,status:"published",replayed:true},correlationId),correlationId);
+           json(res,200,buildApiSuccess("v1",correlationId,{publicationId,status:"published",replayed:true}),correlationId);
            return;
          }
          if(existing.rows[0].status!=="pending_review")throw new Error("BTP_MEDIA_PUBLICATION_TERMINAL");
@@ -358,7 +358,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        await client.query("COMMIT");
      }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
      finally{client.release?.();}
-     json(res,201,buildApiSuccess({publicationId,status:"published",replayed},correlationId),correlationId);
+     json(res,201,buildApiSuccess("v1",correlationId,{publicationId,status:"published",replayed}),correlationId);
      return;
    }
    if(r[0]==="construction-client-media-content"){
