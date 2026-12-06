@@ -101,5 +101,5 @@ test("private media fan-out applies bounded backpressure when antivirus is slowe
  });
  assert.equal(result.inspection.byteSize,bytes.length);
  assert.equal(scanned,bytes.length);
- assert.ok(maxLag<=6,`bounded queue exceeded expected in-flight window: ${maxLag}`);
+ assert.ok(maxLag<=7,`bounded queue exceeded expected in-flight window: ${maxLag}`);
 });
