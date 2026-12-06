@@ -271,3 +271,29 @@ Les tranches 1 et 2 sont codées sur la branche de Construction OS:
 - tests HTTP d'autorisation/IDOR/publication/attribution et test PostgreSQL dédié.
 
 Limites: le stockage R2/S3, l'upload réel et la lecture signée des photos/vidéos/modèles 3D, le viewer 3D, les invitations externes et les notifications restent à implémenter. Les médias présents en base ne sont que des métadonnées privées; aucun accès binaire n'est exposé. Le périmètre BTP-012 n'est donc pas encore complet ni certifié.
+
+
+## 3.15 État d'implémentation BTP-015 — pipeline privé de vérification média
+
+Les composants suivants sont maintenant présents sur la branche Construction OS :
+
+- Migration 152 : tentatives bornées, bail à jeton non réversible stocké sous forme d'empreinte SHA-256, expiration, verdict moteur et audit append-only protégé par FORCE RLS.
+- Migration 153 : persistance de l'expiration de la dernière URL PUT signée et verrouillage de cette preuve dès que l'intention quitte l'état `created`.
+- `PostgresConstructionMediaLeaseStore` : réservation atomique d'un média en quarantaine via `FOR UPDATE SKIP LOCKED`; la transaction est validée avant toute lecture réseau.
+- `ConstructionMediaScanWorker` : lecture du bucket privé, validation en flux, SHA-256, ClamAV INSTREAM, finalisation sur le bail exact et backoff après erreur.
+- Route `POST /v1/construction/media-upload-intents/:intentId/complete` : contrôle du demandeur authentifié, expiration de l'intention et de la dernière URL PUT, lecture réelle de l'objet, validation de la signature/MIME/taille/hash, puis transition transactionnelle `created -> uploaded -> quarantined`.
+- Le worker est opt-in : `TPAY_MEDIA_SCAN_WORKER_ENABLED=true`, bucket privé configuré, daemon clamd sur réseau privé et scopes tenant/organisation explicitement provisionnés.
+- Les réponses API ne contiennent ni clé objet privée ni URL de lecture.
+
+Invariant additionnel : le serveur attend l'expiration de la dernière URL PUT avant l'inspection et la mise en quarantaine. Cela évite qu'un client réutilise une URL encore valide pour remplacer les octets après l'inspection. Une nouvelle URL émise sur la même intention actualise cette échéance et repousse la complétion.
+
+Limites restantes et gates obligatoires :
+
+1. CI PostgreSQL, Android et Flutter doivent être verts sur le même SHA après ce lot.
+2. Tests de concurrence PostgreSQL avec deux workers réels, expiration/réattribution du bail et rejet du worker obsolète.
+3. Test d'intégration R2/S3 réel : bucket privé, upload PUT, lecture GET, contrôle de l'expiration et tentative de remplacement.
+4. Test clamd réel avec verdicts propres/infectés et panne réseau; aucun résultat mock ne remplace cette preuve.
+5. API de publication distincte et route de lecture qui revalide à chaque requête l'attribution client active, la publication, le tenant, l'organisation et le statut du média.
+6. Galerie Web/Flutter, streaming vidéo et viewer GLB/glTF.
+
+BTP-015 n'est pas déclaré production-ready. Les composants de code et les tests automatisés ne constituent pas une preuve de bucket, de daemon ou de pilote terrain réellement provisionnés.
