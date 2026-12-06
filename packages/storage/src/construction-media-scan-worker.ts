@@ -8,6 +8,7 @@ import type { ConstructionMediaLease, ConstructionMediaScanEvidence } from "./co
 
 export interface ConstructionMediaLeaseStore {
   claimNext(input:{tenantId:string;organizationId:string;leaseMs?:number}):Promise<ConstructionMediaLease|null>;
+  renewLease(input:{tenantId:string;organizationId:string;uploadIntentId:string;leaseToken:string;leaseMs?:number}):Promise<boolean>;
   completeClean(input:{tenantId:string;organizationId:string;uploadIntentId:string;leaseToken:string;evidence:ConstructionMediaScanEvidence}):Promise<void>;
   completeInfected(input:{tenantId:string;organizationId:string;uploadIntentId:string;leaseToken:string;evidence:ConstructionMediaScanEvidence}):Promise<void>;
   releaseFailed(input:{tenantId:string;organizationId:string;uploadIntentId:string;leaseToken:string;errorCode:string}):Promise<void>;
@@ -35,7 +36,24 @@ export class ConstructionMediaScanWorker {
   async processOne(scope:{tenantId:string;organizationId:string}):Promise<ConstructionMediaScanOutcome>{
     const lease=await this.deps.store.claimNext({...scope,leaseMs:this.deps.leaseMs});
     if(!lease)return {status:"idle"};
-    let result:PrivateConstructionObjectInspection;
+    let result:PrivateConstructionObjectInspection|undefined;
+    let inspectionError:unknown;
+    let leaseLost=false;
+    let heartbeat=Promise.resolve();
+    const leaseMs=this.deps.leaseMs??120_000;
+    const heartbeatTimer=setInterval(()=>{
+      heartbeat=heartbeat.then(async()=>{
+        if(leaseLost)return;
+        const renewed=await this.deps.store.renewLease({
+          tenantId:lease.tenantId,
+          organizationId:lease.organizationId,
+          uploadIntentId:lease.uploadIntentId,
+          leaseToken:lease.leaseToken,
+          leaseMs
+        });
+        if(!renewed)leaseLost=true;
+      }).catch(()=>undefined);
+    },Math.max(5_000,Math.floor(leaseMs/3)));
     try{
       result=await inspectPrivateConstructionObject({
         storage:this.deps.storage,
@@ -47,7 +65,21 @@ export class ConstructionMediaScanWorker {
         ...(this.deps.fetcher?{fetcher:this.deps.fetcher}:{})
       });
     }catch(error){
-      const errorCode=safeErrorCode(error);
+      inspectionError=error;
+    }finally{
+      clearInterval(heartbeatTimer);
+      await heartbeat;
+    }
+    if(leaseLost){
+      return {
+        status:"retryable_failure",
+        uploadIntentId:lease.uploadIntentId,
+        attemptNumber:lease.attemptNumber,
+        errorCode:"BTP_MEDIA_SCAN_LEASE_LOST"
+      };
+    }
+    if(inspectionError!==undefined){
+      const errorCode=safeErrorCode(inspectionError);
       await this.deps.store.releaseFailed({
         tenantId:lease.tenantId,
         organizationId:lease.organizationId,
@@ -62,6 +94,7 @@ export class ConstructionMediaScanWorker {
         errorCode
       };
     }
+    if(!result)throw new Error("BTP_MEDIA_SCAN_RESULT_MISSING");
     const evidence:ConstructionMediaScanEvidence={
       sha256:result.inspection.sha256,
       byteSize:result.inspection.byteSize,
