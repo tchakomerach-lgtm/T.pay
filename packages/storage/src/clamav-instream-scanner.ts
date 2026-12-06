@@ -53,6 +53,10 @@ export function createClamAvInstreamScanner(config: ClamAvInstreamConfig) {
         resolveResponse = resolve;
         rejectResponse = reject;
       });
+      // A byte-stream validation error can occur before the verdict is awaited.
+      // Attach a rejection observer immediately; awaiting the original promise
+      // later still propagates the same error on the normal response path.
+      void responsePromise.catch(() => undefined);
       const finish = (error?: Error) => {
         if (responseSettled) return;
         responseSettled = true;
