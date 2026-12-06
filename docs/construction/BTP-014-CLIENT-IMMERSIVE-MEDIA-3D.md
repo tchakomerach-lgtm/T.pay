@@ -122,3 +122,11 @@ Aucun merge sans CI/PostgreSQL, Android et Flutter verts sur le même SHA final.
 - Cause confirmée dans les logs: le parseur conservait le terminateur NUL envoyé par `clamd` et comparait ensuite une chaîne contenant cet octet à ` OK` / ` FOUND`.
 - Correctif `043bc3a18d9e991e74c9b7a1b2f6298f5fe89875`: retirer uniquement un terminateur final NUL ou CRLF/LF, refuser les séparateurs internes et tout contenu de réponse après le terminateur, puis interpréter le verdict. Aucun verdict incomplet ou inconnu n'est accepté.
 - Ce correctif est une correction de protocole, pas une preuve de scan antivirus réel. Le daemon, la configuration runtime et le raccordement à la route de vérification restent à livrer.
+
+### BTP-015 — seconde analyse CI et correctifs de tests asynchrones
+
+- Sur le HEAD 996c69d479ab20d007dcabf5c6b313d258aad344, Android #2556 est vert, Flutter #1167 est encore en cours et T.Pay CI #4998 échoue sur le test CRLF.
+- Le log de CI montre BTP_CLAMAV_CONNECTION_CLOSED pour ce test : le faux serveur envoyait les caractères littéraux \\r\\n, pas les octets CR (13) et LF (10). Le test est corrigé pour transmettre les octets réels.
+- Le même run a signalé une activité asynchrone non consommée dans le test de flux incomplet. Le scanner attache désormais immédiatement un observateur de rejet à la promesse de réponse, tout en conservant le rejet observable par le chemin normal qui attend le verdict.
+- Commits de correction : 17efb96aceb6857e9186efa14872ef9127c0c82f (terminateur CRLF réel dans le test), puis f1d9fb3cc88a43eba0dd9be4974ebc7fccb3b753 (gestion du rejet asynchrone).
+- Ces modifications doivent être confirmées par une nouvelle exécution complète. Elles ne constituent ni une preuve d'antivirus provisionné ni une intégration API/stockage.
