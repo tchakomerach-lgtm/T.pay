@@ -309,6 +309,42 @@ export class PostgresConstructionMediaLeaseStore {
     });
   }
 
+  async completeInvalid(input: {
+    tenantId: string;
+    organizationId: string;
+    uploadIntentId: string;
+    leaseToken: string;
+    errorCode: string;
+  }): Promise<void> {
+    if (!input.leaseToken) throw new Error("BTP_MEDIA_SCAN_LEASE_TOKEN_REQUIRED");
+    const errorCode=input.errorCode.trim().toUpperCase().replace(/[^A-Z0-9_]/g,"_").slice(0,100);
+    if (!errorCode) throw new Error("BTP_MEDIA_SCAN_ERROR_CODE_REQUIRED");
+    const tokenHash=hashToken(input.leaseToken);
+    await this.transaction(input.tenantId,input.organizationId,async client=>{
+      const updated=await client.query<{scan_attempts:number}>(
+        `UPDATE construction_client_media_upload_intents
+            SET status='rejected',rejection_code=$5,
+                scan_lease_token_hash=NULL,scan_lease_expires_at=NULL,
+                scanner_verdict=NULL,scanner_engine=NULL,scanner_completed_at=NULL,scanner_signature=NULL
+          WHERE tenant_id=$1 AND organization_id=$2 AND id=$3
+            AND status IN ('uploaded','quarantined')
+            AND scan_lease_token_hash=$4
+            AND scan_lease_expires_at>clock_timestamp()
+          RETURNING scan_attempts`,
+        [input.tenantId,input.organizationId,input.uploadIntentId,tokenHash,errorCode]
+      );
+      const attempt=updated.rows[0]?.scan_attempts;
+      if(attempt===undefined)throw new Error("BTP_MEDIA_SCAN_LEASE_LOST");
+      await client.query(
+        `INSERT INTO construction_client_media_scan_audit
+          (id,tenant_id,organization_id,upload_intent_id,attempt_number,event_type,
+           lease_token_hash,error_code)
+         VALUES ($1,$2,$3,$4,$5,'invalid',$6,$7)`,
+        [randomUUID(),input.tenantId,input.organizationId,input.uploadIntentId,attempt,tokenHash,errorCode]
+      );
+    });
+  }
+
   async releaseFailed(input: {
     tenantId: string;
     organizationId: string;
