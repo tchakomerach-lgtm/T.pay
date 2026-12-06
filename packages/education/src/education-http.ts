@@ -1,7 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import { createS3CompatiblePresigner, type S3CompatibleStorageConfig, type PresignedObjectUrl } from "../../storage/src/s3-compatible-presigner.js";
-import { inspectPrivateConstructionObjectBytes } from "../../storage/src/construction-private-object-inspector.js";
 import { assertAuthorized } from "../../security/src/authorization.js";
 import type { Principal, Permission } from "../../security/src/policy.js";
 import { assertSessionActive, assertSessionOrganization, type OrganizationSession } from "../../security/src/session.js";
@@ -27,7 +26,6 @@ export interface SchoolApiDependencies {
   realtimeStore?: Pick<PostgresSchoolRealtimeStore,"replay"|"append">;
   corsOrigins?: readonly string[];
   objectStorage?: S3CompatibleStorageConfig;
-  objectStorageFetcher?: typeof fetch;
   constructionCommands?: {
     handle(instruction: string, principal: ConstructionCommandPrincipal, requestId: string, authorizedFacts?: readonly string[] | (() => Promise<readonly string[]>)): Promise<unknown>;
     approve(commandId: string, payloadSha256: string, reason: string, principal: ConstructionCommandPrincipal): Promise<unknown>;
@@ -617,22 +615,15 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
      finally{client.release?.();}
      if(!intent)throw new Error("BTP_MEDIA_UPLOAD_INTENT_NOT_FOUND");
-     if(String(intent.status)==="quarantined"){
-       data={intent:{id:intent.id,status:"quarantined",replayed:true}};
+     const currentStatus=String(intent.status);
+     if(["uploaded","quarantined","verified","rejected"].includes(currentStatus)){
+       data={intent:{id:intent.id,status:currentStatus,replayed:true}};
      }else{
        const now=(deps.now??(()=>new Date()))();
-       if(String(intent.status)!=="created"||Date.parse(String(intent.expires_at))<=now.getTime())throw new Error("BTP_MEDIA_UPLOAD_INTENT_NOT_ACTIVE");
+       if(currentStatus!=="created"||Date.parse(String(intent.expires_at))<=now.getTime())throw new Error("BTP_MEDIA_UPLOAD_INTENT_NOT_ACTIVE");
        const uploadUrlExpiresAt=Date.parse(String(intent.upload_url_expires_at??""));
        if(!Number.isFinite(uploadUrlExpiresAt))throw new Error("BTP_MEDIA_UPLOAD_URL_EXPIRY_MISSING");
        if(uploadUrlExpiresAt>now.getTime())throw new Error("BTP_MEDIA_UPLOAD_URL_STILL_VALID");
-       const inspection=await inspectPrivateConstructionObjectBytes({
-         storage:deps.objectStorage,
-         objectKey:String(intent.private_object_key),
-         mediaType:String(intent.media_type) as "photo"|"video"|"model_3d"|"plan",
-         declaredMimeType:String(intent.declared_mime_type),
-         declaredByteSize:Number(intent.declared_byte_size),
-         ...(deps.objectStorageFetcher?{fetcher:deps.objectStorageFetcher}:{})
-       });
        const finalize=await deps.syncClient();
        try{
          await finalize.query("BEGIN");
@@ -642,15 +633,10 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
            [auth.tenantId,organizationId,intentId,auth.principal.userId]
          );
          if(uploaded.rowCount!==1)throw new Error("BTP_MEDIA_UPLOAD_COMPLETION_CONFLICT");
-         const quarantined=await finalize.query(
-           "UPDATE construction_client_media_upload_intents SET status='quarantined',actual_mime_type=$4,actual_byte_size=$5,sha256=$6 WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='uploaded'",
-           [auth.tenantId,organizationId,intentId,inspection.detectedMimeType,inspection.byteSize,inspection.sha256]
-         );
-         if(quarantined.rowCount!==1)throw new Error("BTP_MEDIA_UPLOAD_QUARANTINE_FAILED");
          await finalize.query("COMMIT");
        }catch(error){await finalize.query("ROLLBACK").catch(()=>undefined);throw error;}
        finally{finalize.release?.();}
-       data={intent:{id:intentId,projectId:intent.project_id,status:"quarantined",byteSize:inspection.byteSize,detectedMimeType:inspection.detectedMimeType,sha256:inspection.sha256}};
+       data={intent:{id:intentId,projectId:intent.project_id,status:"uploaded",verification:"pending"}};
      }
    }else if(r[0]==="construction-client-access-grant"||r[0]==="construction-client-access-revoke"){
      if(method!=="POST")throw new Error("BTP_CLIENT_ACCESS_METHOD_NOT_ALLOWED");
