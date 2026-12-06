@@ -186,8 +186,8 @@ test("media upload completion queues an intent only after the last PUT URL expir
    headers:{authorization:"Bearer test-session","content-type":"application/json","x-idempotency-key":"btp-media-complete-0001"},
    body:"{}"
   });
-  assert.equal(response.status,200);
   const textBody=await response.text();
+  assert.equal(response.status,200,textBody);
   assert.match(textBody,/"status":"uploaded"/);
   assert.match(textBody,/"verification":"pending"/);
   assert.equal(textBody.includes("private/"),false);
