@@ -115,7 +115,7 @@ export class PostgresConstructionMediaLeaseStore {
                  scan_attempts, scan_lease_token_hash
             FROM construction_client_media_upload_intents
            WHERE tenant_id=$1 AND organization_id=$2
-             AND status='quarantined'
+             AND status IN ('uploaded','quarantined')
              AND scan_attempts < $3
              AND (scan_lease_token_hash IS NULL OR scan_lease_expires_at <= clock_timestamp())
            ORDER BY COALESCE(scan_lease_expires_at, updated_at), created_at, id
@@ -197,7 +197,7 @@ export class PostgresConstructionMediaLeaseStore {
             SET scan_lease_expires_at=clock_timestamp()+($5::bigint * interval '1 millisecond'),
                 updated_at=clock_timestamp()
           WHERE tenant_id=$1 AND organization_id=$2 AND id=$3
-            AND status='quarantined'
+            AND status IN ('uploaded','quarantined')
             AND scan_lease_token_hash=$4
             AND scan_lease_expires_at>clock_timestamp()
           RETURNING id`,
@@ -218,31 +218,35 @@ export class PostgresConstructionMediaLeaseStore {
     if (!input.leaseToken) throw new Error("BTP_MEDIA_SCAN_LEASE_TOKEN_REQUIRED");
     const tokenHash = hashToken(input.leaseToken);
     await this.transaction(input.tenantId, input.organizationId, async client => {
-      await client.query("SELECT set_config('tpay.media_verification_context','server_verified',true)");
-      const updated = await client.query<{ scan_attempts: number }>(
+      const evidenceValues=[input.tenantId,input.organizationId,input.uploadIntentId,
+        input.evidence.detectedMimeType,input.evidence.byteSize,input.evidence.sha256,tokenHash];
+      const quarantined=await client.query(
         `UPDATE construction_client_media_upload_intents
-            SET status='verified',
-                actual_mime_type=$4,
-                actual_byte_size=$5,
-                sha256=$6,
-                verified_at=clock_timestamp(),
-                scanner_engine=$7,
-                scanner_verdict='clean',
-                scanner_completed_at=clock_timestamp(),
-                scanner_signature=$8,
-                scan_lease_token_hash=NULL,
-                scan_lease_expires_at=NULL
+            SET status='quarantined',actual_mime_type=$4,actual_byte_size=$5,sha256=$6
+          WHERE tenant_id=$1 AND organization_id=$2 AND id=$3
+            AND status IN ('uploaded','quarantined')
+            AND scan_lease_token_hash=$7
+            AND scan_lease_expires_at>clock_timestamp()
+          RETURNING id`,
+        evidenceValues
+      );
+      if(quarantined.rowCount!==1)throw new Error("BTP_MEDIA_SCAN_LEASE_LOST");
+      await client.query("SELECT set_config('tpay.media_verification_context','server_verified',true)");
+      const updated=await client.query<{scan_attempts:number}>(
+        `UPDATE construction_client_media_upload_intents
+            SET status='verified',verified_at=clock_timestamp(),
+                scanner_engine=$4,scanner_verdict='clean',scanner_completed_at=clock_timestamp(),
+                scanner_signature=$5,scan_lease_token_hash=NULL,scan_lease_expires_at=NULL
           WHERE tenant_id=$1 AND organization_id=$2 AND id=$3
             AND status='quarantined'
-            AND scan_lease_token_hash=$9
-            AND scan_lease_expires_at > clock_timestamp()
+            AND scan_lease_token_hash=$6
+            AND scan_lease_expires_at>clock_timestamp()
           RETURNING scan_attempts`,
-        [input.tenantId,input.organizationId,input.uploadIntentId,input.evidence.detectedMimeType,
-         input.evidence.byteSize,input.evidence.sha256,input.evidence.scannerEngine,
-         input.evidence.scannerSignature ?? null,tokenHash]
+        [input.tenantId,input.organizationId,input.uploadIntentId,input.evidence.scannerEngine,
+         input.evidence.scannerSignature??null,tokenHash]
       );
-      const attempt = updated.rows[0]?.scan_attempts;
-      if (attempt === undefined) throw new Error("BTP_MEDIA_SCAN_LEASE_LOST");
+      const attempt=updated.rows[0]?.scan_attempts;
+      if(attempt===undefined)throw new Error("BTP_MEDIA_SCAN_LEASE_LOST");
       await client.query(
         `INSERT INTO construction_client_media_scan_audit
           (id,tenant_id,organization_id,upload_intent_id,attempt_number,event_type,
@@ -266,26 +270,33 @@ export class PostgresConstructionMediaLeaseStore {
     if (!input.leaseToken) throw new Error("BTP_MEDIA_SCAN_LEASE_TOKEN_REQUIRED");
     const tokenHash = hashToken(input.leaseToken);
     await this.transaction(input.tenantId,input.organizationId,async client => {
-      const updated = await client.query<{ scan_attempts: number }>(
+      const quarantined=await client.query(
         `UPDATE construction_client_media_upload_intents
-            SET status='rejected',
-                rejection_code='BTP_MEDIA_MALWARE_DETECTED',
-                scanner_engine=$4,
-                scanner_verdict='infected',
-                scanner_completed_at=clock_timestamp(),
-                scanner_signature=$5,
-                scan_lease_token_hash=NULL,
-                scan_lease_expires_at=NULL
+            SET status='quarantined',actual_mime_type=$4,actual_byte_size=$5,sha256=$6
+          WHERE tenant_id=$1 AND organization_id=$2 AND id=$3
+            AND status IN ('uploaded','quarantined')
+            AND scan_lease_token_hash=$7
+            AND scan_lease_expires_at>clock_timestamp()
+          RETURNING id`,
+        [input.tenantId,input.organizationId,input.uploadIntentId,input.evidence.detectedMimeType,
+         input.evidence.byteSize,input.evidence.sha256,tokenHash]
+      );
+      if(quarantined.rowCount!==1)throw new Error("BTP_MEDIA_SCAN_LEASE_LOST");
+      const updated=await client.query<{scan_attempts:number}>(
+        `UPDATE construction_client_media_upload_intents
+            SET status='rejected',rejection_code='BTP_MEDIA_MALWARE_DETECTED',
+                scanner_engine=$4,scanner_verdict='infected',scanner_completed_at=clock_timestamp(),
+                scanner_signature=$5,scan_lease_token_hash=NULL,scan_lease_expires_at=NULL
           WHERE tenant_id=$1 AND organization_id=$2 AND id=$3
             AND status='quarantined'
             AND scan_lease_token_hash=$6
-            AND scan_lease_expires_at > clock_timestamp()
+            AND scan_lease_expires_at>clock_timestamp()
           RETURNING scan_attempts`,
         [input.tenantId,input.organizationId,input.uploadIntentId,input.evidence.scannerEngine,
-         input.evidence.scannerSignature ?? null,tokenHash]
+         input.evidence.scannerSignature??null,tokenHash]
       );
-      const attempt = updated.rows[0]?.scan_attempts;
-      if (attempt === undefined) throw new Error("BTP_MEDIA_SCAN_LEASE_LOST");
+      const attempt=updated.rows[0]?.scan_attempts;
+      if(attempt===undefined)throw new Error("BTP_MEDIA_SCAN_LEASE_LOST");
       await client.query(
         `INSERT INTO construction_client_media_scan_audit
           (id,tenant_id,organization_id,upload_intent_id,attempt_number,event_type,
