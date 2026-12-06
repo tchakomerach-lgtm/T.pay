@@ -193,7 +193,7 @@ test("media upload completion inspects private object bytes and moves intent onl
   assert.equal(response.status,200);
   const textBody=await response.text();
   assert.match(textBody,/"status":"quarantined"/);
-  assert.doesNotMatch(textBody,/private\\//);
+  assert.equal(textBody.includes("private/"),false);
   const updates=statements.filter(item=>item.sql.includes("UPDATE construction_client_media_upload_intents"));
   assert.equal(updates.length,2);
   assert.match(updates[0]!.sql,/status='uploaded'/);
