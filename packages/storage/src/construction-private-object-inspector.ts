@@ -60,9 +60,14 @@ export async function inspectPrivateConstructionObject(input: {
   } catch {
     throw new Error("BTP_MEDIA_OBJECT_READ_FAILED");
   }
-  if (!response.ok || !response.body) {
+  if (response.status !== 200 || !response.body || response.headers.has("content-range")) {
     await response.body?.cancel().catch(() => undefined);
     throw new Error("BTP_MEDIA_OBJECT_NOT_READABLE");
+  }
+  const contentEncoding=response.headers.get("content-encoding");
+  if(contentEncoding && contentEncoding.toLowerCase()!=="identity"){
+    await response.body.cancel().catch(()=>undefined);
+    throw new Error("BTP_MEDIA_OBJECT_ENCODING_UNSUPPORTED");
   }
   const contentLength = response.headers.get("content-length");
   if (contentLength !== null) {
@@ -143,9 +148,14 @@ export async function inspectPrivateConstructionObjectBytes(input: {
   }catch{
     throw new Error("BTP_MEDIA_OBJECT_READ_FAILED");
   }
-  if(!response.ok||!response.body){
+  if(response.status!==200||!response.body||response.headers.has("content-range")){
     await response.body?.cancel().catch(()=>undefined);
     throw new Error("BTP_MEDIA_OBJECT_NOT_READABLE");
+  }
+  const contentEncoding=response.headers.get("content-encoding");
+  if(contentEncoding&&contentEncoding.toLowerCase()!=="identity"){
+    await response.body.cancel().catch(()=>undefined);
+    throw new Error("BTP_MEDIA_OBJECT_ENCODING_UNSUPPORTED");
   }
   const contentLength=response.headers.get("content-length");
   if(contentLength!==null){
