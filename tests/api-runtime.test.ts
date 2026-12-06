@@ -22,6 +22,9 @@ test("construction identity allowlist includes the dedicated client media public
   assert.ok(CONSTRUCTION_PERMISSIONS.has("btp.client.media.publish"));
   assert.ok(CONSTRUCTION_PERMISSIONS.has("btp.media.upload.create"));
   assert.ok(CONSTRUCTION_PERMISSIONS.has("btp.client.portal.read"));
+  assert.ok(CONSTRUCTION_PERMISSIONS.has("btp.client.access.manage"));
+  assert.ok(CONSTRUCTION_PERMISSIONS.has("btp.client.progress.publish"));
+  assert.ok(CONSTRUCTION_PERMISSIONS.has("btp.client.request.create"));
 });
 
 test("school API exposes liveness and database readiness without authentication",async()=>{
