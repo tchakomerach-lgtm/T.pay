@@ -4,7 +4,7 @@ import { createServer, type Server } from "node:net";
 import { once } from "node:events";
 import { createClamAvInstreamScanner } from "../packages/storage/src/clamav-instream-scanner.js";
 
-async function startFakeClamd(verdict: string): Promise<{server:Server;port:number}> {
+async function startFakeClamd(verdict: string, terminator: Buffer = Buffer.from([0]), suffix = Buffer.alloc(0)): Promise<{server:Server;port:number}> {
   const server=createServer(socket=>{
     let buffer=Buffer.alloc(0);
     socket.on("data",chunk=>{
@@ -15,7 +15,7 @@ async function startFakeClamd(verdict: string): Promise<{server:Server;port:numb
       while(buffer.length>=offset+4){
         const length=buffer.readUInt32BE(offset);
         offset+=4;
-        if(length===0){socket.end(Buffer.from("stream: "+verdict+"\0"));return;}
+        if(length===0){socket.end(Buffer.concat([Buffer.from("stream: "+verdict),terminator,suffix]));return;}
         if(buffer.length<offset+length)return;
         offset+=length;
       }
@@ -63,4 +63,22 @@ test("ClamAV INSTREAM rejects incomplete byte streams",async()=>{
 test("ClamAV INSTREAM validates its runtime configuration",()=>{
   assert.throws(()=>createClamAvInstreamScanner({host:"",port:3310}),/CONFIGURATION_INVALID/);
   assert.throws(()=>createClamAvInstreamScanner({host:"127.0.0.1",port:70000}),/CONFIGURATION_INVALID/);
+});
+
+
+test("ClamAV INSTREAM accepts a single CRLF-terminated compatible response",async()=>{
+  const fake=await startFakeClamd("OK",Buffer.from("\\r\\n"));
+  try{
+    const scanner=createClamAvInstreamScanner({host:"127.0.0.1",port:fake.port});
+    const result=await scanner.scan({objectKey:"private/a",chunks:chunks(Buffer.from("construction-media")),declaredMimeType:"image/jpeg",declaredByteSize:18});
+    assert.equal(result.verdict,"clean");
+  }finally{fake.server.close();}
+});
+
+test("ClamAV INSTREAM rejects response bytes after its terminator",async()=>{
+  const fake=await startFakeClamd("OK",Buffer.from([0]),Buffer.from(" FOUND"));
+  try{
+    const scanner=createClamAvInstreamScanner({host:"127.0.0.1",port:fake.port});
+    await assert.rejects(scanner.scan({objectKey:"private/a",chunks:chunks(Buffer.from("construction-media")),declaredMimeType:"image/jpeg",declaredByteSize:18}),/INVALID_VERDICT/);
+  }finally{fake.server.close();}
 });
