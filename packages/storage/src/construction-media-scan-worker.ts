@@ -103,14 +103,20 @@ export function startConstructionMediaScanWorker(input:{
   const loop=async()=>{
     while(!stopped){
       let didWork=false;
+      let backoff=false;
       for(const scope of input.scopes){
         if(stopped)break;
         try{
           const result=await input.worker.processOne(scope);
           if(result.status!=="idle")didWork=true;
-        }catch(error){input.onError?.(error);}
+          if(result.status==="retryable_failure"){backoff=true;break;}
+        }catch(error){
+          input.onError?.(error);
+          backoff=true;
+          break;
+        }
       }
-      if(!didWork&&!stopped)await sleep();
+      if((!didWork||backoff)&&!stopped)await sleep();
     }
   };
   active=loop().catch(error=>input.onError?.(error));
