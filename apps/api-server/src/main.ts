@@ -36,12 +36,12 @@ const permissionSet=new Set<Permission>([
   "community.payout.approve","community.dispute.manage",
   "community.commission.propose.tpay","community.commission.propose.microfinance","community.commission.propose.admin",
   "btp.dashboard.read","btp.project.read","btp.site.read","btp.schedule.read","btp.realtime.read","btp.ai.use","btp.ai.command.approve","btp.project.manage","btp.schedule.manage","btp.site.manage",
-  "btp.purchase.request","btp.purchase.approve","btp.purchase.read","btp.purchase.manage","btp.inventory.read","btp.inventory.move","btp.equipment.read","btp.equipment.maintain","btp.cost.manage","btp.invoice.prepare","btp.invoice.approve","btp.client.portal.read","btp.client.request.create","btp.client.access.manage","btp.client.progress.publish","btp.media.upload.create"
+  "btp.purchase.request","btp.purchase.approve","btp.purchase.read","btp.purchase.manage","btp.inventory.read","btp.inventory.move","btp.equipment.read","btp.equipment.maintain","btp.cost.manage","btp.invoice.prepare","btp.invoice.approve","btp.client.portal.read","btp.client.request.create","btp.client.access.manage","btp.client.progress.publish","btp.media.upload.create","btp.client.media.publish"
 ]);
 
-const CONSTRUCTION_PERMISSIONS=new Set<Permission>([
+export const CONSTRUCTION_PERMISSIONS=new Set<Permission>([
   "btp.dashboard.read","btp.project.read","btp.site.read","btp.schedule.read","btp.realtime.read","btp.ai.use","btp.ai.command.approve","btp.project.manage","btp.schedule.manage","btp.site.manage",
-  "btp.purchase.request","btp.purchase.approve","btp.purchase.read","btp.purchase.manage","btp.inventory.read","btp.inventory.move","btp.equipment.read","btp.equipment.maintain","btp.cost.manage","btp.invoice.prepare","btp.invoice.approve","btp.client.portal.read","btp.client.request.create","btp.media.upload.create"
+  "btp.purchase.request","btp.purchase.approve","btp.purchase.read","btp.purchase.manage","btp.inventory.read","btp.inventory.move","btp.equipment.read","btp.equipment.maintain","btp.cost.manage","btp.invoice.prepare","btp.invoice.approve","btp.client.portal.read","btp.client.request.create","btp.media.upload.create","btp.client.media.publish"
 ]);
 
 export interface RuntimeConfig{
