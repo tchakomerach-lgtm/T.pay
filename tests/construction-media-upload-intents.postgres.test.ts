@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
 import { applyMigrations } from "../packages/finance/src/postgres-migrations.js";
+import { PostgresConstructionMediaLeaseStore, type ConstructionMediaLeasePool } from "../packages/storage/src/construction-media-scan-lease-store.js";
 
 const databaseUrl=process.env.TPAY_DATABASE_URL;
 
@@ -97,4 +98,98 @@ test("BTP-013 persists scoped upload intents and enforces lifecycle transitions"
   await client.query("ROLLBACK");
  }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
  finally{await client.end();}
+});
+
+
+test("BTP-015 PostgreSQL serializes concurrent claims and rejects a stale worker after lease recovery",{
+ skip:!databaseUrl&&"TPAY_DATABASE_URL is not configured"
+},async()=>{
+ const admin=new pg.Client({connectionString:databaseUrl});
+ await admin.connect();
+ const tenantId="btp-015-race-"+randomUUID(),organizationId=randomUUID(),projectId=randomUUID();
+ const actorId=randomUUID(),firstIntentId=randomUUID(),secondIntentId=randomUUID();
+ const scope={tenantId,organizationId};
+ const privateKey=(id:string)=>"private/"+tenantId+"/"+organizationId+"/"+projectId+"/"+id;
+ let pool:pg.Pool|undefined;
+ try{
+  await applyMigrations(admin,pathToFileURL(join(process.cwd(),"migrations")+"/"));
+  await admin.query("BEGIN");
+  await admin.query("INSERT INTO organizations (id,name,status,created_at) VALUES ($1,'BTP-015 lease concurrency','active',now())",[organizationId]);
+  await admin.query("INSERT INTO tpay_tenants (id,status) VALUES ($1,'active')",[tenantId]);
+  await admin.query("INSERT INTO tpay_organization_tenants (tenant_id,organization_id,status) VALUES ($1,$2,'active')",[tenantId,organizationId]);
+  await admin.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[tenantId,organizationId]);
+  await admin.query("INSERT INTO construction_projects (id,tenant_id,organization_id,code,name,currency,created_by) VALUES ($1,$2,$3,'BTP015-RACE','Lease race test','XOF',$4)",[projectId,tenantId,organizationId,actorId]);
+  for(const [id,key] of [[firstIntentId,privateKey(firstIntentId)],[secondIntentId,privateKey(secondIntentId)]]){
+   await admin.query(
+    "INSERT INTO construction_client_media_upload_intents(id,tenant_id,organization_id,project_id,media_type,title,declared_mime_type,declared_byte_size,private_object_key,idempotency_key,requested_by,expires_at) VALUES ($1,$2,$3,$4,'photo','Concurrency fixture','image/jpeg',4096,$5,$6,$7,now()+interval '10 minutes')",
+    [id,tenantId,organizationId,projectId,key,"btp015-race-"+id,actorId]
+   );
+   await admin.query("UPDATE construction_client_media_upload_intents SET upload_url_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[id]);
+   await admin.query("UPDATE construction_client_media_upload_intents SET status='uploaded',uploaded_at=clock_timestamp() WHERE id=$1",[id]);
+  }
+  await admin.query("COMMIT");
+
+  pool=new pg.Pool({connectionString:databaseUrl,max:4});
+  const leasePool:ConstructionMediaLeasePool={
+   async connect(){
+    const client=await pool!.connect();
+    return {
+     async query<T extends Record<string,unknown> = Record<string,unknown>>(sql:string,values?:unknown[]){
+      const result=await client.query(sql,values);
+      return {rows:result.rows as T[],rowCount:result.rowCount};
+     },
+     release(){client.release();}
+    };
+   }
+  };
+  const store=new PostgresConstructionMediaLeaseStore(leasePool);
+  const [workerA,workerB]=await Promise.all([
+   store.claimNext({...scope,leaseMs:30_000}),
+   store.claimNext({...scope,leaseMs:30_000})
+  ]);
+  assert.ok(workerA);
+  assert.ok(workerB);
+  assert.notEqual(workerA.uploadIntentId,workerB.uploadIntentId,"SKIP LOCKED must give concurrent workers distinct rows");
+  assert.equal(workerA.attemptNumber,1);
+  assert.equal(workerB.attemptNumber,1);
+
+  await admin.query("BEGIN");
+  await admin.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[tenantId,organizationId]);
+  await admin.query(
+   "UPDATE construction_client_media_upload_intents SET scan_lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
+   [workerA.uploadIntentId]
+  );
+  await admin.query("COMMIT");
+
+  const recovered=await store.claimNext({...scope,leaseMs:30_000});
+  assert.ok(recovered);
+  assert.equal(recovered.uploadIntentId,workerA.uploadIntentId);
+  assert.equal(recovered.attemptNumber,2,"expired lease must be reclaimed with an incremented attempt");
+
+  await assert.rejects(
+   store.completeClean({
+    ...scope,
+    uploadIntentId:workerA.uploadIntentId,
+    leaseToken:workerA.leaseToken,
+    evidence:{sha256:"d".repeat(64),byteSize:4096,detectedMimeType:"image/jpeg",scannerEngine:"clamav-test"}
+   }),
+   /BTP_MEDIA_SCAN_LEASE_LOST/
+  );
+
+  await admin.query("BEGIN");
+  await admin.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[tenantId,organizationId]);
+  const audit=await admin.query(
+   "SELECT event_type,attempt_number FROM construction_client_media_scan_audit WHERE tenant_id=$1 AND organization_id=$2 AND upload_intent_id=$3 ORDER BY occurred_at,id",
+   [tenantId,organizationId,workerA.uploadIntentId]
+  );
+  assert.ok(audit.rows.some(row=>row.event_type==="lease_expired"&&row.attempt_number===1));
+  assert.equal(audit.rows.filter(row=>row.event_type==="claimed").length,2);
+  await admin.query("ROLLBACK");
+ }catch(error){
+  await admin.query("ROLLBACK").catch(()=>undefined);
+  throw error;
+ }finally{
+  await pool?.end();
+  await admin.end();
+ }
 });
