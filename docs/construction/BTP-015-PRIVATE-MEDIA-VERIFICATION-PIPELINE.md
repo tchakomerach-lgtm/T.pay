@@ -73,3 +73,25 @@ This closes the database-level gap between “a media publication row exists” 
 ## Remaining delivery gates
 
 The publication storage invariant is now enforced, but the authenticated publication HTTP workflow and revocation-aware streaming route are still separate work. No client gallery should render a private object until those routes re-check the active project grant and published status for each request.
+
+
+## BTP-015 tranche 6 — bounded streaming and terminal invalid-media rejection
+
+- Native ReadableStream.tee() was replaced by a two-consumer fan-out with bounded per-consumer queues (four chunks each). The source reader stops pulling while either consumer queue is full; scanner and inspector no longer cause an unbounded tee buffer.
+- Deterministic content failures (empty body, unknown signature, media-type mismatch, declared MIME mismatch, invalid declared size, size mismatch/limit, invalid GLB header) are now terminally rejected under the current lease.
+- Network/storage/scanner errors remain retryable and continue to release the lease; they never create a clean verdict.
+- Migration 156 adds the append-only invalid scan audit event shape. completeInvalid transitions uploaded/quarantined to rejected, clears the lease, persists a stable rejection code, and writes the token hash to audit.
+- Unit tests cover a slow antivirus consumer under bounded backpressure and deterministic invalid media rejection.
+
+## BTP-015 tranche 7 — publication and revocation-aware client streaming
+
+- POST /v1/construction/projects/:projectId/media/:intentId/publish requires the dedicated btp.client.media.publish permission and a verified upload with a clean ClamAV verdict. It creates a pending publication and promotes it inside the same transaction using the server-only publication context.
+- Publication retries are idempotent when the same upload intent is already published. The database trigger remains the final authority and copies the object key, MIME, size and SHA-256 from the verified upload intent.
+- GET /v1/construction/client/media/:mediaId/content re-checks the authenticated client subject, active project grant, non-revoked validity window, published media state and clean verified upload before contacting private storage.
+- The media bytes are proxied through the API; neither the object key nor the signed storage URL is returned. Responses are private, no-store, use nosniff, and support a single validated byte range for video seeking.
+- A revoked or expired grant returns not-found before the storage fetch. Every new request repeats the authorization query; previously completed downloads cannot be clawed back.
+- HTTP and route-policy tests cover publication, private byte streaming and revocation before storage access.
+
+## Operational limits still requiring external proof
+
+The repository tests exercise injected storage/scanner adapters. They do not prove that production R2 credentials, bucket policy, CORS, lifecycle retention, ClamAV daemon capacity, malware signature updates, network isolation, backups or alerting are provisioned. Run the signed-object integration suite against a dedicated private bucket and a real ClamAV daemon before production enablement. Do not enable the worker on an unprovisioned scope.
