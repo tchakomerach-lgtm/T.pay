@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import { createS3CompatiblePresigner, type S3CompatibleStorageConfig } from "../../storage/src/s3-compatible-presigner.js";
+import { inspectPrivateConstructionObjectBytes } from "../../storage/src/construction-private-object-inspector.js";
 import { assertAuthorized } from "../../security/src/authorization.js";
 import type { Principal, Permission } from "../../security/src/policy.js";
 import { assertSessionActive, assertSessionOrganization, type OrganizationSession } from "../../security/src/session.js";
@@ -96,6 +97,7 @@ function route(path:string){
  if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="client-access"&&parts[5]&&parts[6]==="revoke"&&parts.length===7)return ["construction-client-access-revoke",parts[3],parts[5]] as const;
  if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="client-progress"&&parts.length===5)return ["construction-client-progress-publish",parts[3]] as const;
  if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="media-upload-intents"&&parts.length===5)return ["construction-media-upload-intent",parts[3]] as const;
+ if(parts[1]==="construction"&&parts[2]==="media-upload-intents"&&parts[3]&&parts[4]==="complete"&&parts.length===5)return ["construction-media-upload-complete",parts[3]] as const;
  if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="portal"&&parts.length===4)return ["construction-client-portal"] as const;
  if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="projects"&&parts.length===5&&parts[4])return ["construction-client-project",parts[4]] as const;
  if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="projects"&&parts.length===6&&parts[4]&&parts[5]==="requests")return ["construction-client-request",parts[4]] as const;
@@ -132,7 +134,7 @@ function permissionFor(kind:string,method="POST",action=""):Permission{
  if(kind==="construction-client-request")return "btp.client.request.create";
  if(kind==="construction-client-access-grant"||kind==="construction-client-access-revoke")return "btp.client.access.manage";
  if(kind==="construction-client-progress-publish")return "btp.client.progress.publish";
- if(kind==="construction-media-upload-intent")return "btp.media.upload.create";
+ if(kind==="construction-media-upload-intent"||kind==="construction-media-upload-complete")return "btp.media.upload.create";
  if(kind==="construction-read-dashboard")return "btp.dashboard.read";
  if(kind==="construction-read-projects"||kind==="construction-read-project")return "btp.project.read";
  if(kind==="construction-read-sites"||kind==="construction-read-site-diary")return "btp.site.read";
@@ -516,7 +518,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    if(method!=="GET" && !IDEMPOTENCY_KEY.test(idem))throw new Error("API_IDEMPOTENCY_KEY_INVALID");
    const gateway=new ApiGatewayRepository(deps.db);
    const isConstructionCommand=r[0].startsWith("construction-command");
-   const isMediaUploadIntent=r[0]==="construction-media-upload-intent";
+   const isMediaUploadIntent=r[0]==="construction-media-upload-intent"||r[0]==="construction-media-upload-complete";
    const dedupe=method==="GET"||isConstructionCommand||isMediaUploadIntent?null:await gateway.reserveOrReplay({organizationId,key:idem,requestHash,route:path,expiresAt:new Date(Date.now()+86400000).toISOString()});
    if(dedupe?.status==="conflict")throw new Error("API_IDEMPOTENCY_CONFLICT");
    if(dedupe?.status==="replay"){
@@ -554,6 +556,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      const expiresAt=new Date(now.getTime()+10*60_000).toISOString();
      const client=await deps.syncClient();
      let intent:Record<string,unknown>|undefined;
+     let upload:{url:string;method:"PUT";expiresAt:string;requiredHeaders:Record<string,string>}|undefined;
      try{
        await client.query("BEGIN");
        await client.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[auth.tenantId,organizationId]);
@@ -580,12 +583,73 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
          if(String(row.status)!=="created"||Date.parse(String(row.expires_at))<=now.getTime())throw new Error("BTP_MEDIA_UPLOAD_INTENT_NOT_ACTIVE");
          intent=row;
        }
+       const remainingSeconds=Math.floor((Date.parse(String(intent?.expires_at))-now.getTime())/1000);
+       const uploadTtl=Math.min(120,remainingSeconds);
+       if(!Number.isInteger(uploadTtl)||uploadTtl<1)throw new Error("BTP_MEDIA_UPLOAD_INTENT_NOT_ACTIVE");
+       const presigner=createS3CompatiblePresigner(deps.objectStorage,()=>now);
+       upload=presigner.presignUpload({objectKey:String(intent?.private_object_key??objectKey),contentType:declaredMimeType,expiresInSeconds:uploadTtl});
+       const expiryUpdate=await client.query(
+         "UPDATE construction_client_media_upload_intents SET upload_url_expires_at=$4::timestamptz WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='created'",
+         [auth.tenantId,organizationId,String(intent?.id??intentId),upload.expiresAt]
+       );
+       if(expiryUpdate.rowCount!==1)throw new Error("BTP_MEDIA_UPLOAD_INTENT_NOT_ACTIVE");
        await client.query("COMMIT");
      }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
      finally{client.release?.();}
-     const presigner=createS3CompatiblePresigner(deps.objectStorage,()=>now);
-     const upload=presigner.presignUpload({objectKey:String(intent?.private_object_key??objectKey),contentType:declaredMimeType,expiresInSeconds:120});
-     data={intent:{id:intent?.id,projectId:intent?.project_id,mediaType:intent?.media_type,title:intent?.title,declaredMimeType:intent?.declared_mime_type,declaredByteSize:intent?.declared_byte_size,status:intent?.status,expiresAt:intent?.expires_at},upload:{url:upload.url,method:upload.method,expiresAt:upload.expiresAt,requiredHeaders:upload.requiredHeaders}};
+     data={intent:{id:intent?.id,projectId:intent?.project_id,mediaType:intent?.media_type,title:intent?.title,declaredMimeType:intent?.declared_mime_type,declaredByteSize:intent?.declared_byte_size,status:intent?.status,expiresAt:intent?.expires_at},upload:{url:upload!.url,method:upload!.method,expiresAt:upload!.expiresAt,requiredHeaders:upload!.requiredHeaders}};
+   }else if(r[0]==="construction-media-upload-complete"){
+     if(method!=="POST")throw new Error("BTP_MEDIA_UPLOAD_METHOD_NOT_ALLOWED");
+     if(!deps.objectStorage)throw new Error("OBJECT_STORAGE_NOT_CONFIGURED");
+     const intentId=String(r[1]??"");
+     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(intentId))throw new Error("BTP_MEDIA_UPLOAD_INTENT_ID_INVALID");
+     const client=await deps.syncClient();
+     let intent:Record<string,unknown>|undefined;
+     try{
+       await client.query("BEGIN");
+       await client.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[auth.tenantId,organizationId]);
+       const selected=await client.query(
+         "SELECT id,project_id,media_type,title,declared_mime_type,declared_byte_size,private_object_key,status,expires_at,upload_url_expires_at FROM construction_client_media_upload_intents WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND requested_by=$4 LIMIT 1",
+         [auth.tenantId,organizationId,intentId,auth.principal.userId]
+       );
+       intent=selected.rows[0];
+       await client.query("COMMIT");
+     }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
+     finally{client.release?.();}
+     if(!intent)throw new Error("BTP_MEDIA_UPLOAD_INTENT_NOT_FOUND");
+     if(String(intent.status)==="quarantined"){
+       data={intent:{id:intent.id,status:"quarantined",replayed:true}};
+     }else{
+       const now=(deps.now??(()=>new Date()))();
+       if(String(intent.status)!=="created"||Date.parse(String(intent.expires_at))<=now.getTime())throw new Error("BTP_MEDIA_UPLOAD_INTENT_NOT_ACTIVE");
+       const uploadUrlExpiresAt=Date.parse(String(intent.upload_url_expires_at??""));
+       if(!Number.isFinite(uploadUrlExpiresAt))throw new Error("BTP_MEDIA_UPLOAD_URL_EXPIRY_MISSING");
+       if(uploadUrlExpiresAt>now.getTime())throw new Error("BTP_MEDIA_UPLOAD_URL_STILL_VALID");
+       const inspection=await inspectPrivateConstructionObjectBytes({
+         storage:deps.objectStorage,
+         objectKey:String(intent.private_object_key),
+         mediaType:String(intent.media_type) as "photo"|"video"|"model_3d"|"plan",
+         declaredMimeType:String(intent.declared_mime_type),
+         declaredByteSize:Number(intent.declared_byte_size)
+       });
+       const finalize=await deps.syncClient();
+       try{
+         await finalize.query("BEGIN");
+         await finalize.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[auth.tenantId,organizationId]);
+         const uploaded=await finalize.query(
+           "UPDATE construction_client_media_upload_intents SET status='uploaded',uploaded_at=clock_timestamp() WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND requested_by=$4 AND status='created' AND upload_url_expires_at<=clock_timestamp()",
+           [auth.tenantId,organizationId,intentId,auth.principal.userId]
+         );
+         if(uploaded.rowCount!==1)throw new Error("BTP_MEDIA_UPLOAD_COMPLETION_CONFLICT");
+         const quarantined=await finalize.query(
+           "UPDATE construction_client_media_upload_intents SET status='quarantined',actual_mime_type=$4,actual_byte_size=$5,sha256=$6 WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='uploaded'",
+           [auth.tenantId,organizationId,intentId,inspection.detectedMimeType,inspection.byteSize,inspection.sha256]
+         );
+         if(quarantined.rowCount!==1)throw new Error("BTP_MEDIA_UPLOAD_QUARANTINE_FAILED");
+         await finalize.query("COMMIT");
+       }catch(error){await finalize.query("ROLLBACK").catch(()=>undefined);throw error;}
+       finally{finalize.release?.();}
+       data={intent:{id:intentId,projectId:intent.project_id,status:"quarantined",byteSize:inspection.byteSize,detectedMimeType:inspection.detectedMimeType,sha256:inspection.sha256}};
+     }
    }else if(r[0]==="construction-client-access-grant"||r[0]==="construction-client-access-revoke"){
      if(method!=="POST")throw new Error("BTP_CLIENT_ACCESS_METHOD_NOT_ALLOWED");
      const projectId=String(r[1]??"");
