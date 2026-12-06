@@ -11,18 +11,32 @@ export interface ConstructionMediaLeaseStore {
   renewLease(input:{tenantId:string;organizationId:string;uploadIntentId:string;leaseToken:string;leaseMs?:number}):Promise<boolean>;
   completeClean(input:{tenantId:string;organizationId:string;uploadIntentId:string;leaseToken:string;evidence:ConstructionMediaScanEvidence}):Promise<void>;
   completeInfected(input:{tenantId:string;organizationId:string;uploadIntentId:string;leaseToken:string;evidence:ConstructionMediaScanEvidence}):Promise<void>;
+  completeInvalid(input:{tenantId:string;organizationId:string;uploadIntentId:string;leaseToken:string;errorCode:string}):Promise<void>;
   releaseFailed(input:{tenantId:string;organizationId:string;uploadIntentId:string;leaseToken:string;errorCode:string}):Promise<void>;
 }
 export type ConstructionMediaScanOutcome =
   | {status:"idle"}
   | {status:"verified";uploadIntentId:string;attemptNumber:number}
   | {status:"rejected";uploadIntentId:string;attemptNumber:number}
+  | {status:"rejected_invalid";uploadIntentId:string;attemptNumber:number;errorCode:string}
   | {status:"retryable_failure";uploadIntentId:string;attemptNumber:number;errorCode:string};
 
 function safeErrorCode(error:unknown):string {
   const raw=error instanceof Error?error.message:"BTP_MEDIA_SCAN_INTERNAL_ERROR";
   return /^BTP_[A-Z0-9_]{1,96}$/.test(raw)?raw:"BTP_MEDIA_SCAN_INTERNAL_ERROR";
 }
+
+const PERMANENT_MEDIA_ERRORS=new Set([
+  "BTP_MEDIA_EMPTY",
+  "BTP_MEDIA_SIGNATURE_UNRECOGNIZED",
+  "BTP_MEDIA_TYPE_MISMATCH",
+  "BTP_MEDIA_DECLARED_MIME_MISMATCH",
+  "BTP_MEDIA_DECLARED_MIME_UNSUPPORTED",
+  "BTP_MEDIA_DECLARED_SIZE_INVALID",
+  "BTP_MEDIA_SIZE_MISMATCH",
+  "BTP_MEDIA_SIZE_LIMIT_EXCEEDED",
+  "BTP_GLTF_BINARY_HEADER_INVALID"
+]);
 
 export class ConstructionMediaScanWorker {
   constructor(private readonly deps:{
@@ -80,6 +94,21 @@ export class ConstructionMediaScanWorker {
     }
     if(inspectionError!==undefined){
       const errorCode=safeErrorCode(inspectionError);
+      if(PERMANENT_MEDIA_ERRORS.has(errorCode)){
+        await this.deps.store.completeInvalid({
+          tenantId:lease.tenantId,
+          organizationId:lease.organizationId,
+          uploadIntentId:lease.uploadIntentId,
+          leaseToken:lease.leaseToken,
+          errorCode
+        });
+        return {
+          status:"rejected_invalid",
+          uploadIntentId:lease.uploadIntentId,
+          attemptNumber:lease.attemptNumber,
+          errorCode
+        };
+      }
       await this.deps.store.releaseFailed({
         tenantId:lease.tenantId,
         organizationId:lease.organizationId,
