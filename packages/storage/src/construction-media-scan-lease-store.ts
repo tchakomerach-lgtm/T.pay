@@ -119,8 +119,8 @@ export class PostgresConstructionMediaLeaseStore {
              AND scan_attempts < $3
              AND (scan_lease_token_hash IS NULL OR scan_lease_expires_at <= clock_timestamp())
            ORDER BY COALESCE(scan_lease_expires_at, updated_at), created_at, id
-           FOR UPDATE SKIP LOCKED
            LIMIT 1
+           FOR UPDATE SKIP LOCKED
         ),
         expired_audit AS (
           INSERT INTO construction_client_media_scan_audit
