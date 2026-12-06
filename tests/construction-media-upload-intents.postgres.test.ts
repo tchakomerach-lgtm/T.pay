@@ -65,10 +65,12 @@ test("BTP-013 persists scoped upload intents and enforces lifecycle transitions"
   assert.equal(verified.rows[0]?.scanner_verdict,"clean");
   assert.equal(verified.rows[0]?.scanner_engine,"clamav-clamd-instream");
   assert.equal(verified.rows[0]?.scan_lease_token_hash,null);
+  await client.query("SAVEPOINT immutable_scan_audit");
   await assert.rejects(
    client.query("UPDATE construction_client_media_scan_audit SET error_code='tampered' WHERE upload_intent_id=$1",[intentId]),
    /BTP_MEDIA_SCAN_AUDIT_IMMUTABLE/
   );
+  await client.query("ROLLBACK TO SAVEPOINT immutable_scan_audit");
   await client.query("SAVEPOINT immutable_fields");
   await assert.rejects(
    client.query("UPDATE construction_client_media_upload_intents SET private_object_key='other/key' WHERE id=$1",[intentId]),
