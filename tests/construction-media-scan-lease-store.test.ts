@@ -15,10 +15,10 @@ class MockClient implements ConstructionMediaLeaseClient {
   async query<T extends Record<string,unknown> = Record<string,unknown>>(
     sql:string, values?:unknown[]
   ):Promise<{rows:T[];rowCount:number|null}> {
-    this.calls.push({sql,values});
+    this.calls.push(values===undefined?{sql}:{sql,values});
     if(sql.includes("SELECT claimed.*")) return {rows:(this.claimRow?[this.claimRow]:[]) as T[],rowCount:this.claimRow?1:0};
     if(sql.includes("RETURNING scan_attempts")) return {rows:(this.updateRow?[this.updateRow]:[]) as T[],rowCount:this.updateRow?1:0};
-    if(sql.includes("RETURNING id")) return {rows:[{id:"lease-row"}] as T[],rowCount:1};
+    if(sql.includes("RETURNING id")) return {rows:[{id:"lease-row"}] as unknown as T[],rowCount:1};
     return {rows:[],rowCount:0};
   }
   release(){this.released=true;}
