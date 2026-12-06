@@ -169,3 +169,29 @@ test("BTP-015 upload completion is an explicit authenticated non-financial route
  assert.equal(policy.policy?.financial,false);
  assert.equal(authorizeRoute({method:"GET",route,authClass:"member"}).allowed,false);
 });
+
+
+test("BTP-015 verified media publication and client byte streaming are explicit routes",()=>{
+ const publish="/v1/construction/projects/11111111-1111-4111-8111-111111111111/media/22222222-2222-4222-8222-222222222222/publish";
+ const publishPolicy=authorizeRoute({method:"POST",route:publish,authClass:"member"});
+ assert.equal(publishPolicy.allowed,true);
+ assert.equal(publishPolicy.policy?.financial,false);
+ assert.equal(authorizeRoute({method:"GET",route:publish,authClass:"member"}).allowed,false);
+ const media="/v1/construction/client/media/33333333-3333-4333-8333-333333333333/content";
+ const mediaPolicy=authorizeRoute({method:"GET",route:media,authClass:"member"});
+ assert.equal(mediaPolicy.allowed,true);
+ assert.equal(mediaPolicy.policy?.financial,false);
+ assert.equal(authorizeRoute({method:"POST",route:media,authClass:"member"}).allowed,false);
+ const publisher={
+  userId:"20000000-0000-4000-8000-000000000005",
+  organizationId:"20000000-0000-4000-8000-000000000002",
+  sessionId:"session-btp-media-publish",
+  permissions:["btp.client.media.publish"]
+ } as const;
+ assert.doesNotThrow(()=>assertAuthorized(publisher,{
+  organizationId:publisher.organizationId,requestedPermission:"btp.client.media.publish"
+ }));
+ assert.throws(()=>assertAuthorized({...publisher,permissions:[]},{
+  organizationId:publisher.organizationId,requestedPermission:"btp.client.media.publish"
+ }),/FORBIDDEN/);
+});
