@@ -56,3 +56,20 @@ ClamAV must be reachable only over a private, firewall-restricted network. Do no
 No production deployment or terrain pilot is claimed by this record.
 - Migration 154 indexes completed uploads and quarantined retries for the asynchronous worker.
 - The worker renews its lease during long-running media inspection; renewal requires the exact token hash and an unexpired current lease. Shutdown interrupts the worker's polling sleep cleanly.
+
+
+## Publication database gate — migration 155
+
+- `construction_client_media_publications.upload_intent_id` binds every new publication record to its exact tenant, organization and upload intent.
+- The database trigger rejects media whose source upload is not `verified`, lacks `verified_at`, or lacks a `clean` antivirus verdict.
+- The object key, detected MIME type, byte size and SHA-256 are copied from the verified upload intent. Caller-supplied metadata is not authoritative.
+- New media records must start in `pending_review`; publication requires the transaction-local server publication context and an authenticated publisher identity.
+- Publication metadata and source identity are immutable after publication. Withdrawal is an explicit terminal transition.
+- Existing media rows without a verified upload reference are moved to `quarantined` so legacy metadata cannot continue to appear as client-published media.
+- PostgreSQL integration coverage now verifies metadata binding, rejection of unverified uploads, and refusal of publication without server publication context.
+
+This closes the database-level gap between “a media publication row exists” and “the exact private object was byte-verified and scanned clean”.
+
+## Remaining delivery gates
+
+The publication storage invariant is now enforced, but the authenticated publication HTTP workflow and revocation-aware streaming route are still separate work. No client gallery should render a private object until those routes re-check the active project grant and published status for each request.
