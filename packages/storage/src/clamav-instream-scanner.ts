@@ -64,13 +64,23 @@ export function createClamAvInstreamScanner(config: ClamAvInstreamConfig) {
         else resolveResponse(response);
       };
       socket.on("data", (chunk: Buffer) => {
+        if (responseSettled) {
+          socket.destroy();
+          return;
+        }
         response = Buffer.concat([response, chunk]);
         if (response.length > maxResponseBytes) {
           finish(new Error("BTP_CLAMAV_RESPONSE_TOO_LARGE"));
           socket.destroy();
           return;
         }
-        if (response.includes(0x00) || response.includes(0x0a)) finish();
+        // One connection carries one INSTREAM command. Stop reading as soon
+        // as its first protocol delimiter arrives; same-packet suffix bytes
+        // remain in the captured buffer and are rejected by the strict parser.
+        if (response.includes(0x00) || response.includes(0x0a)) {
+          finish();
+          socket.destroy();
+        }
       });
       socket.once("error", () => finish(new Error("BTP_CLAMAV_UNAVAILABLE")));
       socket.once("timeout", () => {
@@ -97,7 +107,6 @@ export function createClamAvInstreamScanner(config: ClamAvInstreamConfig) {
         if (total !== input.declaredByteSize) throw new Error("BTP_CLAMAV_STREAM_SIZE_MISMATCH");
         await writeSocket(socket, Buffer.alloc(4));
         const responseBytes = await responsePromise;
-        socket.end();
 
         // clamd terminates zINSTREAM responses with NUL. Compatible proxies may
         // use a line ending; accept one final delimiter and reject trailing bytes.
