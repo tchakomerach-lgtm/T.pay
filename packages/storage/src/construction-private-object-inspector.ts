@@ -23,6 +23,127 @@ export interface PrivateConstructionObjectInspection {
   malware: { verdict: "clean" | "infected"; engine: string; signature?: string };
 }
 
+type MediaQueueResult = IteratorResult<Uint8Array>;
+
+class BoundedMediaQueue implements AsyncIterable<Uint8Array> {
+  private values: Uint8Array[] = [];
+  private readers: Array<(result: MediaQueueResult) => void> = [];
+  private spaceWaiters: Array<() => void> = [];
+  private ended = false;
+  private failure: unknown;
+  constructor(private readonly capacity: number, private readonly onCancel: () => void) {}
+  async push(value: Uint8Array): Promise<void> {
+    while (!this.ended && this.values.length >= this.capacity) {
+      await new Promise<void>(resolve => this.spaceWaiters.push(resolve));
+    }
+    if (this.ended) return;
+    const reader = this.readers.shift();
+    if (reader) reader({ done: false, value });
+    else this.values.push(value);
+  }
+  close(error?: unknown): void {
+    if (this.ended) return;
+    this.ended = true;
+    this.failure = error;
+    for (const wake of this.spaceWaiters.splice(0)) wake();
+    for (const reader of this.readers.splice(0)) {
+      if (error !== undefined) {
+        // Promise callbacks cannot reject directly; the iterator checks the stored error.
+        reader({ done: true, value: undefined });
+      } else reader({ done: true, value: undefined });
+    }
+  }
+  [Symbol.asyncIterator](): AsyncIterator<Uint8Array> {
+    return {
+      next: async () => {
+        if (this.values.length) {
+          const value = this.values.shift()!;
+          this.spaceWaiters.shift()?.();
+          return { done: false, value };
+        }
+        if (this.ended) {
+          if (this.failure !== undefined) throw this.failure;
+          return { done: true, value: undefined };
+        }
+        return new Promise<MediaQueueResult>((resolve, reject) => {
+          this.readers.push(result => {
+            if (this.failure !== undefined) reject(this.failure);
+            else resolve(result);
+          });
+        });
+      },
+      return: async () => {
+        this.cancel();
+        return { done: true, value: undefined };
+      }
+    };
+  }
+  cancel(): void {
+    if (this.ended) return;
+    this.close();
+    this.values = [];
+    this.onCancel();
+  }
+}
+
+function createBoundedMediaFanout(source: ReadableStream<Uint8Array>, capacity: number): {
+  inspection: AsyncIterable<Uint8Array>;
+  scanner: AsyncIterable<Uint8Array>;
+  done: Promise<void>;
+  cancel: () => Promise<void>;
+} {
+  const reader = source.getReader();
+  let cancelled = false;
+  let activeBranches = 2;
+  const onCancel = () => {
+    activeBranches -= 1;
+    if (activeBranches === 0) {
+      cancelled = true;
+      void reader.cancel().catch(() => undefined);
+    }
+  };
+  const inspection = new BoundedMediaQueue(capacity, onCancel);
+  const scanner = new BoundedMediaQueue(capacity, onCancel);
+  const done = (async () => {
+    try {
+      while (!cancelled) {
+        const next = await reader.read();
+        if (next.done) break;
+        if (next.value) await Promise.all([inspection.push(next.value), scanner.push(next.value)]);
+      }
+      inspection.close();
+      scanner.close();
+    } catch (error) {
+      inspection.close(error);
+      scanner.close(error);
+      throw error;
+    } finally {
+      reader.releaseLock();
+    }
+  })();
+  return {
+    inspection,
+    scanner,
+    done,
+    async cancel() {
+      cancelled = true;
+      inspection.cancel();
+      scanner.cancel();
+      await reader.cancel().catch(() => undefined);
+    }
+  };
+}
+
+async function* countChunks(
+  chunks: AsyncIterable<Uint8Array>,
+  onChunk: (chunk: Uint8Array) => void
+): AsyncGenerator<Uint8Array> {
+  for await (const chunk of chunks) {
+    onChunk(chunk);
+    yield chunk;
+  }
+}
+
 async function* streamChunks(stream: ReadableStream<Uint8Array>, onChunk?: (chunk: Uint8Array) => void): AsyncGenerator<Uint8Array> {
   const reader = stream.getReader();
   try {
@@ -81,33 +202,34 @@ export async function inspectPrivateConstructionObject(input: {
     }
   }
 
-  // tee() streams the same bytes to the bounded inspector and scanner; neither
-  // branch needs to buffer a complete video in application memory.
-  const [inspectionStream, scannerStream] = response.body.tee();
+  // A native ReadableStream.tee() may buffer without bound when one consumer
+  // is slower. This fan-out applies backpressure to the source whenever either
+  // consumer reaches its four-chunk queue limit.
+  const fanout = createBoundedMediaFanout(response.body, 4);
   let scannerByteCount = 0;
-  const scannerChunks = streamChunks(scannerStream, chunk => { scannerByteCount += chunk.byteLength; });
+  const scannerChunks = countChunks(fanout.scanner, chunk => { scannerByteCount += chunk.byteLength; });
   const inspectionPromise = inspectConstructionMediaStream({
-    chunks: streamChunks(inspectionStream),
+    chunks: fanout.inspection,
     mediaType: input.mediaType,
     declaredMimeType: input.declaredMimeType,
     declaredByteSize: input.declaredByteSize
   });
-  const scannerPromise = (async () => {
-    try {
-      return await input.scanner!.scan({
-        objectKey: input.objectKey,
-        chunks: scannerChunks,
-        declaredMimeType: input.declaredMimeType,
-        declaredByteSize: input.declaredByteSize
-      });
-    } catch {
-      throw new Error("BTP_MEDIA_SCANNER_UNAVAILABLE");
-    } finally {
-      await scannerChunks.return(undefined);
-      if (scannerByteCount !== input.declaredByteSize) await scannerStream.cancel().catch(() => undefined);
-    }
-  })();
-  const [inspection, malware] = await Promise.all([inspectionPromise, scannerPromise]);
+  const scannerPromise = input.scanner.scan({
+    objectKey: input.objectKey,
+    chunks: scannerChunks,
+    declaredMimeType: input.declaredMimeType,
+    declaredByteSize: input.declaredByteSize
+  }).catch(() => { throw new Error("BTP_MEDIA_SCANNER_UNAVAILABLE"); });
+  let inspection: ConstructionMediaInspection;
+  let malware: { verdict: "clean" | "infected"; engine: string; signature?: string };
+  try {
+    [inspection, malware] = await Promise.all([inspectionPromise, scannerPromise]);
+    await fanout.done;
+  } catch (error) {
+    await fanout.cancel();
+    await fanout.done.catch(() => undefined);
+    throw error;
+  }
   if (scannerByteCount !== input.declaredByteSize) throw new Error("BTP_MEDIA_SCANNER_INCOMPLETE");
   if ((malware.verdict !== "clean" && malware.verdict !== "infected") || !malware.engine.trim()) {
     throw new Error("BTP_MEDIA_SCANNER_VERDICT_INVALID");
