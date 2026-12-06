@@ -87,7 +87,7 @@ test("BTP-015 clean verdict is accepted only while the exact lease is live",asyn
   assert.ok(client.calls.some(call=>call.sql.includes("set_config('tpay.media_verification_context','server_verified',true)")));
   const update=client.calls.find(call=>call.sql.includes("UPDATE construction_client_media_upload_intents"));
   assert.ok(update);
-  assert.match(update.sql,/scan_lease_expires_at > clock_timestamp\(\)/);
+  assert.match(update.sql,/scan_lease_expires_at>clock_timestamp\(\)/);
   assert.match(update.sql,/scan_lease_token_hash=\$9/);
   assert.ok(client.calls.some(call=>call.sql.includes("INSERT INTO construction_client_media_scan_audit") && call.sql.includes("'clean'")));
   assert.ok(client.calls.some(call=>call.sql==="COMMIT"));
