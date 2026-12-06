@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
-import { createS3CompatiblePresigner, type S3CompatibleStorageConfig } from "../../storage/src/s3-compatible-presigner.js";
+import { createS3CompatiblePresigner, type S3CompatibleStorageConfig, type PresignedObjectUrl } from "../../storage/src/s3-compatible-presigner.js";
 import { inspectPrivateConstructionObjectBytes } from "../../storage/src/construction-private-object-inspector.js";
 import { assertAuthorized } from "../../security/src/authorization.js";
 import type { Principal, Permission } from "../../security/src/policy.js";
@@ -557,7 +557,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      const expiresAt=new Date(now.getTime()+10*60_000).toISOString();
      const client=await deps.syncClient();
      let intent:Record<string,unknown>|undefined;
-     let upload:{url:string;method:"PUT";expiresAt:string;requiredHeaders:Record<string,string>}|undefined;
+     let upload:PresignedObjectUrl|undefined;
      try{
        await client.query("BEGIN");
        await client.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[auth.tenantId,organizationId]);
@@ -591,7 +591,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        upload=presigner.presignUpload({objectKey:String(intent?.private_object_key??objectKey),contentType:declaredMimeType,expiresInSeconds:uploadTtl});
        const expiryUpdate=await client.query(
          "UPDATE construction_client_media_upload_intents SET upload_url_expires_at=$4::timestamptz WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='created'",
-         [auth.tenantId,organizationId,String(intent?.id??intentId),upload.expiresAt]
+         [auth.tenantId,organizationId,String(intent?.id??intentId),upload!.expiresAt]
        );
        if(expiryUpdate.rowCount!==1)throw new Error("BTP_MEDIA_UPLOAD_INTENT_NOT_ACTIVE");
        await client.query("COMMIT");
