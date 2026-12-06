@@ -27,7 +27,15 @@ test("BTP-013 persists scoped upload intents and enforces lifecycle transitions"
    "INSERT INTO construction_client_media_upload_intents(id,tenant_id,organization_id,project_id,media_type,title,declared_mime_type,declared_byte_size,private_object_key,idempotency_key,requested_by,expires_at) VALUES ($1,$2,$3,$4,'photo','Façade principale','image/jpeg',4096,$5,'btp013-media-upload-0001',$6,now()+interval '10 minutes')",
    [intentId,tenantId,organizationId,projectId,"private/"+tenantId+"/"+organizationId+"/"+projectId+"/"+intentId,actorId]
   );
-  await client.query("UPDATE construction_client_media_upload_intents SET status='uploaded',uploaded_at=now(),upload_url_expires_at=now()+interval '2 minutes' WHERE id=$1",[intentId]);
+  await client.query("UPDATE construction_client_media_upload_intents SET upload_url_expires_at=now()+interval '2 minutes' WHERE id=$1",[intentId]);
+  await client.query("SAVEPOINT upload_url_must_expire");
+  await assert.rejects(
+   client.query("UPDATE construction_client_media_upload_intents SET status='uploaded',uploaded_at=now() WHERE id=$1",[intentId]),
+   /BTP_MEDIA_UPLOAD_URL_STILL_VALID/
+  );
+  await client.query("ROLLBACK TO SAVEPOINT upload_url_must_expire");
+  await client.query("UPDATE construction_client_media_upload_intents SET upload_url_expires_at=now()-interval '1 second' WHERE id=$1",[intentId]);
+  await client.query("UPDATE construction_client_media_upload_intents SET status='uploaded',uploaded_at=now() WHERE id=$1",[intentId]);
   await client.query(
    "UPDATE construction_client_media_upload_intents SET status='quarantined',actual_mime_type='image/jpeg',actual_byte_size=4096,sha256=$2 WHERE id=$1",
    [intentId,"a".repeat(64)]
