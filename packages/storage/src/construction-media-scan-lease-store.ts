@@ -178,6 +178,35 @@ export class PostgresConstructionMediaLeaseStore {
     });
   }
 
+  async renewLease(input:{
+    tenantId:string;
+    organizationId:string;
+    uploadIntentId:string;
+    leaseToken:string;
+    leaseMs?:number;
+  }):Promise<boolean>{
+    const leaseMs=input.leaseMs??120_000;
+    if(!Number.isInteger(leaseMs)||leaseMs<MIN_LEASE_MS||leaseMs>MAX_LEASE_MS){
+      throw new Error("BTP_MEDIA_SCAN_LEASE_DURATION_INVALID");
+    }
+    if(!input.leaseToken)throw new Error("BTP_MEDIA_SCAN_LEASE_TOKEN_REQUIRED");
+    const tokenHash=hashToken(input.leaseToken);
+    return this.transaction(input.tenantId,input.organizationId,async client=>{
+      const result=await client.query(
+        `UPDATE construction_client_media_upload_intents
+            SET scan_lease_expires_at=clock_timestamp()+($5::bigint * interval '1 millisecond'),
+                updated_at=clock_timestamp()
+          WHERE tenant_id=$1 AND organization_id=$2 AND id=$3
+            AND status='quarantined'
+            AND scan_lease_token_hash=$4
+            AND scan_lease_expires_at>clock_timestamp()
+          RETURNING id`,
+        [input.tenantId,input.organizationId,input.uploadIntentId,tokenHash,leaseMs]
+      );
+      return result.rowCount===1;
+    });
+  }
+
   async completeClean(input: {
     tenantId: string;
     organizationId: string;
