@@ -18,6 +18,9 @@ import { PostgresConstructionCommandExecutor } from "../../../packages/construct
 import { PostgresConstructionContextRepository } from "../../../packages/construction/src/postgres-context-repository.js";
 import { createSchoolApiServer } from "../../../packages/education/src/education-http.js";
 import type { S3CompatibleStorageConfig } from "../../../packages/storage/src/s3-compatible-presigner.js";
+import { createClamAvInstreamScanner } from "../../../packages/storage/src/clamav-instream-scanner.js";
+import { PostgresConstructionMediaLeaseStore, type ConstructionMediaLeasePool } from "../../../packages/storage/src/construction-media-scan-lease-store.js";
+import { ConstructionMediaScanWorker, startConstructionMediaScanWorker } from "../../../packages/storage/src/construction-media-scan-worker.js";
 import type { PostgresTransactionClient } from "../../../packages/education/src/postgres-sync-fabric.js";
 import { PostgresSchoolRealtimeStore } from "../../../packages/education/src/postgres-realtime-store.js";
 import { SchoolRealtimeHub } from "../../../packages/education/src/school-realtime.js";
@@ -49,6 +52,12 @@ export interface RuntimeConfig{
   port:number;
   webOrigins:readonly string[];
   objectStorage?:S3CompatibleStorageConfig;
+  mediaScanWorker?:{
+    clamavHost:string;
+    clamavPort:number;
+    scopes:readonly {tenantId:string;organizationId:string}[];
+    pollIntervalMs:number;
+  };
 }
 
 export function readRuntimeConfig(source=process.env):RuntimeConfig{
@@ -66,6 +75,39 @@ export function readRuntimeConfig(source=process.env):RuntimeConfig{
   const storageKeys=["TPAY_OBJECT_STORAGE_ENDPOINT","TPAY_OBJECT_STORAGE_BUCKET","TPAY_OBJECT_STORAGE_REGION","TPAY_OBJECT_STORAGE_ACCESS_KEY_ID","TPAY_OBJECT_STORAGE_SECRET_ACCESS_KEY"] as const;
   const storageConfigured=storageKeys.some(name=>Boolean(source[name]?.trim()));
   if(storageConfigured&&storageKeys.some(name=>!source[name]?.trim()))throw new Error("TPAY_OBJECT_STORAGE_CONFIGURATION_INCOMPLETE");
+  const mediaScanEnabled=source.TPAY_MEDIA_SCAN_WORKER_ENABLED==="true";
+  let mediaScanWorker:RuntimeConfig["mediaScanWorker"];
+  if(mediaScanEnabled){
+    if(!storageConfigured)throw new Error("TPAY_MEDIA_SCAN_REQUIRES_OBJECT_STORAGE");
+    const clamavHost=source.TPAY_CLAMAV_HOST?.trim()??"";
+    const clamavPort=Number(source.TPAY_CLAMAV_PORT??"3310");
+    const pollIntervalMs=Number(source.TPAY_MEDIA_SCAN_POLL_INTERVAL_MS??"1000");
+    if(!clamavHost||/[\\/\s]/.test(clamavHost)||!Number.isInteger(clamavPort)||clamavPort<1||clamavPort>65535){
+      throw new Error("TPAY_CLAMAV_CONFIGURATION_INVALID");
+    }
+    if(!Number.isInteger(pollIntervalMs)||pollIntervalMs<100||pollIntervalMs>30_000){
+      throw new Error("TPAY_MEDIA_SCAN_POLL_INTERVAL_INVALID");
+    }
+    let scopes:unknown;
+    try{scopes=JSON.parse(source.TPAY_MEDIA_SCAN_SCOPES??"");}catch{throw new Error("TPAY_MEDIA_SCAN_SCOPES_INVALID");}
+    if(!Array.isArray(scopes)||scopes.length<1||scopes.length>100){
+      throw new Error("TPAY_MEDIA_SCAN_SCOPES_INVALID");
+    }
+    const normalized=scopes.map((scope:unknown)=>{
+      if(!scope||typeof scope!=="object")throw new Error("TPAY_MEDIA_SCAN_SCOPES_INVALID");
+      const value=scope as Record<string,unknown>;
+      const tenantId=typeof value.tenantId==="string"?value.tenantId.trim():"";
+      const organizationId=typeof value.organizationId==="string"?value.organizationId.trim():"";
+      if(!tenantId||tenantId.length>128||! /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(organizationId)){
+        throw new Error("TPAY_MEDIA_SCAN_SCOPES_INVALID");
+      }
+      return {tenantId,organizationId};
+    });
+    if(new Set(normalized.map(scope=>scope.tenantId+"|"+scope.organizationId)).size!==normalized.length){
+      throw new Error("TPAY_MEDIA_SCAN_SCOPES_DUPLICATE");
+    }
+    mediaScanWorker={clamavHost,clamavPort,scopes:normalized,pollIntervalMs};
+  }
   return {
     databaseUrl:source.TPAY_DATABASE_URL!.trim(),
     tlsKeyFile:source.TPAY_TLS_KEY_FILE!.trim(),
@@ -73,6 +115,7 @@ export function readRuntimeConfig(source=process.env):RuntimeConfig{
     host:source.TPAY_API_HOST?.trim()||"0.0.0.0",
     port,
     webOrigins,
+    ...(mediaScanWorker?{mediaScanWorker}:{}),
     ...(source.TPAY_OBJECT_STORAGE_ENDPOINT?.trim()||source.TPAY_OBJECT_STORAGE_BUCKET?.trim()||source.TPAY_OBJECT_STORAGE_REGION?.trim()||source.TPAY_OBJECT_STORAGE_ACCESS_KEY_ID?.trim()||source.TPAY_OBJECT_STORAGE_SECRET_ACCESS_KEY?{
       objectStorage:{
         endpoint:source.TPAY_OBJECT_STORAGE_ENDPOINT?.trim()??"",
@@ -209,7 +252,7 @@ async function authenticateFactory(pool:Pool){
  * Provision TPAY_DATABASE_URL as a least-privilege runtime credential.
  * Apply schema changes separately with TPAY_MIGRATION_DATABASE_URL via npm run db:migrate.
  */
-export async function buildProductionApiServer(config:RuntimeConfig):Promise<{server:Server;pool:Pool;stopOutbox:()=>Promise<void>}>{
+export async function buildProductionApiServer(config:RuntimeConfig):Promise<{server:Server;pool:Pool;stopOutbox:()=>Promise<void>;stopMediaScanWorker:()=>Promise<void>}>{
   const tlsKey=await readFile(config.tlsKeyFile);
   const tlsCert=await readFile(config.tlsCertFile);
   const localInsecureDb=process.env.TPAY_ALLOW_INSECURE_LOCAL_DB==="true" && process.env.TPAY_ALLOW_LOCAL_TEST_SEED==="true";
@@ -256,6 +299,27 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
     }
     const realtime=new SchoolRealtimeHub(Number(process.env.TPAY_REALTIME_QUEUE_LIMIT??"100"));
     const outboxDispatcher=createConstructionOutboxDispatcherFromEnv(pool,realtime);
+    let stopMediaScanWorker=async()=>{};
+    if(config.mediaScanWorker){
+      if(!config.objectStorage)throw new Error("TPAY_MEDIA_SCAN_REQUIRES_OBJECT_STORAGE");
+      const leaseStore=new PostgresConstructionMediaLeaseStore(pool as unknown as ConstructionMediaLeasePool);
+      const scanner=createClamAvInstreamScanner({
+        host:config.mediaScanWorker.clamavHost,
+        port:config.mediaScanWorker.clamavPort
+      });
+      const worker=new ConstructionMediaScanWorker({
+        store:leaseStore,
+        storage:config.objectStorage,
+        scanner
+      });
+      const running=startConstructionMediaScanWorker({
+        worker,
+        scopes:config.mediaScanWorker.scopes,
+        pollIntervalMs:config.mediaScanWorker.pollIntervalMs,
+        onError:()=>console.error("BTP_MEDIA_SCAN_WORKER_ERROR")
+      });
+      stopMediaScanWorker=running.stop;
+    }
     const server=createSchoolApiServer({
       db:pool,
       authenticate,
@@ -294,7 +358,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
     if(outboxDispatcher){
       outboxDispatcher.start();
     }
-    return {server,pool,stopOutbox:()=>outboxDispatcher?.stop()??Promise.resolve()};
+    return {server,pool,stopOutbox:()=>outboxDispatcher?.stop()??Promise.resolve(),stopMediaScanWorker};
   }catch(error){
     await pool.end();
     throw error;
@@ -303,8 +367,9 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
 
 export async function startProductionApi():Promise<void>{
   const config=readRuntimeConfig();
-  const {server,pool,stopOutbox}=await buildProductionApiServer(config);
+  const {server,pool,stopOutbox,stopMediaScanWorker}=await buildProductionApiServer(config);
   const shutdown=async(signal:string)=>{
+    await stopMediaScanWorker();
     await stopOutbox();
     server.close();
     await pool.end();
