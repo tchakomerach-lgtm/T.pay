@@ -41,6 +41,34 @@ test("BTP-013 persists scoped upload intents and enforces lifecycle transitions"
    /BTP_MEDIA_VERIFICATION_SERVER_ONLY/
   );
   await client.query("ROLLBACK TO SAVEPOINT invalid_transition");
+
+  const leaseHash="b".repeat(64);
+  await client.query(
+   "UPDATE construction_client_media_upload_intents SET scan_attempts=1,scan_lease_token_hash=$2,scan_lease_expires_at=clock_timestamp()+interval '2 minutes',scan_started_at=clock_timestamp() WHERE id=$1",
+   [intentId,leaseHash]
+  );
+  await client.query(
+   "INSERT INTO construction_client_media_scan_audit(id,tenant_id,organization_id,upload_intent_id,attempt_number,event_type,lease_token_hash) VALUES($1,$2,$3,$4,1,'claimed',$5)",
+   [randomUUID(),tenantId,organizationId,intentId,leaseHash]
+  );
+  await client.query("SELECT set_config('tpay.media_verification_context','server_verified',true)");
+  await client.query(
+   "UPDATE construction_client_media_upload_intents SET status='verified',verified_at=clock_timestamp(),scanner_engine='clamav-clamd-instream',scanner_verdict='clean',scanner_completed_at=clock_timestamp(),scan_lease_token_hash=NULL,scan_lease_expires_at=NULL WHERE id=$1",
+   [intentId]
+  );
+  await client.query(
+   "INSERT INTO construction_client_media_scan_audit(id,tenant_id,organization_id,upload_intent_id,attempt_number,event_type,lease_token_hash,object_sha256,object_byte_size,detected_mime_type,scanner_engine) VALUES($1,$2,$3,$4,1,'clean',$5,$6,4096,'image/jpeg','clamav-clamd-instream')",
+   [randomUUID(),tenantId,organizationId,intentId,leaseHash,"a".repeat(64)]
+  );
+  const verified=await client.query("SELECT status,scanner_verdict,scanner_engine,scan_lease_token_hash FROM construction_client_media_upload_intents WHERE id=$1",[intentId]);
+  assert.equal(verified.rows[0]?.status,"verified");
+  assert.equal(verified.rows[0]?.scanner_verdict,"clean");
+  assert.equal(verified.rows[0]?.scanner_engine,"clamav-clamd-instream");
+  assert.equal(verified.rows[0]?.scan_lease_token_hash,null);
+  await assert.rejects(
+   client.query("UPDATE construction_client_media_scan_audit SET error_code='tampered' WHERE upload_intent_id=$1",[intentId]),
+   /BTP_MEDIA_SCAN_AUDIT_IMMUTABLE/
+  );
   await client.query("SAVEPOINT immutable_fields");
   await assert.rejects(
    client.query("UPDATE construction_client_media_upload_intents SET private_object_key='other/key' WHERE id=$1",[intentId]),
