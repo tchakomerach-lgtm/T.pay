@@ -67,3 +67,17 @@ test("private upload completion rejects object size mismatch",async()=>{
   declaredMimeType:"image/jpeg",declaredByteSize:bytes.length+1,fetcher:fakeFetch(bytes)
  }),/BTP_MEDIA_SIZE_MISMATCH/);
 });
+
+
+test("private object byte inspection rejects partial or transformed responses",async()=>{
+ await assert.rejects(inspectPrivateConstructionObjectBytes({
+  storage,objectKey:"private/tenant/org/project/intent",mediaType:"photo",
+  declaredMimeType:"image/jpeg",declaredByteSize:bytes.length,
+  fetcher:(async()=>new Response(bytes,{status:206,headers:{"content-range":"bytes 0-10/20"}})) as typeof fetch
+ }),/BTP_MEDIA_OBJECT_NOT_READABLE/);
+ await assert.rejects(inspectPrivateConstructionObjectBytes({
+  storage,objectKey:"private/tenant/org/project/intent",mediaType:"photo",
+  declaredMimeType:"image/jpeg",declaredByteSize:bytes.length,
+  fetcher:(async()=>new Response(bytes,{status:200,headers:{"content-encoding":"gzip","content-length":String(bytes.length)}})) as typeof fetch
+ }),/BTP_MEDIA_OBJECT_ENCODING_UNSUPPORTED/);
+});
