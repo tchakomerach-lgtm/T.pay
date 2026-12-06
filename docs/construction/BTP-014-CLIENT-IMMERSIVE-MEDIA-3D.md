@@ -115,3 +115,10 @@ Aucun merge sans CI/PostgreSQL, Android et Flutter verts sur le même SHA final.
 4. Ajouter endpoint de publication explicite et endpoint de lecture temporaire revalidant l'accès client à chaque demande.
 5. Tests PostgreSQL de concurrence, révocation et séparation de clients, puis tests Web/Flutter et bucket R2/S3 réel.
 
+
+### BTP-015 — Correction du protocole de réponse ClamAV
+
+- La CI #4992 sur le HEAD `f0ab9837587e29668cce11844f95eefab9ee42e0` a exécuté 549 tests: 506 réussis, 2 échecs et 41 ignorés. Les deux échecs concernaient les verdicts `OK` et `FOUND` du faux daemon ClamAV.
+- Cause confirmée dans les logs: le parseur conservait le terminateur NUL envoyé par `clamd` et comparait ensuite une chaîne contenant cet octet à ` OK` / ` FOUND`.
+- Correctif `043bc3a18d9e991e74c9b7a1b2f6298f5fe89875`: retirer uniquement un terminateur final NUL ou CRLF/LF, refuser les séparateurs internes et tout contenu de réponse après le terminateur, puis interpréter le verdict. Aucun verdict incomplet ou inconnu n'est accepté.
+- Ce correctif est une correction de protocole, pas une preuve de scan antivirus réel. Le daemon, la configuration runtime et le raccordement à la route de vérification restent à livrer.
