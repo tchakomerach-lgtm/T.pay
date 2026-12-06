@@ -53,7 +53,7 @@ test("BTP-012 PostgreSQL persists client grants, published progress, verified me
   );
 
   await client.query(
-   "INSERT INTO construction_client_media_publications(id,tenant_id,organization_id,project_id,progress_publication_id,upload_intent_id,media_type,title,private_object_key,detected_mime_type,byte_size,sha256,uploaded_by,status) VALUES ($1,$2,$3,$4,$5,$6,'photo','Fondations - vue nord','untrusted/client/key','image/png',999,'$7',$8,'pending_review')",
+   "INSERT INTO construction_client_media_publications(id,tenant_id,organization_id,project_id,progress_publication_id,upload_intent_id,media_type,title,private_object_key,detected_mime_type,byte_size,sha256,uploaded_by,status) VALUES ($1,$2,$3,$4,$5,$6,'photo','Fondations - vue nord','untrusted/client/key','image/png',999,$7,$8,'pending_review')",
    [mediaId,tenantId,organizationId,projectId,publicationId,uploadIntentId,"b".repeat(64),actorId]
   );
   const pending=await client.query(
