@@ -84,7 +84,7 @@ Current sequence:
 ### Gate I — Vertical organization modules
 Health, agriculture, transport, hospitality, retail, professional services, public administration and Construction OS / BTP use shared tenant, identity, finance, communications, AI and security primitives rather than duplicating security logic.
 
-Construction OS is tracked through BTP-001 to BTP-011 in `docs/bibles/TPAY-CONSTRUCTION-BTP-OS-001.md`. Its organization type and declarative capability catalogue are registered; BTP runtime capabilities remain PLANNED until their code, PostgreSQL/RLS, API, Web, Flutter/Android and AI gates are evidenced.
+Construction OS is tracked through BTP-001 onward in `docs/bibles/TPAY-CONSTRUCTION-BTP-OS-001.md`. BTP-015 implements the private media verification pipeline; runtime activation remains gated by real R2/S3, clamd, PostgreSQL concurrency, publication/read authorization and same-SHA CI evidence. Its organization type and declarative capability catalogue are registered; BTP runtime capabilities remain PLANNED until their code, PostgreSQL/RLS, API, Web, Flutter/Android and AI gates are evidenced.
 
 ### Gate J — Platform operations
 - TASS + adversarial evals.
