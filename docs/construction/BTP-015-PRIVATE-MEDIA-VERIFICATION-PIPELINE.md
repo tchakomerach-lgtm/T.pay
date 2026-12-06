@@ -11,7 +11,7 @@ Deliver a server-controlled lifecycle for construction photos, videos, plans and
 - `PostgresConstructionMediaLeaseStore` claims work with `FOR UPDATE SKIP LOCKED`, commits the claim before network I/O, and uses a random one-time token whose SHA-256 is stored in PostgreSQL.
 - A worker inspects the private object from S3-compatible storage, streams the same bytes through signature/MIME/size/SHA-256 validation and ClamAV INSTREAM, then records a clean or infected verdict against the exact live lease.
 - Worker failures release the lease and create a sanitized audit event. The worker backs off after retryable failures.
-- `POST /v1/construction/media-upload-intents/:intentId/complete` is the upload-completion route. It verifies the authenticated requester, tenant, organization, intent expiry and latest PUT URL expiry; reads the private object; validates actual bytes; then performs `created -> uploaded -> quarantined` in one PostgreSQL transaction.
+- `POST /v1/construction/media-upload-intents/:intentId/complete` verifies the authenticated requester, tenant, organization, intent expiry and latest PUT URL expiry, then queues `created -> uploaded`. It does not read a large object inside the client HTTP request. The worker performs the actual private-object read, byte signature/MIME/size/SHA-256 validation and ClamAV scan, then atomically moves `uploaded -> quarantined -> verified` or `uploaded -> quarantined -> rejected`.
 - The completion route returns metadata only. It never returns the private object key or a read URL.
 
 ## Runtime activation
@@ -54,4 +54,5 @@ ClamAV must be reachable only over a private, firewall-restricted network. Do no
 - Final PostgreSQL, Android and Flutter success on one final SHA after this tranche.
 
 No production deployment or terrain pilot is claimed by this record.
+- Migration 154 indexes completed uploads and quarantined retries for the asynchronous worker.
 - The worker renews its lease during long-running media inspection; renewal requires the exact token hash and an unexpired current lease. Shutdown interrupts the worker's polling sleep cleanly.
