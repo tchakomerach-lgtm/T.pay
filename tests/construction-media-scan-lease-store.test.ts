@@ -18,6 +18,7 @@ class MockClient implements ConstructionMediaLeaseClient {
     this.calls.push({sql,values});
     if(sql.includes("SELECT claimed.*")) return {rows:(this.claimRow?[this.claimRow]:[]) as T[],rowCount:this.claimRow?1:0};
     if(sql.includes("RETURNING scan_attempts")) return {rows:(this.updateRow?[this.updateRow]:[]) as T[],rowCount:this.updateRow?1:0};
+    if(sql.includes("RETURNING id")) return {rows:[{id:"lease-row"}] as T[],rowCount:1};
     return {rows:[],rowCount:0};
   }
   release(){this.released=true;}
@@ -109,4 +110,22 @@ test("BTP-015 rejects stale worker completion and rolls back",async()=>{
   }),/BTP_MEDIA_SCAN_LEASE_LOST/);
   assert.ok(client.calls.some(call=>call.sql==="ROLLBACK"));
   assert.ok(!client.calls.some(call=>call.sql.includes("INSERT INTO construction_client_media_scan_audit")));
+});
+
+
+test("BTP-015 heartbeat extends only the exact unexpired lease",async()=>{
+ const client=new MockClient();
+ const store=new PostgresConstructionMediaLeaseStore(new MockPool(client));
+ const renewed=await store.renewLease({
+  ...scope,
+  uploadIntentId:"22222222-2222-4222-8222-222222222222",
+  leaseToken:"active-worker-token",
+  leaseMs:120_000
+ });
+ assert.equal(renewed,true);
+ const update=client.calls.find(call=>call.sql.includes("scan_lease_expires_at=clock_timestamp()"));
+ assert.ok(update);
+ assert.match(update.sql,/scan_lease_token_hash=\$4/);
+ assert.match(update.sql,/scan_lease_expires_at>clock_timestamp\(\)/);
+ assert.equal(update.values?.[4],120_000);
 });
