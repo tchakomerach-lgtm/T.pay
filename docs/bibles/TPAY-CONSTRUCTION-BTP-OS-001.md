@@ -297,3 +297,4 @@ Limites restantes et gates obligatoires :
 6. Galerie Web/Flutter, streaming vidéo et viewer GLB/glTF.
 
 BTP-015 n'est pas déclaré production-ready. Les composants de code et les tests automatisés ne constituent pas une preuve de bucket, de daemon ou de pilote terrain réellement provisionnés.
+- Le worker renouvelle son bail pendant les analyses longues; le renouvellement exige le jeton exact et un bail encore valide. Le worker interrompt proprement son attente lors de l'arrêt du runtime.
