@@ -7,5 +7,60 @@ class TPayApiClient{
  Future<HttpClientResponse> put(String path,Object body,String idempotencyKey) async{_valid();if(idempotencyKey.trim().isEmpty)throw ArgumentError('TPAY_IDEMPOTENCY_KEY_REQUIRED');final request=await _client.putUrl(_uri(path));request.followRedirects=false;request.headers..set(HttpHeaders.authorizationHeader,'Bearer $accessToken')..set(HttpHeaders.acceptHeader,'application/json')..contentType=ContentType.json..set('x-idempotency-key',idempotencyKey);request.write(jsonEncode(body));return request.close();}
  Future<HttpClientResponse> patch(String path,Object body,String idempotencyKey) async{_valid();if(idempotencyKey.trim().isEmpty)throw ArgumentError("TPAY_IDEMPOTENCY_KEY_REQUIRED");final request=await _client.patchUrl(_uri(path));request.followRedirects=false;request.headers..set(HttpHeaders.authorizationHeader,"Bearer $accessToken")..set(HttpHeaders.acceptHeader,"application/json")..contentType=ContentType.json..set("x-idempotency-key",idempotencyKey);request.write(jsonEncode(body));return request.close();}
  Future<HttpClientResponse> post(String path,Object body,String idempotencyKey) async{_valid();if(idempotencyKey.trim().isEmpty)throw ArgumentError('TPAY_IDEMPOTENCY_KEY_REQUIRED');final request=await _client.postUrl(_uri(path));request.followRedirects=false;request.headers..set(HttpHeaders.authorizationHeader,'Bearer $accessToken')..set(HttpHeaders.acceptHeader,'application/json')..contentType=ContentType.json..set('x-idempotency-key',idempotencyKey);request.write(jsonEncode(body));return request.close();}
+ Stream<Map<String,dynamic>> streamEvents(String path) async* {
+  String? lastEventId;
+  var backoff=1;
+  while(true){
+   _valid();
+   try{
+    final request=await _client.getUrl(_uri(path));
+    request.followRedirects=false;
+    request.headers
+      ..set(HttpHeaders.authorizationHeader,'Bearer $accessToken')
+      ..set(HttpHeaders.acceptHeader,'text/event-stream');
+    if(lastEventId!=null)request.headers.set('Last-Event-ID',lastEventId);
+    final response=await request.close();
+    if(response.statusCode>=400&&response.statusCode<500){
+      throw StateError('TPAY_STREAM_HTTP_${response.statusCode}');
+    }
+    if(response.statusCode!=200){
+      await Future<void>.delayed(Duration(seconds:backoff));
+      backoff=(backoff*2).clamp(1,30).toInt();
+      continue;
+    }
+    backoff=1;
+    yield {'kind':'connected'};
+    var buffer='';
+    await for(final chunk in response.transform(utf8.decoder)){
+      buffer+=chunk;
+      var boundary=buffer.indexOf('\n\n');
+      while(boundary>=0){
+        final frame=buffer.substring(0,boundary);
+        buffer=buffer.substring(boundary+2);
+        String? frameId;
+        final dataLines=<String>[];
+        for(final line in frame.split(RegExp(r'\r?\n'))){
+          if(line.startsWith('id:'))frameId=line.substring(3).trim();
+          if(line.startsWith('data:'))dataLines.add(line.substring(5).trimLeft());
+        }
+        if(frameId!=null&&frameId!='resync')lastEventId=frameId;
+        if(dataLines.isNotEmpty){
+          final decoded=jsonDecode(dataLines.join('\n'));
+          if(decoded is Map<String,dynamic>){
+            if(decoded['kind']=='resync_required')lastEventId=null;
+            yield decoded;
+          }
+        }
+        boundary=buffer.indexOf('\n\n');
+      }
+    }
+   }catch(error){
+    if(error is StateError&&error.message.startsWith('TPAY_STREAM_HTTP_'))rethrow;
+   }
+   yield {'kind':'reconnecting'};
+   await Future<void>.delayed(Duration(seconds:backoff));
+   backoff=(backoff*2).clamp(1,30).toInt();
+  }
+ }
  void _valid(){if(!expiresAt.isAfter(DateTime.now()))throw StateError('TPAY_SESSION_EXPIRED');}void close()=>_client.close(force:true);
 }
