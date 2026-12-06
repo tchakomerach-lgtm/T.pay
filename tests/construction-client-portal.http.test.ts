@@ -145,3 +145,62 @@ test("client project access grant verifies an active organization identity and r
   assert.ok(statements.some(q=>q.sql.includes("INSERT INTO construction_client_access_audit")&&q.values?.[4]===subjectId));
  }finally{await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
 });
+
+
+test("media upload completion inspects private object bytes and moves intent only to quarantine",async()=>{
+ const statements:Array<{sql:string;values?:unknown[]}>=[];
+ let clientNumber=0;
+ const intentId="77777777-7777-4777-8777-777777777777";
+ const now=new Date("2026-12-06T12:10:00.000Z");
+ const objectBytes=new Uint8Array([0xff,0xd8,0xff,0xe0,0x00,0x10,0x4a,0x46,0x49,0x46,0x00]);
+ const server=createSchoolApiServer({
+  db:{async query(){return {rows:[],rowCount:1};}} as never,
+  authenticate:auth(["btp.media.upload.create"]),
+  now:()=>now,
+  objectStorage:{
+   endpoint:"https://account.r2.cloudflarestorage.com",bucket:"tpay-private-media",region:"auto",
+   accessKeyId:"test-access-key",secretAccessKey:"test-secret-key"
+  },
+  objectStorageFetcher:async()=>new Response(objectBytes,{status:200,headers:{"content-length":String(objectBytes.length)}}),
+  async syncClient(){
+   clientNumber++;
+   return {
+    async query(sql:string,values?:unknown[]){
+     statements.push(values===undefined?{sql}:{sql,values});
+     if(sql.includes("SELECT id,project_id,media_type,title,declared_mime_type")){
+      return {rows:[{
+       id:intentId,project_id:projectId,media_type:"photo",title:"Façade principale",
+       declared_mime_type:"image/jpeg",declared_byte_size:objectBytes.length,
+       private_object_key:"private/"+tenantId+"/"+organizationId+"/"+projectId+"/"+intentId,
+       status:"created",expires_at:"2026-12-06T12:20:00.000Z",
+       upload_url_expires_at:"2026-12-06T12:02:00.000Z"
+      }],rowCount:1};
+     }
+     if(sql.includes("UPDATE construction_client_media_upload_intents"))return {rows:[],rowCount:1};
+     return {rows:[],rowCount:0};
+    },
+    release(){}
+   } as never;
+  }
+ });
+ const port=await listen(server);
+ try{
+  const response=await fetch("http://127.0.0.1:"+port+"/v1/construction/media-upload-intents/"+intentId+"/complete",{
+   method:"POST",
+   headers:{authorization:"Bearer test-session","content-type":"application/json","x-idempotency-key":"btp-media-complete-0001"},
+   body:"{}"
+  });
+  assert.equal(response.status,200);
+  const textBody=await response.text();
+  assert.match(textBody,/"status":"quarantined"/);
+  assert.doesNotMatch(textBody,/private\\//);
+  const updates=statements.filter(item=>item.sql.includes("UPDATE construction_client_media_upload_intents"));
+  assert.equal(updates.length,2);
+  assert.match(updates[0]!.sql,/status='uploaded'/);
+  assert.match(updates[1]!.sql,/status='quarantined'/);
+  assert.ok(updates[1]!.values?.includes("image/jpeg"));
+  assert.ok(updates[1]!.values?.some(value=>typeof value==="string"&&/^[a-f0-9]{64}$/.test(value)));
+ }finally{
+  await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+ }
+});
