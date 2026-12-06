@@ -214,12 +214,22 @@ export async function inspectPrivateConstructionObject(input: {
     declaredMimeType: input.declaredMimeType,
     declaredByteSize: input.declaredByteSize
   });
-  const scannerPromise = input.scanner.scan({
-    objectKey: input.objectKey,
-    chunks: scannerChunks,
-    declaredMimeType: input.declaredMimeType,
-    declaredByteSize: input.declaredByteSize
-  }).catch(() => { throw new Error("BTP_MEDIA_SCANNER_UNAVAILABLE"); });
+  const scannerPromise = (async () => {
+    try {
+      const verdict = await input.scanner!.scan({
+        objectKey: input.objectKey,
+        chunks: scannerChunks,
+        declaredMimeType: input.declaredMimeType,
+        declaredByteSize: input.declaredByteSize
+      });
+      // A scanner that returns before consuming EOF cannot provide a clean verdict.
+      await scannerChunks.return(undefined);
+      return verdict;
+    } catch {
+      await scannerChunks.return(undefined);
+      throw new Error("BTP_MEDIA_SCANNER_UNAVAILABLE");
+    }
+  })();
   let inspection: ConstructionMediaInspection;
   let malware: { verdict: "clean" | "infected"; engine: string; signature?: string };
   try {
