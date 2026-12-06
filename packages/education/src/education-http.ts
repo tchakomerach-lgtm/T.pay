@@ -97,6 +97,8 @@ function route(path:string){
  if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="client-progress"&&parts.length===5)return ["construction-client-progress-publish",parts[3]] as const;
  if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="media-upload-intents"&&parts.length===5)return ["construction-media-upload-intent",parts[3]] as const;
  if(parts[1]==="construction"&&parts[2]==="media-upload-intents"&&parts[3]&&parts[4]==="complete"&&parts.length===5)return ["construction-media-upload-complete",parts[3]] as const;
+ if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="media"&&parts[5]&&parts[6]==="publish"&&parts.length===7)return ["construction-media-publish",parts[3],parts[5]] as const;
+ if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="media"&&parts[4]&&parts[5]==="content"&&parts.length===6)return ["construction-client-media-content",parts[4]] as const;
  if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="portal"&&parts.length===4)return ["construction-client-portal"] as const;
  if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="projects"&&parts.length===5&&parts[4])return ["construction-client-project",parts[4]] as const;
  if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="projects"&&parts.length===6&&parts[4]&&parts[5]==="requests")return ["construction-client-request",parts[4]] as const;
@@ -134,6 +136,8 @@ function permissionFor(kind:string,method="POST",action=""):Permission{
  if(kind==="construction-client-access-grant"||kind==="construction-client-access-revoke")return "btp.client.access.manage";
  if(kind==="construction-client-progress-publish")return "btp.client.progress.publish";
  if(kind==="construction-media-upload-intent"||kind==="construction-media-upload-complete")return "btp.media.upload.create";
+ if(kind==="construction-media-publish")return "btp.client.media.publish";
+ if(kind==="construction-client-media-content")return "btp.client.portal.read";
  if(kind==="construction-read-dashboard")return "btp.dashboard.read";
  if(kind==="construction-read-projects"||kind==="construction-read-project")return "btp.project.read";
  if(kind==="construction-read-sites"||kind==="construction-read-site-diary")return "btp.site.read";
@@ -284,6 +288,162 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
       replaying=false;cleanup();res.end();return;
     }
     return;
+   }
+   if(r[0]==="construction-media-publish"){
+     if(method!=="POST")throw new Error("BTP_MEDIA_PUBLISH_METHOD_NOT_ALLOWED");
+     const projectId=String(r[1]??"");
+     const uploadIntentId=String(r[2]??"");
+     const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+     if(!uuid.test(projectId)||!uuid.test(uploadIntentId))throw new Error("BTP_MEDIA_ID_INVALID");
+     const payload=parse(await readBody(req)) as Record<string,unknown>;
+     const title=typeof payload.title==="string"?payload.title.trim():"";
+     const caption=typeof payload.caption==="string"?payload.caption.trim():null;
+     const progressPublicationId=payload.progressPublicationId===undefined||payload.progressPublicationId===null?null:String(payload.progressPublicationId);
+     if(!title||title.length>180||(caption!==null&&caption.length>2000))throw new Error("BTP_MEDIA_PUBLICATION_METADATA_INVALID");
+     if(progressPublicationId!==null&&!uuid.test(progressPublicationId))throw new Error("BTP_MEDIA_PROGRESS_ID_INVALID");
+     const actorId=auth.actorId??auth.principal.userId;
+     const client=await deps.syncClient();
+     let publicationId="";
+     let replayed=false;
+     try{
+       await client.query("BEGIN");
+       await client.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[auth.tenantId,organizationId]);
+       const source=await client.query(
+         `SELECT id,project_id,media_type,title,private_object_key,actual_mime_type,actual_byte_size,sha256
+            FROM construction_client_media_upload_intents
+           WHERE tenant_id=$1 AND organization_id=$2 AND project_id=$3 AND id=$4
+             AND status='verified' AND scanner_verdict='clean' AND verified_at IS NOT NULL
+           FOR KEY SHARE`,
+         [auth.tenantId,organizationId,projectId,uploadIntentId]
+       );
+       if(!source.rows[0])throw new Error("BTP_MEDIA_NOT_VERIFIED_OR_NOT_FOUND");
+       const existing=await client.query(
+         "SELECT id,status FROM construction_client_media_publications WHERE tenant_id=$1 AND organization_id=$2 AND upload_intent_id=$3 FOR UPDATE",
+         [auth.tenantId,organizationId,uploadIntentId]
+       );
+       if(existing.rows[0]){
+         publicationId=String(existing.rows[0].id);
+         if(existing.rows[0].status==="published"){
+           replayed=true;
+           await client.query("COMMIT");
+           json(res,200,buildApiSuccess({publicationId,status:"published",replayed:true},correlationId),correlationId);
+           return;
+         }
+         if(existing.rows[0].status!=="pending_review")throw new Error("BTP_MEDIA_PUBLICATION_TERMINAL");
+       }else{
+         publicationId=randomUUID();
+         const src=source.rows[0];
+         await client.query(
+           `INSERT INTO construction_client_media_publications
+             (id,tenant_id,organization_id,project_id,progress_publication_id,upload_intent_id,
+              media_type,title,caption,private_object_key,detected_mime_type,byte_size,sha256,
+              uploaded_by,status)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'pending_review')`,
+           [publicationId,auth.tenantId,organizationId,projectId,progressPublicationId,uploadIntentId,
+            src.media_type,title,caption,src.private_object_key,src.actual_mime_type,src.actual_byte_size,
+            src.sha256,actorId]
+         );
+       }
+       await client.query("SELECT set_config('tpay.media_publication_context','server_publish',true)");
+       const published=await client.query(
+         "UPDATE construction_client_media_publications SET status='published',published_by=$2 WHERE tenant_id=$1 AND organization_id=$3 AND id=$4 AND status='pending_review' RETURNING id",
+         [auth.tenantId,actorId,organizationId,publicationId]
+       );
+       if(published.rowCount!==1)throw new Error("BTP_MEDIA_PUBLICATION_CONFLICT");
+       await client.query(
+         "UPDATE construction_client_media_upload_intents SET media_publication_id=$5 WHERE tenant_id=$1 AND organization_id=$2 AND project_id=$3 AND id=$4",
+         [auth.tenantId,organizationId,projectId,uploadIntentId,publicationId]
+       );
+       await client.query("COMMIT");
+     }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
+     finally{client.release?.();}
+     json(res,201,buildApiSuccess({publicationId,status:"published",replayed},correlationId),correlationId);
+     return;
+   }
+   if(r[0]==="construction-client-media-content"){
+     if(method!=="GET")throw new Error("BTP_MEDIA_CONTENT_METHOD_NOT_ALLOWED");
+     const mediaId=String(r[1]??"");
+     if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(mediaId))throw new Error("BTP_MEDIA_ID_INVALID");
+     if(!deps.objectStorage)throw new Error("BTP_MEDIA_STORAGE_NOT_CONFIGURED");
+     const client=await deps.syncClient();
+     let source:{objectKey:string;mime:string;byteSize:number}|undefined;
+     try{
+       await client.query("BEGIN");
+       await client.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true),set_config('tpay.subject_id',$3,true)",[auth.tenantId,organizationId,auth.principal.userId]);
+       const result=await client.query(
+         `SELECT m.private_object_key,m.detected_mime_type,m.byte_size
+            FROM construction_client_media_publications m
+            JOIN construction_client_media_upload_intents u
+              ON u.tenant_id=m.tenant_id AND u.organization_id=m.organization_id
+             AND u.project_id=m.project_id AND u.id=m.upload_intent_id
+            JOIN construction_client_project_access a
+              ON a.tenant_id=m.tenant_id AND a.organization_id=m.organization_id
+             AND a.project_id=m.project_id AND a.client_subject_id=$3
+           WHERE m.tenant_id=$1 AND m.organization_id=$2 AND m.id=$4
+             AND m.status='published' AND u.status='verified'
+             AND u.scanner_verdict='clean' AND u.verified_at IS NOT NULL
+             AND a.status='active' AND a.revoked_at IS NULL
+             AND a.valid_from<=clock_timestamp()
+             AND (a.valid_until IS NULL OR a.valid_until>clock_timestamp())
+           LIMIT 1`,
+         [auth.tenantId,organizationId,auth.principal.userId,mediaId]
+       );
+       if(result.rows[0])source={
+         objectKey:String(result.rows[0].private_object_key),
+         mime:String(result.rows[0].detected_mime_type),
+         byteSize:Number(result.rows[0].byte_size)
+       };
+       await client.query("COMMIT");
+     }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
+     finally{client.release?.();}
+     if(!source){json(res,404,buildApiError(new Error("BTP_MEDIA_NOT_FOUND"),correlationId),correlationId);return;}
+     const rangeHeader=req.headers.range;
+     if(rangeHeader!==undefined&&(typeof rangeHeader!=="string"||!/^bytes=(?:\\d+-\\d*|-\\d+)$/.test(rangeHeader))){
+       res.statusCode=416;res.setHeader("content-range",`bytes */${source.byteSize}`);res.end();return;
+     }
+     const signed=createS3CompatiblePresigner(deps.objectStorage).presignDownload({objectKey:source.objectKey,expiresInSeconds:60});
+     let upstream:Response;
+     try{
+       upstream=await fetch(signed.url,{method:"GET",redirect:"error",cache:"no-store",...(rangeHeader?{headers:{range:rangeHeader}}:{})});
+     }catch{json(res,502,buildApiError(new Error("BTP_MEDIA_STORAGE_READ_FAILED"),correlationId),correlationId);return;}
+     if((rangeHeader&&upstream.status!==206)||(!rangeHeader&&upstream.status!==200)||!upstream.body){
+       await upstream.body?.cancel().catch(()=>undefined);
+       json(res,502,buildApiError(new Error("BTP_MEDIA_STORAGE_RESPONSE_INVALID"),correlationId),correlationId);return;
+     }
+     const length=upstream.headers.get("content-length");
+     if(length!==null&&(!/^\\d+$/.test(length)||!Number.isSafeInteger(Number(length)))){
+       await upstream.body.cancel().catch(()=>undefined);
+       json(res,502,buildApiError(new Error("BTP_MEDIA_STORAGE_LENGTH_INVALID"),correlationId),correlationId);return;
+     }
+     if(rangeHeader){
+       const contentRange=upstream.headers.get("content-range");
+       if(!contentRange||!/^bytes \\d+-\\d+\\/\\d+$/.test(contentRange)){
+         await upstream.body.cancel().catch(()=>undefined);
+         json(res,502,buildApiError(new Error("BTP_MEDIA_STORAGE_RANGE_INVALID"),correlationId),correlationId);return;
+       }
+       res.statusCode=206;res.setHeader("content-range",contentRange);
+     }else res.statusCode=200;
+     res.setHeader("content-type",source.mime);
+     res.setHeader("content-length",length??String(source.byteSize));
+     res.setHeader("accept-ranges","bytes");
+     res.setHeader("cache-control","private, no-store, max-age=0");
+     res.setHeader("content-disposition","inline");
+     res.setHeader("x-content-type-options","nosniff");
+     res.setHeader("content-security-policy","sandbox");
+     res.setHeader("x-correlation-id",correlationId);
+     const reader=upstream.body.getReader();
+     try{
+       while(true){
+         const next=await reader.read();
+         if(next.done)break;
+         if(next.value&&!res.write(Buffer.from(next.value)))await new Promise<void>(resolve=>res.once("drain",resolve));
+       }
+       res.end();
+     }catch{
+       await reader.cancel().catch(()=>undefined);
+       if(!res.writableEnded)res.destroy();
+     }finally{reader.releaseLock();}
+     return;
    }
    if(r[0].startsWith("construction-read-")||r[0]==="construction-client-portal"||r[0]==="construction-client-project"){
     if(method!=="GET")throw new Error("CONSTRUCTION_READ_METHOD_NOT_ALLOWED");
