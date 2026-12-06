@@ -26,6 +26,7 @@ export interface SchoolApiDependencies {
   realtimeStore?: Pick<PostgresSchoolRealtimeStore,"replay"|"append">;
   corsOrigins?: readonly string[];
   objectStorage?: S3CompatibleStorageConfig;
+  objectStorageFetcher?: typeof fetch;
   constructionCommands?: {
     handle(instruction: string, principal: ConstructionCommandPrincipal, requestId: string, authorizedFacts?: readonly string[] | (() => Promise<readonly string[]>)): Promise<unknown>;
     approve(commandId: string, payloadSha256: string, reason: string, principal: ConstructionCommandPrincipal): Promise<unknown>;
@@ -404,7 +405,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      const signed=createS3CompatiblePresigner(deps.objectStorage).presignDownload({objectKey:source.objectKey,expiresInSeconds:60});
      let upstream:Response;
      try{
-       upstream=await fetch(signed.url,{method:"GET",redirect:"error",cache:"no-store",...(rangeHeader?{headers:{range:rangeHeader}}:{})});
+       upstream=await (deps.objectStorageFetcher??fetch)(signed.url,{method:"GET",redirect:"error",cache:"no-store",...(rangeHeader?{headers:{range:rangeHeader}}:{})});
      }catch{json(res,502,buildApiError(new Error("BTP_MEDIA_STORAGE_READ_FAILED"),correlationId),correlationId);return;}
      if((rangeHeader&&upstream.status!==206)||(!rangeHeader&&upstream.status!==200)||!upstream.body){
        await upstream.body?.cancel().catch(()=>undefined);
