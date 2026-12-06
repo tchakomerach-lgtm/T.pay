@@ -97,3 +97,21 @@ Le contrat doit distinguer explicitement les métadonnées disponibles, les méd
 - E2E multi-clients avec deux projets séparés, plus pilote terrain documenté.
 
 Aucun merge sans CI/PostgreSQL, Android et Flutter verts sur le même SHA final. Aucun statut production-ready sans stockage privé, scan antivirus positif, liens temporaires, déploiement vérifié et preuve terrain.
+
+## Journal d'implémentation — 2026-12-06
+
+### BTP-015 — Scanner antivirus réseau
+
+- Ajout de `packages/storage/src/clamav-instream-scanner.ts`: adaptateur ClamAV `INSTREAM` sur TCP, transmission en flux avec trames de longueur, limite de réponse, timeout et validation de la taille totale.
+- Verdict `clean` uniquement sur réponse ClamAV explicite `OK`; verdict `FOUND` conservé comme infecté; réponse inconnue, connexion coupée, timeout, dépassement de taille ou flux incomplet = erreur fermée.
+- Ajout de tests avec faux daemon TCP: verdict propre, détection infectée, taille de flux incorrecte et configuration invalide.
+- Cet adaptateur implémente le contrat scanner déjà consommé par `inspectPrivateConstructionObject`; il n'est pas encore raccordé à une route API ni à un daemon ClamAV provisionné. Aucune analyse antivirus réelle n'est donc revendiquée.
+
+### Suite obligatoire avant activation
+
+1. Ajouter la configuration runtime explicite de l'hôte/port ClamAV et un health check fail-closed.
+2. Ajouter l'endpoint authentifié de complétion d'upload: lecture du binaire depuis le bucket privé, inspection + ClamAV, transition atomique uploaded -> quarantined -> verified ou rejected.
+3. Conserver moteur, version/signature, hash, taille réelle et timestamps dans une preuve d'audit non modifiable.
+4. Ajouter endpoint de publication explicite et endpoint de lecture temporaire revalidant l'accès client à chaque demande.
+5. Tests PostgreSQL de concurrence, révocation et séparation de clients, puis tests Web/Flutter et bucket R2/S3 réel.
+
