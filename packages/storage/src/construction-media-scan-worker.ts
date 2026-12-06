@@ -98,8 +98,18 @@ export function startConstructionMediaScanWorker(input:{
   }
   let stopped=false;
   let timer:ReturnType<typeof setTimeout>|undefined;
+  let wakeSleep:(()=>void)|undefined;
   let active:Promise<void>|undefined;
-  const sleep=()=>new Promise<void>(resolve=>{timer=setTimeout(resolve,pollIntervalMs);});
+  const sleep=()=>new Promise<void>(resolve=>{
+    const finish=()=>{
+      if(timer)clearTimeout(timer);
+      timer=undefined;
+      wakeSleep=undefined;
+      resolve();
+    };
+    wakeSleep=finish;
+    timer=setTimeout(finish,pollIntervalMs);
+  });
   const loop=async()=>{
     while(!stopped){
       let didWork=false;
@@ -124,6 +134,7 @@ export function startConstructionMediaScanWorker(input:{
     async stop(){
       stopped=true;
       if(timer)clearTimeout(timer);
+      wakeSleep?.();
       await active;
     }
   };
