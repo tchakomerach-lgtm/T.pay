@@ -60,6 +60,8 @@ export const API_ROUTE_POLICIES:readonly ApiRoutePolicy[]=[
  {route:"/v1/construction/projects/:projectId/client-progress",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/construction/projects/:projectId/media-upload-intents",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/construction/media-upload-intents/:intentId/complete",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/projects/:projectId/media/:intentId/publish",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/client/media/:mediaId/content",methods:["GET"],auth:"member",financial:false},
  {route:"/v1/education/events/stream",methods:["GET"],auth:"member",financial:false},
 ];
 const segments=(route:string)=>route.split("/").filter(Boolean);
