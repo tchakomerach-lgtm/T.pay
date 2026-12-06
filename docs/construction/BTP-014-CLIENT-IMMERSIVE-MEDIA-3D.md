@@ -130,3 +130,11 @@ Aucun merge sans CI/PostgreSQL, Android et Flutter verts sur le même SHA final.
 - Le même run a signalé une activité asynchrone non consommée dans le test de flux incomplet. Le scanner attache désormais immédiatement un observateur de rejet à la promesse de réponse, tout en conservant le rejet observable par le chemin normal qui attend le verdict.
 - Commits de correction : 17efb96aceb6857e9186efa14872ef9127c0c82f (terminateur CRLF réel dans le test), puis f1d9fb3cc88a43eba0dd9be4974ebc7fccb3b753 (gestion du rejet asynchrone).
 - Ces modifications doivent être confirmées par une nouvelle exécution complète. Elles ne constituent ni une preuve d'antivirus provisionné ni une intégration API/stockage.
+
+### BTP-015 — bail de vérification et preuve PostgreSQL
+
+- Migration 152 ajoute un bail de scan borné (compteur de tentatives, empreinte SHA-256 du jeton, expiration, début de scan) sur chaque intention média.
+- La table construction_client_media_scan_audit enregistre les événements de scan par tentative, avec RLS/FORCE RLS tenant-organisation et interdiction UPDATE/DELETE. Aucun octet, secret ou URL signée n'est stocké dans l'audit.
+- Une ligne ne peut atteindre verified que si le verdict enregistré est clean, qu'un moteur et une date de fin sont présents, que le bail est libéré et que le contexte transactionnel serveur est posé. Les champs de preuve deviennent immuables à l'état terminal.
+- Le test PostgreSQL existant est étendu pour vérifier la transition refusée sans contexte serveur, la transition vérifiée avec verdict clean, la libération du bail et l'immutabilité de l'audit.
+- Migration et test établissent des primitives de persistance seulement : la réservation atomique du bail, l'exécution du scanner sur l'objet réel, le traitement de reprise/expiration et la route API restent à raccorder et à tester en concurrence.
