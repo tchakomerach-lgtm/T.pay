@@ -300,7 +300,8 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
     const realtime=new SchoolRealtimeHub(Number(process.env.TPAY_REALTIME_QUEUE_LIMIT??"100"));
     const outboxDispatcher=createConstructionOutboxDispatcherFromEnv(pool,realtime);
     let stopMediaScanWorker=async()=>{};
-    if(config.mediaScanWorker){
+    const startMediaScanWorker=()=>{
+      if(!config.mediaScanWorker)return;
       if(!config.objectStorage)throw new Error("TPAY_MEDIA_SCAN_REQUIRES_OBJECT_STORAGE");
       const leaseStore=new PostgresConstructionMediaLeaseStore(pool as unknown as ConstructionMediaLeasePool);
       const scanner=createClamAvInstreamScanner({
@@ -319,7 +320,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
         onError:()=>console.error("BTP_MEDIA_SCAN_WORKER_ERROR")
       });
       stopMediaScanWorker=running.stop;
-    }
+    };
     const server=createSchoolApiServer({
       db:pool,
       authenticate,
@@ -358,7 +359,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
     if(outboxDispatcher){
       outboxDispatcher.start();
     }
-    return {server,pool,stopOutbox:()=>outboxDispatcher?.stop()??Promise.resolve(),stopMediaScanWorker};
+    return {server,pool,startMediaScanWorker,stopOutbox:()=>outboxDispatcher?.stop()??Promise.resolve(),stopMediaScanWorker};
   }catch(error){
     await pool.end();
     throw error;
@@ -367,7 +368,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
 
 export async function startProductionApi():Promise<void>{
   const config=readRuntimeConfig();
-  const {server,pool,stopOutbox,stopMediaScanWorker}=await buildProductionApiServer(config);
+  const {server,pool,startMediaScanWorker,stopOutbox,stopMediaScanWorker}=await buildProductionApiServer(config);
   const shutdown=async(signal:string)=>{
     await stopMediaScanWorker();
     await stopOutbox();
@@ -381,6 +382,7 @@ export async function startProductionApi():Promise<void>{
     server.once("error",reject);
     server.listen(config.port,config.host,()=>resolve());
   });
+  startMediaScanWorker();
   console.log(`T.Pay API HTTPS listening on https://${config.host}:${config.port}`);
 }
 
