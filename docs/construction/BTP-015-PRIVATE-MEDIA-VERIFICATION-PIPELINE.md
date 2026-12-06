@@ -92,6 +92,10 @@ The publication storage invariant is now enforced, but the authenticated publica
 - A revoked or expired grant returns not-found before the storage fetch. Every new request repeats the authorization query; previously completed downloads cannot be clawed back.
 - HTTP and route-policy tests cover publication, private byte streaming and revocation before storage access.
 
+## Identity provisioning correction
+
+The dedicated `btp.client.media.publish` permission is included in both the API identity permission allowlist and the Construction domain allowlist. The organization capability catalog exposes private-media upload/publication as an approval-required capability. This prevents a permission from being valid at the HTTP route layer but silently filtered out during Identity Core resolution. Organization administrators must still provision the grant explicitly; the capability does not auto-grant access.
+
 ## Operational limits still requiring external proof
 
 The repository tests exercise injected storage/scanner adapters. They do not prove that production R2 credentials, bucket policy, CORS, lifecycle retention, ClamAV daemon capacity, malware signature updates, network isolation, backups or alerting are provisioned. Run the signed-object integration suite against a dedicated private bucket and a real ClamAV daemon before production enablement. Do not enable the worker on an unprovisioned scope.
