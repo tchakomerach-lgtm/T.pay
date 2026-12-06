@@ -67,7 +67,7 @@ test("ClamAV INSTREAM validates its runtime configuration",()=>{
 
 
 test("ClamAV INSTREAM accepts a single CRLF-terminated compatible response",async()=>{
-  const fake=await startFakeClamd("OK",Buffer.from("\\r\\n"));
+  const fake=await startFakeClamd("OK",Buffer.from([13,10]));
   try{
     const scanner=createClamAvInstreamScanner({host:"127.0.0.1",port:fake.port});
     const result=await scanner.scan({objectKey:"private/a",chunks:chunks(Buffer.from("construction-media")),declaredMimeType:"image/jpeg",declaredByteSize:18});
