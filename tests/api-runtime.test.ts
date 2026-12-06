@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createSchoolApiServer } from "../packages/education/src/education-http.js";
-import { PooledTransactionClient, readRuntimeConfig } from "../apps/api-server/src/main.js";
+import { CONSTRUCTION_PERMISSIONS, PooledTransactionClient, readRuntimeConfig } from "../apps/api-server/src/main.js";
 
 test("production runtime config fails closed without TLS and database settings",()=>{
   assert.throws(()=>readRuntimeConfig({} as NodeJS.ProcessEnv),/TPAY_ENV_REQUIRED/);
@@ -16,6 +16,12 @@ test("production runtime config fails closed without TLS and database settings",
   assert.equal(config.port,9443);
   assert.equal(config.host,"127.0.0.1");
   assert.deepEqual(config.webOrigins,["https://app.example.test"]);
+});
+
+test("construction identity allowlist includes the dedicated client media publication permission",()=>{
+  assert.ok(CONSTRUCTION_PERMISSIONS.has("btp.client.media.publish"));
+  assert.ok(CONSTRUCTION_PERMISSIONS.has("btp.media.upload.create"));
+  assert.ok(CONSTRUCTION_PERMISSIONS.has("btp.client.portal.read"));
 });
 
 test("school API exposes liveness and database readiness without authentication",async()=>{
