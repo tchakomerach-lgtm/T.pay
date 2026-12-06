@@ -81,3 +81,25 @@ test("private object byte inspection rejects partial or transformed responses",a
   fetcher:(async()=>new Response(bytes,{status:200,headers:{"content-encoding":"gzip","content-length":String(bytes.length)}})) as typeof fetch
  }),/BTP_MEDIA_OBJECT_ENCODING_UNSUPPORTED/);
 });
+
+
+test("private media fan-out applies bounded backpressure when antivirus is slower",async()=>{
+ const chunks=Array.from({length:11},(_,i)=>new Uint8Array([bytes[i]!]));
+ let produced=0,scanned=0,maxLag=0;
+ const body=new ReadableStream<Uint8Array>({
+  pull(controller){
+   if(produced>=chunks.length){controller.close();return;}
+   controller.enqueue(chunks[produced++]!);
+   maxLag=Math.max(maxLag,produced-scanned);
+  }
+ });
+ const result=await inspectPrivateConstructionObject({
+  storage,objectKey:"private/tenant/org/project/slow-scanner",mediaType:"photo",
+  declaredMimeType:"image/jpeg",declaredByteSize:bytes.length,
+  fetcher:(async()=>new Response(body,{status:200,headers:{"content-length":String(bytes.length)}})) as typeof fetch,
+  scanner:{async scan({chunks:stream}){for await(const chunk of stream){await new Promise(resolve=>setTimeout(resolve,2));scanned+=chunk.byteLength;}return {verdict:"clean",engine:"clamav-slow-test"};}}
+ });
+ assert.equal(result.inspection.byteSize,bytes.length);
+ assert.equal(scanned,bytes.length);
+ assert.ok(maxLag<=6,`bounded queue exceeded expected in-flight window: ${maxLag}`);
+});
