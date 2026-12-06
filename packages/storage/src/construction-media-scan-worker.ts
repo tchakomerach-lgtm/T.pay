@@ -34,7 +34,7 @@ export class ConstructionMediaScanWorker {
   }){}
 
   async processOne(scope:{tenantId:string;organizationId:string}):Promise<ConstructionMediaScanOutcome>{
-    const lease=await this.deps.store.claimNext({...scope,leaseMs:this.deps.leaseMs});
+    const lease=await this.deps.store.claimNext({...scope,...(this.deps.leaseMs!==undefined?{leaseMs:this.deps.leaseMs}:{})});
     if(!lease)return {status:"idle"};
     let result:PrivateConstructionObjectInspection|undefined;
     let inspectionError:unknown;
