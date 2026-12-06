@@ -176,6 +176,30 @@ test("BTP-015 PostgreSQL serializes concurrent claims and rejects a stale worker
    /BTP_MEDIA_SCAN_LEASE_LOST/
   );
 
+  await store.completeInvalid({
+   ...scope,
+   uploadIntentId:workerB.uploadIntentId,
+   leaseToken:workerB.leaseToken,
+   errorCode:"BTP_MEDIA_SIGNATURE_UNRECOGNIZED"
+  });
+
+  await admin.query("BEGIN");
+  await admin.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[tenantId,organizationId]);
+  const rejected=await admin.query(
+   "SELECT status,rejection_code FROM construction_client_media_upload_intents WHERE tenant_id=$1 AND organization_id=$2 AND id=$3",
+   [tenantId,organizationId,workerB.uploadIntentId]
+  );
+  assert.equal(rejected.rows[0]?.status,"rejected");
+  assert.equal(rejected.rows[0]?.rejection_code,"BTP_MEDIA_SIGNATURE_UNRECOGNIZED");
+  const invalidAudit=await admin.query(
+   "SELECT event_type,error_code,lease_token_hash FROM construction_client_media_scan_audit WHERE tenant_id=$1 AND organization_id=$2 AND upload_intent_id=$3 AND event_type='invalid'",
+   [tenantId,organizationId,workerB.uploadIntentId]
+  );
+  assert.equal(invalidAudit.rows[0]?.event_type,"invalid");
+  assert.equal(invalidAudit.rows[0]?.error_code,"BTP_MEDIA_SIGNATURE_UNRECOGNIZED");
+  assert.equal(String(invalidAudit.rows[0]?.lease_token_hash).length,64);
+  await admin.query("ROLLBACK");
+
   await admin.query("BEGIN");
   await admin.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[tenantId,organizationId]);
   const audit=await admin.query(
