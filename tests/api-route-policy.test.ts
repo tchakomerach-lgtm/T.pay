@@ -160,3 +160,12 @@ test("BTP-007 procurement, inventory and equipment read routes are explicitly al
   assert.equal(authorizeRoute({method:"POST",route,authClass:"member"}).allowed,false,route);
  }
 });
+
+
+test("BTP-015 upload completion is an explicit authenticated non-financial route",()=>{
+ const route="/v1/construction/media-upload-intents/11111111-1111-4111-8111-111111111111/complete";
+ const policy=authorizeRoute({method:"POST",route,authClass:"member"});
+ assert.equal(policy.allowed,true);
+ assert.equal(policy.policy?.financial,false);
+ assert.equal(authorizeRoute({method:"GET",route,authClass:"member"}).allowed,false);
+});
