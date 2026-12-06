@@ -27,6 +27,7 @@ export interface SchoolApiDependencies {
   realtimeStore?: Pick<PostgresSchoolRealtimeStore,"replay"|"append">;
   corsOrigins?: readonly string[];
   objectStorage?: S3CompatibleStorageConfig;
+  objectStorageFetcher?: typeof fetch;
   constructionCommands?: {
     handle(instruction: string, principal: ConstructionCommandPrincipal, requestId: string, authorizedFacts?: readonly string[] | (() => Promise<readonly string[]>)): Promise<unknown>;
     approve(commandId: string, payloadSha256: string, reason: string, principal: ConstructionCommandPrincipal): Promise<unknown>;
@@ -629,7 +630,8 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
          objectKey:String(intent.private_object_key),
          mediaType:String(intent.media_type) as "photo"|"video"|"model_3d"|"plan",
          declaredMimeType:String(intent.declared_mime_type),
-         declaredByteSize:Number(intent.declared_byte_size)
+         declaredByteSize:Number(intent.declared_byte_size),
+         ...(deps.objectStorageFetcher?{fetcher:deps.objectStorageFetcher}:{})
        });
        const finalize=await deps.syncClient();
        try{
