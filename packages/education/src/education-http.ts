@@ -416,16 +416,24 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        await upstream.body.cancel().catch(()=>undefined);
        json(res,502,buildApiError(new Error("BTP_MEDIA_STORAGE_LENGTH_INVALID"),correlationId),correlationId);return;
      }
+     const encoding=upstream.headers.get("content-encoding");
+     if(encoding&&encoding.toLowerCase()!=="identity"){
+       await upstream.body.cancel().catch(()=>undefined);
+       json(res,502,buildApiError(new Error("BTP_MEDIA_STORAGE_ENCODING_INVALID"),correlationId),correlationId);return;
+     }
      if(rangeHeader){
        const contentRange=upstream.headers.get("content-range");
-       if(!contentRange||!/^bytes \d+-\d+\/\d+$/.test(contentRange)){
+       const parsed=contentRange?.match(/^bytes (\d+)-(\d+)\/(\d+)$/);
+       if(!parsed||Number(parsed[3])!==source.byteSize||Number(parsed[2])<Number(parsed[1])||
+          (length!==null&&Number(length)!==Number(parsed[2])-Number(parsed[1])+1)){
          await upstream.body.cancel().catch(()=>undefined);
          json(res,502,buildApiError(new Error("BTP_MEDIA_STORAGE_RANGE_INVALID"),correlationId),correlationId);return;
        }
-       res.statusCode=206;res.setHeader("content-range",contentRange);
+       res.statusCode=206;res.setHeader("content-range",contentRange!);
      }else res.statusCode=200;
      res.setHeader("content-type",source.mime);
-     res.setHeader("content-length",length??String(source.byteSize));
+     if(length!==null)res.setHeader("content-length",length);
+     else if(!rangeHeader)res.setHeader("content-length",String(source.byteSize));
      res.setHeader("accept-ranges","bytes");
      res.setHeader("cache-control","private, no-store, max-age=0");
      res.setHeader("content-disposition","inline");
