@@ -252,7 +252,7 @@ async function authenticateFactory(pool:Pool){
  * Provision TPAY_DATABASE_URL as a least-privilege runtime credential.
  * Apply schema changes separately with TPAY_MIGRATION_DATABASE_URL via npm run db:migrate.
  */
-export async function buildProductionApiServer(config:RuntimeConfig):Promise<{server:Server;pool:Pool;stopOutbox:()=>Promise<void>;stopMediaScanWorker:()=>Promise<void>}>{
+export async function buildProductionApiServer(config:RuntimeConfig):Promise<{server:Server;pool:Pool;startMediaScanWorker:()=>void;stopOutbox:()=>Promise<void>;stopMediaScanWorker:()=>Promise<void>}>{
   const tlsKey=await readFile(config.tlsKeyFile);
   const tlsCert=await readFile(config.tlsCertFile);
   const localInsecureDb=process.env.TPAY_ALLOW_INSECURE_LOCAL_DB==="true" && process.env.TPAY_ALLOW_LOCAL_TEST_SEED==="true";
