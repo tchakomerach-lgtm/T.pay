@@ -92,8 +92,29 @@ export function createClamAvInstreamScanner(config: ClamAvInstreamConfig) {
         }
         if (total !== input.declaredByteSize) throw new Error("BTP_CLAMAV_STREAM_SIZE_MISMATCH");
         await writeSocket(socket, Buffer.alloc(4));
-        const raw = (await responsePromise).toString("utf8").trim();
+        const responseBytes = await responsePromise;
         socket.end();
+
+        // clamd terminates zINSTREAM responses with NUL. Compatible proxies may
+        // use a line ending; accept one final delimiter and reject trailing bytes.
+        let verdictBytes = responseBytes;
+        const lastByte = verdictBytes[verdictBytes.length - 1];
+        if (lastByte === 0x00) {
+          verdictBytes = verdictBytes.subarray(0, -1);
+        } else if (lastByte === 0x0a) {
+          verdictBytes = verdictBytes.subarray(0, -1);
+          if (verdictBytes[verdictBytes.length - 1] === 0x0d) {
+            verdictBytes = verdictBytes.subarray(0, -1);
+          }
+        } else {
+          throw new Error("BTP_CLAMAV_INVALID_VERDICT");
+        }
+
+        if (verdictBytes.length === 0 || verdictBytes.includes(0x00) ||
+            verdictBytes.includes(0x0a) || verdictBytes.includes(0x0d)) {
+          throw new Error("BTP_CLAMAV_INVALID_VERDICT");
+        }
+        const raw = verdictBytes.toString("utf8").trim();
         if (raw.endsWith(" OK")) return { verdict: "clean", engine: "clamav-clamd-instream" };
         const found = raw.match(/: (.+) FOUND$/);
         if (found?.[1]) return { verdict: "infected", engine: "clamav-clamd-instream", signature: found[1] };
