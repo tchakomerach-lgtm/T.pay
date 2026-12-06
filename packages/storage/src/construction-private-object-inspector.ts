@@ -116,3 +116,57 @@ export async function inspectPrivateConstructionObject(input: {
     }
   };
 }
+
+/**
+ * Reads the complete private object and validates its real bytes before the
+ * upload intent can enter quarantine. This does not run antivirus and can
+ * never promote an object to verified.
+ */
+export async function inspectPrivateConstructionObjectBytes(input: {
+  storage: S3CompatibleStorageConfig;
+  objectKey: string;
+  mediaType: ConstructionMediaType;
+  declaredMimeType: string;
+  declaredByteSize: number;
+  fetcher?: typeof fetch;
+}): Promise<ConstructionMediaInspection> {
+  const presigner=createS3CompatiblePresigner(input.storage);
+  const signed=presigner.presignDownload({objectKey:input.objectKey,expiresInSeconds:60});
+  let response:Response;
+  try{
+    response=await (input.fetcher??fetch)(signed.url,{
+      method:"GET",
+      redirect:"error",
+      cache:"no-store",
+      headers:{"accept-encoding":"identity"}
+    });
+  }catch{
+    throw new Error("BTP_MEDIA_OBJECT_READ_FAILED");
+  }
+  if(!response.ok||!response.body){
+    await response.body?.cancel().catch(()=>undefined);
+    throw new Error("BTP_MEDIA_OBJECT_NOT_READABLE");
+  }
+  const contentLength=response.headers.get("content-length");
+  if(contentLength!==null){
+    if(!/^\\d+$/.test(contentLength)||!Number.isSafeInteger(Number(contentLength))){
+      await response.body.cancel().catch(()=>undefined);
+      throw new Error("BTP_MEDIA_OBJECT_LENGTH_INVALID");
+    }
+    if(Number(contentLength)!==input.declaredByteSize){
+      await response.body.cancel().catch(()=>undefined);
+      throw new Error("BTP_MEDIA_SIZE_MISMATCH");
+    }
+  }
+  try{
+    return await inspectConstructionMediaStream({
+      chunks:streamChunks(response.body),
+      mediaType:input.mediaType,
+      declaredMimeType:input.declaredMimeType,
+      declaredByteSize:input.declaredByteSize
+    });
+  }catch(error){
+    await response.body.cancel().catch(()=>undefined);
+    throw error;
+  }
+}
