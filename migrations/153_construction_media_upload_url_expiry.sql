@@ -11,6 +11,10 @@ ALTER TABLE construction_client_media_upload_intents
 CREATE OR REPLACE FUNCTION enforce_construction_media_upload_url_expiry()
 RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+  IF OLD.status='created' AND NEW.status='uploaded'
+     AND (OLD.upload_url_expires_at IS NULL OR OLD.upload_url_expires_at > clock_timestamp()) THEN
+    RAISE EXCEPTION 'BTP_MEDIA_UPLOAD_URL_STILL_VALID';
+  END IF;
   IF NEW.upload_url_expires_at IS DISTINCT FROM OLD.upload_url_expires_at
      AND OLD.status <> 'created' THEN
     RAISE EXCEPTION 'BTP_MEDIA_UPLOAD_URL_EXPIRY_IMMUTABLE';
