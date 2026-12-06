@@ -169,7 +169,7 @@ test("media upload completion queues an intent only after the last PUT URL expir
        declared_mime_type:"image/jpeg",declared_byte_size:11,
        private_object_key:"private/"+tenantId+"/"+organizationId+"/"+projectId+"/"+intentId,
        status:"created",expires_at:"2026-12-06T12:20:00.000Z",
-       upload_url_expires_at:"2026-12-06T12:02:00.000Z"
+       upload_url_expires_at:"2020-01-01T00:00:00.000Z"
       }],rowCount:1};
      }
      if(sql.includes("UPDATE construction_client_media_upload_intents"))return {rows:[],rowCount:1};
