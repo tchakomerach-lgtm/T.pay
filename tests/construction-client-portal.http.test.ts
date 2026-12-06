@@ -199,3 +199,96 @@ test("media upload completion queues an intent only after the last PUT URL expir
   await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
  }
 });
+
+
+test("verified media is published transactionally and the private object key is never returned",async()=>{
+ const statements:Array<{sql:string;values?:unknown[]}>=[];
+ const uploadIntentId="99999999-9999-4999-8999-999999999999";
+ const publicationId="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+ const objectKey="private/"+tenantId+"/"+organizationId+"/"+projectId+"/"+uploadIntentId;
+ const server=createSchoolApiServer({
+  db:{async query(){return {rows:[],rowCount:1}}} as never,
+  authenticate:auth(["btp.client.media.publish"]),
+  async syncClient(){return {
+   async query(sql:string,values?:unknown[]){
+    statements.push(values===undefined?{sql}:{sql,values});
+    if(sql.includes("SELECT id,project_id,media_type,title,private_object_key,actual_mime_type")){
+     return {rows:[{id:uploadIntentId,project_id:projectId,media_type:"photo",title:"Façade",private_object_key:objectKey,actual_mime_type:"image/jpeg",actual_byte_size:11,sha256:"a".repeat(64)}],rowCount:1};
+    }
+    if(sql.includes("SELECT id,status FROM construction_client_media_publications"))return {rows:[],rowCount:0};
+    if(sql.includes("UPDATE construction_client_media_publications"))return {rows:[{id:publicationId}],rowCount:1};
+    return {rows:[],rowCount:1};
+   },release(){}
+  } as never;}
+ });
+ const port=await listen(server);
+ try{
+  const response=await fetch("http://127.0.0.1:"+port+"/v1/construction/projects/"+projectId+"/media/"+uploadIntentId+"/publish",{
+   method:"POST",headers:{authorization:"Bearer test-session","content-type":"application/json"},
+   body:JSON.stringify({title:"Façade principale",caption:"Vue du côté nord"})
+  });
+  const body=await response.text();
+  assert.equal(response.status,201,body);
+  assert.match(body,new RegExp(publicationId));
+  assert.equal(body.includes(objectKey),false);
+  assert.ok(statements.some(q=>q.sql.includes("set_config('tpay.media_publication_context','server_publish',true)")));
+  assert.ok(statements.some(q=>q.sql.includes("INSERT INTO construction_client_media_publications")&&q.values?.[5]===uploadIntentId));
+  assert.ok(statements.some(q=>q.sql.includes("UPDATE construction_client_media_publications SET status='published'")));
+ }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+});
+
+test("client media streaming rechecks the active project grant before reading private storage",async()=>{
+ const mediaId="bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+ const objectKey="private/"+tenantId+"/"+organizationId+"/"+projectId+"/verified-object";
+ const bytes=new Uint8Array([0xff,0xd8,0xff,0xe0]);
+ let storageReads=0;
+ const server=createSchoolApiServer({
+  db:{async query(){return {rows:[],rowCount:1}}} as never,
+  authenticate:auth(["btp.client.portal.read"]),
+  objectStorage:{endpoint:"https://account.r2.cloudflarestorage.com",bucket:"tpay-private-media",region:"auto",accessKeyId:"test-access-key",secretAccessKey:"test-secret-key"},
+  objectStorageFetcher:async()=>{storageReads++;return new Response(bytes,{status:200});},
+  async syncClient(){return {
+   async query(sql:string){
+    if(sql.includes("FROM construction_client_media_publications m")){
+     assert.match(sql,/m.status='published'/);
+     assert.match(sql,/u.scanner_verdict='clean'/);
+     assert.match(sql,/a.status='active'/);
+     assert.match(sql,/a.revoked_at IS NULL/);
+     return {rows:[{private_object_key:objectKey,detected_mime_type:"image/jpeg",byte_size:4}],rowCount:1};
+    }
+    return {rows:[],rowCount:1};
+   },release(){}
+  } as never;}
+ });
+ const port=await listen(server);
+ try{
+  const response=await fetch("http://127.0.0.1:"+port+"/v1/construction/client/media/"+mediaId+"/content",{headers:{authorization:"Bearer test-session"}});
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("content-type"),"image/jpeg");
+  assert.equal(response.headers.get("cache-control"),"private, no-store, max-age=0");
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()),bytes);
+  assert.equal(storageReads,1);
+ }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+});
+
+test("revoked client project grant blocks media bytes before storage is contacted",async()=>{
+ let storageReads=0;
+ const server=createSchoolApiServer({
+  db:{async query(){return {rows:[],rowCount:1}}} as never,
+  authenticate:auth(["btp.client.portal.read"]),
+  objectStorage:{endpoint:"https://account.r2.cloudflarestorage.com",bucket:"tpay-private-media",region:"auto",accessKeyId:"test-access-key",secretAccessKey:"test-secret-key"},
+  objectStorageFetcher:async()=>{storageReads++;return new Response(new Uint8Array([1]),{status:200});},
+  async syncClient(){return {
+   async query(sql:string){
+    if(sql.includes("FROM construction_client_media_publications m"))return {rows:[],rowCount:0};
+    return {rows:[],rowCount:1};
+   },release(){}
+  } as never;}
+ });
+ const port=await listen(server);
+ try{
+  const response=await fetch("http://127.0.0.1:"+port+"/v1/construction/client/media/cccccccc-cccc-4ccc-8ccc-cccccccccccc/content",{headers:{authorization:"Bearer test-session"}});
+  assert.equal(response.status,404);
+  assert.equal(storageReads,0);
+ }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
+});
