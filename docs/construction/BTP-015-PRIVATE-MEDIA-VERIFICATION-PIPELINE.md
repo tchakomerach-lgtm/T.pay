@@ -54,3 +54,4 @@ ClamAV must be reachable only over a private, firewall-restricted network. Do no
 - Final PostgreSQL, Android and Flutter success on one final SHA after this tranche.
 
 No production deployment or terrain pilot is claimed by this record.
+- The worker renews its lease during long-running media inspection; renewal requires the exact token hash and an unexpired current lease. Shutdown interrupts the worker's polling sleep cleanly.
