@@ -1,0 +1,124 @@
+import {
+  inspectPrivateConstructionObject,
+  type ConstructionMalwareScanner,
+  type PrivateConstructionObjectInspection
+} from "./construction-private-object-inspector.js";
+import type { S3CompatibleStorageConfig } from "./s3-compatible-presigner.js";
+import type { ConstructionMediaLease, ConstructionMediaScanEvidence } from "./construction-media-scan-lease-store.js";
+
+export interface ConstructionMediaLeaseStore {
+  claimNext(input:{tenantId:string;organizationId:string;leaseMs?:number}):Promise<ConstructionMediaLease|null>;
+  completeClean(input:{tenantId:string;organizationId:string;uploadIntentId:string;leaseToken:string;evidence:ConstructionMediaScanEvidence}):Promise<void>;
+  completeInfected(input:{tenantId:string;organizationId:string;uploadIntentId:string;leaseToken:string;evidence:ConstructionMediaScanEvidence}):Promise<void>;
+  releaseFailed(input:{tenantId:string;organizationId:string;uploadIntentId:string;leaseToken:string;errorCode:string}):Promise<void>;
+}
+export type ConstructionMediaScanOutcome =
+  | {status:"idle"}
+  | {status:"verified";uploadIntentId:string;attemptNumber:number}
+  | {status:"rejected";uploadIntentId:string;attemptNumber:number}
+  | {status:"retryable_failure";uploadIntentId:string;attemptNumber:number;errorCode:string};
+
+function safeErrorCode(error:unknown):string {
+  const raw=error instanceof Error?error.message:"BTP_MEDIA_SCAN_INTERNAL_ERROR";
+  return /^BTP_[A-Z0-9_]{1,96}$/.test(raw)?raw:"BTP_MEDIA_SCAN_INTERNAL_ERROR";
+}
+
+export class ConstructionMediaScanWorker {
+  constructor(private readonly deps:{
+    store:ConstructionMediaLeaseStore;
+    storage:S3CompatibleStorageConfig;
+    scanner:ConstructionMalwareScanner;
+    fetcher?:typeof fetch;
+    leaseMs?:number;
+  }){}
+
+  async processOne(scope:{tenantId:string;organizationId:string}):Promise<ConstructionMediaScanOutcome>{
+    const lease=await this.deps.store.claimNext({...scope,leaseMs:this.deps.leaseMs});
+    if(!lease)return {status:"idle"};
+    let result:PrivateConstructionObjectInspection;
+    try{
+      result=await inspectPrivateConstructionObject({
+        storage:this.deps.storage,
+        objectKey:lease.objectKey,
+        mediaType:lease.mediaType,
+        declaredMimeType:lease.declaredMimeType,
+        declaredByteSize:lease.declaredByteSize,
+        scanner:this.deps.scanner,
+        ...(this.deps.fetcher?{fetcher:this.deps.fetcher}:{})
+      });
+    }catch(error){
+      const errorCode=safeErrorCode(error);
+      await this.deps.store.releaseFailed({
+        tenantId:lease.tenantId,
+        organizationId:lease.organizationId,
+        uploadIntentId:lease.uploadIntentId,
+        leaseToken:lease.leaseToken,
+        errorCode
+      });
+      return {
+        status:"retryable_failure",
+        uploadIntentId:lease.uploadIntentId,
+        attemptNumber:lease.attemptNumber,
+        errorCode
+      };
+    }
+    const evidence:ConstructionMediaScanEvidence={
+      sha256:result.inspection.sha256,
+      byteSize:result.inspection.byteSize,
+      detectedMimeType:result.inspection.detectedMimeType,
+      scannerEngine:result.malware.engine,
+      ...(result.malware.signature?{scannerSignature:result.malware.signature}:{})
+    };
+    const finalization={
+      tenantId:lease.tenantId,
+      organizationId:lease.organizationId,
+      uploadIntentId:lease.uploadIntentId,
+      leaseToken:lease.leaseToken,
+      evidence
+    };
+    if(result.malware.verdict==="infected"){
+      await this.deps.store.completeInfected(finalization);
+      return {status:"rejected",uploadIntentId:lease.uploadIntentId,attemptNumber:lease.attemptNumber};
+    }
+    await this.deps.store.completeClean(finalization);
+    return {status:"verified",uploadIntentId:lease.uploadIntentId,attemptNumber:lease.attemptNumber};
+  }
+}
+
+export function startConstructionMediaScanWorker(input:{
+  worker:ConstructionMediaScanWorker;
+  scopes:readonly {tenantId:string;organizationId:string}[];
+  pollIntervalMs?:number;
+  onError?:(error:unknown)=>void;
+}):{stop:()=>Promise<void>} {
+  if(input.scopes.length===0)throw new Error("BTP_MEDIA_SCAN_WORKER_SCOPES_REQUIRED");
+  const pollIntervalMs=input.pollIntervalMs??1000;
+  if(!Number.isInteger(pollIntervalMs)||pollIntervalMs<100||pollIntervalMs>30_000) {
+    throw new Error("BTP_MEDIA_SCAN_WORKER_POLL_INTERVAL_INVALID");
+  }
+  let stopped=false;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  let active:Promise<void>|undefined;
+  const sleep=()=>new Promise<void>(resolve=>{timer=setTimeout(resolve,pollIntervalMs);});
+  const loop=async()=>{
+    while(!stopped){
+      let didWork=false;
+      for(const scope of input.scopes){
+        if(stopped)break;
+        try{
+          const result=await input.worker.processOne(scope);
+          if(result.status!=="idle")didWork=true;
+        }catch(error){input.onError?.(error);}
+      }
+      if(!didWork&&!stopped)await sleep();
+    }
+  };
+  active=loop().catch(error=>input.onError?.(error));
+  return {
+    async stop(){
+      stopped=true;
+      if(timer)clearTimeout(timer);
+      await active;
+    }
+  };
+}
