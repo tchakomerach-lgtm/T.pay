@@ -20,6 +20,7 @@ const storage={endpoint:"https://objects.example.test",bucket:"tpay-private-medi
 class StoreMock implements ConstructionMediaLeaseStore {
   claimed=0; clean:unknown; infected:unknown; failed:unknown;
   async claimNext(){this.claimed++;return this.claimed===1?lease:null;}
+  async renewLease(){return true;}
   async completeClean(input:unknown){this.clean=input;}
   async completeInfected(input:unknown){this.infected=input;}
   async releaseFailed(input:unknown){this.failed=input;}
