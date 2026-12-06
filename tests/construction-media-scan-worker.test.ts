@@ -18,11 +18,12 @@ const lease:ConstructionMediaLease={
 };
 const storage={endpoint:"https://objects.example.test",bucket:"tpay-private-media",region:"auto",accessKeyId:"test-access-key",secretAccessKey:"test-secret-key"};
 class StoreMock implements ConstructionMediaLeaseStore {
-  claimed=0; clean:unknown; infected:unknown; failed:unknown;
+  claimed=0; clean:unknown; infected:unknown; invalid:unknown; failed:unknown;
   async claimNext(){this.claimed++;return this.claimed===1?lease:null;}
   async renewLease(){return true;}
   async completeClean(input:unknown){this.clean=input;}
   async completeInfected(input:unknown){this.infected=input;}
+  async completeInvalid(input:unknown){this.invalid=input;}
   async releaseFailed(input:unknown){this.failed=input;}
 }
 const fetcher:typeof fetch=async()=>new Response(new Uint8Array([0xff,0xd8,0xff,0xd9]),{status:200,headers:{"content-length":"4"}});
@@ -55,4 +56,24 @@ test("BTP-015 worker keeps media quarantined when scanner is unavailable",async(
   const result=await worker.processOne({tenantId:lease.tenantId,organizationId:lease.organizationId});
   assert.equal(result.status,"retryable_failure");
   assert.ok(store.failed);assert.equal(store.clean,undefined);assert.equal(store.infected,undefined);
+});
+
+
+test("BTP-015 worker permanently rejects deterministic invalid media without retrying",async()=>{
+  const store=new StoreMock();
+  const invalidFetcher:typeof fetch=async()=>new Response(new Uint8Array([0x00,0x01,0x02,0x03]),{status:200,headers:{"content-length":"4"}});
+  const worker=new ConstructionMediaScanWorker({store,storage,fetcher:invalidFetcher,
+    scanner:{async scan({chunks}){for await(const chunk of chunks)void chunk;return {verdict:"clean",engine:"clamav-test"};}}
+  });
+  const result=await worker.processOne({tenantId:lease.tenantId,organizationId:lease.organizationId});
+  assert.deepEqual(result,{
+    status:"rejected_invalid",
+    uploadIntentId:lease.uploadIntentId,
+    attemptNumber:1,
+    errorCode:"BTP_MEDIA_SIGNATURE_UNRECOGNIZED"
+  });
+  assert.ok(store.invalid);
+  assert.equal((store.invalid as {errorCode:string}).errorCode,"BTP_MEDIA_SIGNATURE_UNRECOGNIZED");
+  assert.equal(store.failed,undefined);
+  assert.equal(store.clean,undefined);
 });
