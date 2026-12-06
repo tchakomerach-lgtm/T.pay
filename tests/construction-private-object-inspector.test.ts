@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { inspectPrivateConstructionObject } from "../packages/storage/src/construction-private-object-inspector.js";
+import { inspectPrivateConstructionObject, inspectPrivateConstructionObjectBytes } from "../packages/storage/src/construction-private-object-inspector.js";
 
 const bytes=Buffer.from([0xff,0xd8,0xff,0xe0,0x00,0x10,0x4a,0x46,0x49,0x46,0x00]);
 const storage={endpoint:"https://account.r2.cloudflarestorage.com",bucket:"tpay-private-media",region:"auto",accessKeyId:"test-access-key",secretAccessKey:"test-secret-key"};
@@ -48,4 +48,22 @@ test("private object inspection rejects scanner that returns clean without consu
   storage,objectKey:"private/tenant/org/project/intent",mediaType:"photo",declaredMimeType:"image/jpeg",declaredByteSize:bytes.length,fetcher:fakeFetch(bytes),
   scanner:{async scan(){return {verdict:"clean",engine:"invalid-short-circuit"};}}
  }),/SCANNER_INCOMPLETE/);
+});
+
+
+test("private upload completion inspects actual object bytes without claiming antivirus verification",async()=>{
+ const result=await inspectPrivateConstructionObjectBytes({
+  storage,objectKey:"private/tenant/org/project/intent",mediaType:"photo",
+  declaredMimeType:"image/jpeg",declaredByteSize:bytes.length,fetcher:fakeFetch(bytes)
+ });
+ assert.equal(result.byteSize,bytes.length);
+ assert.equal(result.detectedMimeType,"image/jpeg");
+ assert.equal(result.sha256,createHash("sha256").update(bytes).digest("hex"));
+});
+
+test("private upload completion rejects object size mismatch",async()=>{
+ await assert.rejects(inspectPrivateConstructionObjectBytes({
+  storage,objectKey:"private/tenant/org/project/intent",mediaType:"photo",
+  declaredMimeType:"image/jpeg",declaredByteSize:bytes.length+1,fetcher:fakeFetch(bytes)
+ }),/BTP_MEDIA_SIZE_MISMATCH/);
 });
