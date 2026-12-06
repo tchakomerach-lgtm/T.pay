@@ -299,3 +299,15 @@ Limites restantes et gates obligatoires :
 BTP-015 n'est pas déclaré production-ready. Les composants de code et les tests automatisés ne constituent pas une preuve de bucket, de daemon ou de pilote terrain réellement provisionnés.
 - Migration 154 indexe les uploads terminés et les médias en quarantaine pour le worker asynchrone.
 - Le worker renouvelle son bail pendant les analyses longues; le renouvellement exige le jeton exact et un bail encore valide. Le worker interrompt proprement son attente lors de l'arrêt du runtime.
+
+
+### BTP-015 — liaison obligatoire entre vérification et publication (migration 155)
+
+- La table de publication média référence désormais l'intention d'upload exacte par tenant, organisation et identifiant.
+- Le trigger PostgreSQL refuse toute publication dont la source n'est pas `verified`, dont le verdict antivirus n'est pas `clean` ou dont la date de vérification manque.
+- La clé privée, le MIME détecté, la taille et le SHA-256 sont repris depuis l'intention vérifiée; les valeurs proposées par le client ne font pas foi.
+- Une nouvelle fiche média commence en `pending_review`; le passage à `published` exige le contexte transactionnel serveur et un acteur de publication.
+- Les médias historiques sans preuve d'upload vérifié sont placés en `quarantined` et ne doivent plus apparaître au portail client.
+- Le test PostgreSQL couvre la liaison au média vérifié, le rejet d'une source non vérifiée et le refus de publication sans contexte serveur.
+
+Cette migration ferme le raccourci base de données qui permettait de créer directement une ligne média publiée sans preuve de vérification des octets. L'API de publication et la lecture sécurisée avec contrôle des révocations restent à livrer.
