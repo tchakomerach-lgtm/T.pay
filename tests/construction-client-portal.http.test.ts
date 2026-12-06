@@ -229,7 +229,10 @@ test("verified media is published transactionally and the private object key is 
   });
   const body=await response.text();
   assert.equal(response.status,201,body);
-  assert.match(body,new RegExp(publicationId));
+  const envelope=JSON.parse(body) as {data:{publicationId:string}};
+  assert.match(envelope.data.publicationId,/^[0-9a-f-]{36}$/i);
+  const insert=statements.find(q=>q.sql.includes("INSERT INTO construction_client_media_publications"));
+  assert.equal(insert?.values?.[0],envelope.data.publicationId);
   assert.equal(body.includes(objectKey),false);
   assert.ok(statements.some(q=>q.sql.includes("set_config('tpay.media_publication_context','server_publish',true)")));
   assert.ok(statements.some(q=>q.sql.includes("INSERT INTO construction_client_media_publications")&&q.values?.[5]===uploadIntentId));
