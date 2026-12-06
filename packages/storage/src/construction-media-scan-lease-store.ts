@@ -325,7 +325,7 @@ export class PostgresConstructionMediaLeaseStore {
         `UPDATE construction_client_media_upload_intents
             SET scan_lease_token_hash=NULL,scan_lease_expires_at=NULL
           WHERE tenant_id=$1 AND organization_id=$2 AND id=$3
-            AND status='quarantined'
+            AND status IN ('uploaded','quarantined')
             AND scan_lease_token_hash=$4
             AND scan_lease_expires_at > clock_timestamp()
           RETURNING scan_attempts`,
