@@ -37,9 +37,12 @@ test("school API exposes liveness and database readiness without authentication"
     const live=await fetch(`http://127.0.0.1:${port}/health/live`);
     assert.equal(live.status,200);
     assert.deepEqual(await live.json(),{ok:true,status:"live"});
-    const preflight=await fetch(`http://127.0.0.1:${port}/v1/education/actors/a`,{method:"OPTIONS",headers:{Origin:"http://127.0.0.1:5173","Access-Control-Request-Method":"GET","Access-Control-Request-Headers":"authorization"}});
+    const preflight=await fetch(`http://127.0.0.1:${port}/v1/construction/client/media/media-1/content`,{method:"OPTIONS",headers:{Origin:"http://127.0.0.1:5173","Access-Control-Request-Method":"GET","Access-Control-Request-Headers":"authorization,range"}});
     assert.equal(preflight.status,204);
     assert.equal(preflight.headers.get("access-control-allow-origin"),"http://127.0.0.1:5173");
+    assert.match(preflight.headers.get("access-control-allow-headers")??"",/Range/i);
+    assert.match(preflight.headers.get("access-control-expose-headers")??"",/Content-Range/i);
+    assert.match(preflight.headers.get("access-control-expose-headers")??"",/Accept-Ranges/i);
     const ready=await fetch(`http://127.0.0.1:${port}/health/ready`);
     assert.equal(ready.status,200);
     assert.deepEqual(await ready.json(),{ok:true,status:"ready"});
