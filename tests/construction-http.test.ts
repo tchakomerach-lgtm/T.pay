@@ -350,7 +350,7 @@ test("Construction media upload intent is tenant-scoped, idempotent and returns 
                 declared_mime_type: "image/jpeg",
                 declared_byte_size: 4096,
                 status: "created",
-                expires_at: "2026-12-05T12:10:00.000Z",
+                expires_at: "2099-12-05T12:10:00.000Z",
                 private_object_key: "private/tenant-btp/" + organizationId + "/" + projectId + "/55555555-5555-4555-8555-555555555555"
               }],
               rowCount: 1
