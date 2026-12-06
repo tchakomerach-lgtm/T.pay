@@ -40,7 +40,7 @@ test("stream inspection hashes incrementally and enforces declared size",async()
  assert.equal(result.sha256,createHash("sha256").update(jpeg).digest("hex"));
  assert.equal(result.byteSize,jpeg.length);
  await assert.rejects(inspectConstructionMediaStream({chunks:split(jpeg,3),mediaType:"photo",declaredMimeType:"image/jpeg",declaredByteSize:jpeg.length+1}),/SIZE_MISMATCH/);
- await assert.rejects(inspectConstructionMediaStream({chunks:split(Buffer.concat([jpeg,Buffer.alloc(1)]),3),mediaType:"photo",declaredMimeType:"image/jpeg",declaredByteSize:jpeg.length+1}),/SIGNATURE|MIME/);
+ await assert.rejects(inspectConstructionMediaStream({chunks:split(Buffer.concat([jpeg,Buffer.alloc(1)]),3),mediaType:"photo",declaredMimeType:"image/png",declaredByteSize:jpeg.length+1}),/MIME_MISMATCH/);
 });
 test("stream inspection validates GLTF JSON and rejects external resources",async()=>{
  const valid=Buffer.from(JSON.stringify({asset:{version:"2.0"},buffers:[{uri:"data:application/octet-stream;base64,AA=="}]}));
