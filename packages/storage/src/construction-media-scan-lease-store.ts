@@ -43,7 +43,7 @@ function validateEvidence(e: ConstructionMediaScanEvidence): void {
       !Number.isSafeInteger(e.byteSize) || e.byteSize <= 0 ||
       !e.detectedMimeType.trim() || e.detectedMimeType.length > 128 ||
       !e.scannerEngine.trim() || e.scannerEngine.length > 120 ||
-      (e.scannerSignature !== undefined && e.scannerSignature.length > 200)) {
+      (e.scannerSignature !== undefined && e.scannerSignature.length > 4096)) {
     throw new Error("BTP_MEDIA_SCAN_EVIDENCE_INVALID");
   }
 }
