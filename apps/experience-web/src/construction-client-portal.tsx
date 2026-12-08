@@ -34,8 +34,8 @@ export function ConstructionClientPortal({api,onBack}:{api:TPayApi|null;onBack:(
   let active=true;
   const created:string[]=[];
   setMediaPreviews({});
-  const images=(selected?.media??[]).filter(item=>["image/jpeg","image/png","image/webp"].includes(item.detected_mime_type)&&Number(item.byte_size)>0&&Number(item.byte_size)<=12582912);
-  void Promise.all(images.map(async item=>{
+  const images=(selected?.media??[]).filter(item=>["image/jpeg","image/png","image/webp"].includes(item.detected_mime_type)&&Number.isSafeInteger(Number(item.byte_size))&&Number(item.byte_size)>0&&Number(item.byte_size)<=12582912).slice(0,12);
+  void (async()=>{for(const item of images){
    try{
     const response=await api?.request("/v1/construction/client/media/"+encodeURIComponent(item.id)+"/content",{cache:"no-store"});
     if(!response||!response.ok)return;
@@ -46,7 +46,7 @@ export function ConstructionClientPortal({api,onBack}:{api:TPayApi|null;onBack:(
     const url=URL.createObjectURL(blob);created.push(url);
     if(active)setMediaPreviews(current=>({...current,[item.id]:url}));else URL.revokeObjectURL(url);
    }catch{/* Keep metadata visible when access is revoked or storage is unavailable. */}
-  }));
+  }})();
   return ()=>{active=false;created.forEach(url=>URL.revokeObjectURL(url));};
  },[api,selected]);
  const load=useCallback(async()=>{
@@ -110,7 +110,7 @@ export function ConstructionClientPortal({api,onBack}:{api:TPayApi|null;onBack:(
      {mediaPreviews[item.id]?<img className="construction-client-media-thumb" src={mediaPreviews[item.id]} alt={item.title} loading="lazy"/>:<span className="construction-client-media-placeholder">{item.media_type==="photo"?"▧":item.media_type==="video"?"▶":item.media_type==="model_3d"?"◇":"▤"}</span>}
      <div><b>{item.title}</b><small>{item.caption??item.detected_mime_type} · {date(item.captured_at??item.published_at)} · {(Number(item.byte_size)/1048576).toFixed(1)} Mo</small></div><StateTag>Publié</StateTag></article>)}
     {selected.media.length===0&&<p className="construction-client-empty">Aucun média publié. Les médias privés ne sont jamais exposés par une URL permanente.</p>}
-    {selected.media.length>0&&<p className="construction-client-footnote">Les fichiers originaux restent protégés. La livraison des aperçus et flux signés temporaires sera activée par le service média privé avant le pilote client.</p>}
+    {selected.media.length>0&&<p className="construction-client-footnote">Les aperçus photo sont chargés via le service média privé après contrôle des droits. Les vidéos et modèles 3D restent en attente de leurs lecteurs sécurisés.</p>}
    </section>
    <section className="construction-client-section"><div className="construction-client-section-head"><div><small>CONTACT CHANTIER</small><h3>Envoyer une observation</h3></div></div>
     {notice&&<div className="construction-client-success" role="status">{notice}</div>}
