@@ -205,7 +205,7 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
         _section('PHOTOS · VIDÉOS · 3D','Médias publiés',media is List?media.length:0),
         if(media is List&&media.isEmpty)_empty('Aucun média publié pour le moment.'),
         if(media is List) ...media.whereType<Map>().map((item)=>ListTile(
-          leading:Icon(item['media_type']=='video'?Icons.play_circle_outline:item['media_type']=='model_3d'?Icons.view_in_ar:Icons.image,color:_btpGreen),
+          leading:(item['media_type']=='photo'&&['image/jpeg','image/png','image/webp'].contains(item['detected_mime_type'])&&widget.apiClient!=null&&int.tryParse((item['byte_size']??'0').toString())!=null&&int.parse((item['byte_size']??'0').toString())<=12582912)?_ClientPrivateImagePreview(api:widget.apiClient!,mediaId:(item['id']??'').toString(),expectedBytes:int.parse((item['byte_size']??'0').toString())):Icon(item['media_type']=='video'?Icons.play_circle_outline:item['media_type']=='model_3d'?Icons.view_in_ar:Icons.image,color:_btpGreen),
           title:Text((item['title']??'Média').toString(),style:const TextStyle(fontSize:11,fontWeight:FontWeight.w800)),
           subtitle:Text((item['caption']??item['detected_mime_type']??'').toString(),style:const TextStyle(fontSize:9,color:_btpMuted)),
         )),
