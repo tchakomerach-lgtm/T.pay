@@ -38,11 +38,11 @@ export function ConstructionClientPortal({api,onBack}:{api:TPayApi|null;onBack:(
   void (async()=>{for(const item of images){
    try{
     const response=await api?.request("/v1/construction/client/media/"+encodeURIComponent(item.id)+"/content",{cache:"no-store"});
-    if(!response||!response.ok)return;
+    if(!response||!response.ok)continue;
     const mime=(response.headers.get("content-type")??"").split(";")[0].trim().toLowerCase();
-    if(!["image/jpeg","image/png","image/webp"].includes(mime))return;
+    if(!["image/jpeg","image/png","image/webp"].includes(mime))continue;
     const blob=await response.blob();
-    if(blob.size!==Number(item.byte_size)||blob.size>12582912)return;
+    if(blob.size!==Number(item.byte_size)||blob.size>12582912)continue;
     const url=URL.createObjectURL(blob);created.push(url);
     if(active)setMediaPreviews(current=>({...current,[item.id]:url}));else URL.revokeObjectURL(url);
    }catch{/* Keep metadata visible when access is revoked or storage is unavailable. */}
