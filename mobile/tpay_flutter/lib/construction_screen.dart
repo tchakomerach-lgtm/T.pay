@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'api/tpay_api_client.dart';
 import 'api/pending_idempotency_keys.dart';
@@ -395,4 +396,30 @@ class _ConstructionScreenState extends State<ConstructionScreen> {
       Text(message,style:TextStyle(fontSize:10,color:error?const Color(0xff9a3f34):const Color(0xff795f26))),
     ]),
   );
+}
+class _ClientPrivateImagePreview extends StatefulWidget {
+  const _ClientPrivateImagePreview({required this.api,required this.mediaId,required this.expectedBytes});
+  final TPayApiClient api;
+  final String mediaId;
+  final int expectedBytes;
+  @override
+  State<_ClientPrivateImagePreview> createState()=>_ClientPrivateImagePreviewState();
+}
+
+class _ClientPrivateImagePreviewState extends State<_ClientPrivateImagePreview> {
+  late Future<Uint8List> _bytes;
+  @override
+  void initState(){super.initState();_load();}
+  @override
+  void didUpdateWidget(covariant _ClientPrivateImagePreview oldWidget){super.didUpdateWidget(oldWidget);if(oldWidget.api!=widget.api||oldWidget.mediaId!=widget.mediaId||oldWidget.expectedBytes!=widget.expectedBytes)_load();}
+  void _load(){_bytes=widget.api.getPrivateImage(widget.mediaId,expectedBytes:widget.expectedBytes);}
+  @override
+  Widget build(BuildContext context)=>SizedBox(width:52,height:52,child:ClipRRect(borderRadius:BorderRadius.circular(8),child:FutureBuilder<Uint8List>(
+    future:_bytes,
+    builder:(context,snapshot){
+      if(snapshot.hasData)return Image.memory(snapshot.data!,fit:BoxFit.cover,errorBuilder:(_,__,___)=>const ColoredBox(color:Color(0xffe8f5ee),child:Icon(Icons.broken_image,color:_btpGreen)));
+      if(snapshot.hasError)return const ColoredBox(color:Color(0xfff1f3f2),child:Icon(Icons.lock_outline,color:_btpMuted));
+      return const ColoredBox(color:Color(0xffedf3ef),child:Center(child:SizedBox(width:16,height:16,child:CircularProgressIndicator(strokeWidth:2))));
+    },
+  )));
 }
