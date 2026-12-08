@@ -630,3 +630,5 @@ header{box-shadow:0 5px 22px #102b2008;backdrop-filter:blur(18px)}
 .construction-client-access-actions button{border:0;border-radius:9px;padding:10px 14px;background:var(--brand);color:white;font-size:10px;font-weight:700}
 .construction-client-access-actions button.secondary{background:var(--surface);border:1px solid var(--line);color:var(--brand)}
 .construction-client-access-actions button:disabled{opacity:.45}
+
+.construction-client-media-row{display:flex;align-items:center;gap:12px}.construction-client-media-thumb,.construction-client-media-placeholder{width:76px;height:64px;flex:0 0 76px;border-radius:9px;object-fit:cover;background:#edf3ef}.construction-client-media-placeholder{display:grid;place-items:center;color:#0f8f68;font-size:22px}.construction-client-media-row>div{min-width:0;flex:1}.construction-client-media-row>div small{padding:5px 0 0;letter-spacing:0;text-transform:none;font-weight:500}
