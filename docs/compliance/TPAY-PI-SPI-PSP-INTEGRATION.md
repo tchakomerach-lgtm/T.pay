@@ -48,7 +48,12 @@ Les agréments publics ne remplacent ni le contrat commercial ni l'autorisation 
 - Suivi des transactions et rapprochement des factures/paiements.
 - Notifications temps réel par webhooks sécurisés avec signature et mécanismes de reprise.
 
-Le fichier packages/finance/src/pi-spi-business.ts expose un port interne typé couvrant ces opérations. Ce n'est pas un client HTTP PI-SPI et il ne contient aucun champ réseau supposé. Le transport réel doit être développé à partir de la spécification API-Business homologuée remise par le participant contractant.
+L'intégration comporte maintenant deux couches :
+- packages/finance/src/pi-spi-business.ts : port métier interne, contrôle tenant/XOF et verrou d'activation contractuelle.
+- packages/finance/src/pi-spi-http-transport.ts : client HTTPS API-Business concret, OAuth2 client_credentials, X-API-Key, mTLS optionnel en sandbox et obligatoire en production, création d'alias SHID, paiement unitaire, Request-to-Pay, paiement groupé asynchrone et interrogation de statut.
+- verifyPiSpiWebhookSignature : vérification HMAC-SHA256 du corps brut via X-Signature, comparaison en temps constant. Le traitement métier du webhook et la protection durable contre le rejeu doivent rester dans le handler serveur et sa table d'événements.
+
+Les URL sandbox et exemples de payload suivent le portail développeur BCEAO public. Les URL de production, certificats, clés, scopes et détails de version doivent venir du participant contractant. Le guide public présente une divergence de libellé entre son tableau (paiements-envoyes) et son exemple curl (/paiements) : le chemin de paiement doit être confirmé dans le schéma OpenAPI exact du compte enrôlé avant toute recette, et est configurable dans la prochaine tranche transport.
 
 ## Pièces contractuelles à obtenir pour chaque partenaire
 
@@ -79,8 +84,10 @@ Le fichier packages/finance/src/pi-spi-business.ts expose un port interne typé 
 
 La branche ajoute :
 - packages/finance/src/pi-spi-business.ts : port PI-SPI avec preuve contractuelle, contrôle d'activation, isolation tenant, XOF, alias, paiement unitaire, demande, bulk et interrogation.
-- tests/pi-spi-business.test.ts : tests des garde-fous.
-- Le transport réseau réel, les credentials, callbacks PI-SPI et recette opérateur restent bloqués par l'absence de contrats et spécifications privées.
+- packages/finance/src/pi-spi-http-transport.ts : transport HTTPS réel, gestion OAuth2, API key, mTLS, alias, paiements, demandes, bulk et statuts.
+- tests/pi-spi-business.test.ts et tests/pi-spi-http-transport.test.ts : garde-fous métier, contrat sandbox simulé, token cache, payloads, TLS et HMAC.
+- Le transport peut être configuré en sandbox avec les credentials obtenus après enrôlement développeur. Aucun compte, credential ou test de transaction BCEAO réel n'a été fourni dans le dépôt à cette date.
+- Le webhook HTTP intégré au runtime, la déduplication PostgreSQL des événements, la transaction atomique de règlement Financial Core et la recette sandbox authentifiée restent à finaliser avant de considérer le flux bout en bout.
 
 ## Sources
 
