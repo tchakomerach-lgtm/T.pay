@@ -16,6 +16,14 @@ async function read<T>(response:Response):Promise<T>{
   if(!response.ok||!body.data)throw new Error(body.error?.code??body.message??"BTP_CLIENT_PORTAL_UNAVAILABLE");
   return body.data;
 }
+async function readBoundedMedia(response:Response,mime:string,expectedBytes:number,maxBytes=12582912):Promise<Blob>{
+ if(!response.body||!Number.isSafeInteger(expectedBytes)||expectedBytes<=0||expectedBytes>maxBytes)throw new Error("BTP_PRIVATE_MEDIA_SIZE_INVALID");
+ const reader=response.body.getReader();const chunks:Uint8Array[]=[];let total=0;
+ try{for(;;){const part=await reader.read();if(part.done)break;total+=part.value.byteLength;if(total>expectedBytes||total>maxBytes)throw new Error("BTP_PRIVATE_MEDIA_TOO_LARGE");chunks.push(part.value);}
+  if(total!==expectedBytes)throw new Error("BTP_PRIVATE_MEDIA_LENGTH_INVALID");
+  return new Blob(chunks,{type:mime});
+ }catch(error){await reader.cancel().catch(()=>undefined);throw error;}finally{reader.releaseLock();}
+}
 const date=(value?:string|null)=>value?new Date(value).toLocaleDateString("fr-FR"):"Non défini";
 const percent=(value?:number|null)=>Number.isFinite(Number(value))?Math.max(0,Math.min(100,Number(value))):0;
 
@@ -41,8 +49,7 @@ export function ConstructionClientPortal({api,onBack}:{api:TPayApi|null;onBack:(
     if(!response||!response.ok)continue;
     const mime=(response.headers.get("content-type")??"").split(";")[0].trim().toLowerCase();
     if(!["image/jpeg","image/png","image/webp"].includes(mime))continue;
-    const blob=await response.blob();
-    if(blob.size!==Number(item.byte_size)||blob.size>12582912)continue;
+    const blob=await readBoundedMedia(response,mime,Number(item.byte_size));
     const url=URL.createObjectURL(blob);created.push(url);
     if(active)setMediaPreviews(current=>({...current,[item.id]:url}));else URL.revokeObjectURL(url);
    }catch{/* Keep metadata visible when access is revoked or storage is unavailable. */}
