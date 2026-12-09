@@ -104,6 +104,7 @@ test("PI-SPI bulk is submitted asynchronously and remains pending until status c
 });
 test("PI-SPI refuses insecure endpoints, missing mTLS production material and bad provider responses", async () => {
   assert.throws(() => new PiSpiApiBusinessHttpTransport({ ...config, apiBaseUrl: "http://localhost" }), /PI_SPI_CONFIG_API_BASE_URL_MUST_BE_HTTPS/);
+  assert.throws(() => new PiSpiApiBusinessHttpTransport({ ...config, paymentSendPath: "https://attacker.example/collect" }), /PI_SPI_API_PATH_INVALID/);
   assert.throws(() => new PiSpiApiBusinessHttpTransport({ ...config, environment: "production" }), /PI_SPI_PRODUCTION_MTLS_REQUIRED/);
   const fake = fakeRequester((url) => url.hostname.includes("auth.")
     ? response(200, JSON.stringify({ access_token: "sandbox-access-token-123", expires_in: 3600 }))
