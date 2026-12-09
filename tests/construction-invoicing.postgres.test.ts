@@ -13,6 +13,8 @@ test("BTP-020 PostgreSQL enforces invoice numbering, tenant scope, immutable iss
 },async()=>{
  if(!databaseUrl)return;
  const client=new pg.Client({connectionString:databaseUrl});
+ const rlsRole="btp_invoice_rls_"+randomUUID().replace(/-/g,"");
+ let roleCreated=false;
  await client.connect();
  const tenantId="btp-020-"+randomUUID(),organizationId=randomUUID(),projectId=randomUUID();
  const actorId=randomUUID(),clientSubjectId=randomUUID(),invoiceId=randomUUID();
@@ -20,6 +22,10 @@ test("BTP-020 PostgreSQL enforces invoice numbering, tenant scope, immutable iss
  const debitAccount=randomUUID(),creditAccount=randomUUID();
  try{
   await applyMigrations(client,pathToFileURL(join(process.cwd(),"migrations")+"/"));
+  await client.query(`CREATE ROLE "${rlsRole}" NOLOGIN NOSUPERUSER NOBYPASSRLS`);
+  roleCreated=true;
+  await client.query(`GRANT USAGE ON SCHEMA public TO "${rlsRole}"`);
+  await client.query(`GRANT SELECT ON construction_invoices TO "${rlsRole}"`);
   await client.query("BEGIN");
   const expectRejected=async(query:()=>Promise<unknown>,pattern:RegExp)=>{
    await client.query("SAVEPOINT expected_rejection");
@@ -59,12 +65,19 @@ test("BTP-020 PostgreSQL enforces invoice numbering, tenant scope, immutable iss
   await client.query("INSERT INTO construction_payment_receipts(id,tenant_id,organization_id,invoice_id,allocation_id,receipt_number,amount_minor,currency,provider_code,provider_reference,ledger_transaction_id,receipt_sha256) VALUES($1,$2,$3,$4,$5,'BTP-R-2026-000001',10000,'XOF','tpay_profile','TPAY-SETTLED-001',$6,$7)",[receiptId,tenantId,organizationId,invoiceId,allocationId,ledgerId,"b".repeat(64)]);
   await expectRejected(()=>client.query("UPDATE construction_payment_receipts SET receipt_number='ALTERED' WHERE id=$1",[receiptId]),/CONSTRUCTION_PAYMENT_RECEIPT_IMMUTABLE/);
 
+  const rlsMetadata=await client.query("SELECT relrowsecurity,relforcerowsecurity FROM pg_class WHERE oid='public.construction_invoices'::regclass");
+  assert.equal(rlsMetadata.rows[0]?.relrowsecurity,true);
+  assert.equal(rlsMetadata.rows[0]?.relforcerowsecurity,true);
+  await client.query(`SET LOCAL SESSION AUTHORIZATION "${rlsRole}"`);
   await client.query("SELECT set_config('tpay.organization_id',$1,true)",[randomUUID()]);
   const isolated=await client.query("SELECT id FROM construction_invoices WHERE id=$1",[invoiceId]);
-  assert.equal(isolated.rowCount,0,"another organization must not see the invoice");
+  assert.equal(isolated.rowCount,0,"another organization must not see the invoice under a non-owner role");
   await client.query("ROLLBACK");
  }catch(error){
   await client.query("ROLLBACK").catch(()=>undefined);
   throw error;
- }finally{await client.end();}
+ }finally{
+  if(roleCreated)await client.query(`DROP ROLE IF EXISTS "${rlsRole}"`).catch(()=>undefined);
+  await client.end();
+ }
 });
