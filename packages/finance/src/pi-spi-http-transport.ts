@@ -41,6 +41,8 @@ export interface PiSpiApiBusinessConfig {
   readonly accountNumber: string;
   readonly participantId: string;
   readonly scopePrefix: string;
+  readonly paymentSendPath?: string;
+  readonly paymentStatusPathPrefix?: string;
   readonly certificatePem?: string;
   readonly privateKeyPem?: string;
   readonly caPem?: string;
@@ -131,6 +133,8 @@ export function createPiSpiApiBusinessConfigFromEnv(env: NodeJS.ProcessEnv = pro
     accountNumber: required(env.PI_SPI_ACCOUNT_NUMBER, "ACCOUNT_NUMBER"),
     participantId: required(env.PI_SPI_PARTICIPANT_ID, "PARTICIPANT_ID"),
     scopePrefix: environment === "sandbox" ? "piz/" : "",
+    ...(env.PI_SPI_PAYMENT_SEND_PATH ? { paymentSendPath: env.PI_SPI_PAYMENT_SEND_PATH.trim() } : {}),
+    ...(env.PI_SPI_PAYMENT_STATUS_PATH_PREFIX ? { paymentStatusPathPrefix: env.PI_SPI_PAYMENT_STATUS_PATH_PREFIX.trim() } : {}),
     ...(certificatePem ? { certificatePem } : {}),
     ...(privateKeyPem ? { privateKeyPem } : {}),
     ...(env.PI_SPI_CA_CERT_PEM ? { caPem: env.PI_SPI_CA_CERT_PEM } : {}),
@@ -270,7 +274,7 @@ export class PiSpiApiBusinessHttpTransport implements PiSpiBusinessTransport {
   }
 
   async sendPayment(command: PiSpiPaymentCommand): Promise<PiSpiPaymentResult> {
-    const response = await this.api<ProviderApiResponse>("POST", "paiements", "paiement.write", {
+    const response = await this.api<ProviderApiResponse>("POST", this.config.paymentSendPath ?? "paiements", "paiement.write", {
       txId: command.transactionId,
       confirmation: false,
       beneficiaireAlias: command.payeeAlias,
@@ -284,7 +288,7 @@ export class PiSpiApiBusinessHttpTransport implements PiSpiBusinessTransport {
     const response = await this.api<ProviderApiResponse>("POST", "demandes-paiements", "demande_paiement.write", {
       txId: command.transactionId,
       confirmation: false,
-      categorie: "500",
+      categorie: command.category ?? "500",
       payeurAlias: command.payerAlias,
       payeAlias: command.payeeAlias,
       montant: safeAmount(command.amountMinor),
@@ -321,7 +325,7 @@ export class PiSpiApiBusinessHttpTransport implements PiSpiBusinessTransport {
   }
 
   async getPaymentStatus(transactionId: string): Promise<PiSpiPaymentResult> {
-    const response = await this.api<ProviderApiResponse>("GET", `paiements/${encodeURIComponent(transactionId)}`, "paiement.read");
+    const response = await this.api<ProviderApiResponse>("GET", `${this.config.paymentStatusPathPrefix ?? "paiements"}/${encodeURIComponent(transactionId)}`, "paiement.read");
     return makePaymentResult(response.data, this.config.participantId, transactionId);
   }
 }
