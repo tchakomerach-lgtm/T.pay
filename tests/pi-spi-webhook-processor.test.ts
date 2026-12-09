@@ -44,19 +44,19 @@ function makeProcessor(options: { claimed?: boolean; failStatus?: boolean } = {}
 }
 test("PI-SPI webhook verifies HMAC before context lookup or replay claim", async () => {
   const { processor, calls } = makeProcessor();
-  await assert.rejects(() => processor.process({ rawBody, signatureHeader: "0".repeat(64), eventId: "evt-001", receivedAt: "2026-12-09T00:00:00Z" }), /PI_SPI_WEBHOOK_SIGNATURE_INVALID/);
+  await assert.rejects(() => processor.process({ rawBody, signatureHeader: "0".repeat(64), eventId: "evt-001", participantId: "participant-tg", organizationId: "org-1", receivedAt: "2026-12-09T00:00:00Z" }), /PI_SPI_WEBHOOK_SIGNATURE_INVALID/);
   assert.deepEqual(calls, []);
 });
 test("PI-SPI webhook resolves tenant server-side and queries authoritative provider status", async () => {
   const { processor, calls } = makeProcessor();
-  const result = await processor.process({ rawBody, signatureHeader: signature, eventId: "evt-001", receivedAt: "2026-12-09T00:00:00Z" });
+  const result = await processor.process({ rawBody, signatureHeader: signature, eventId: "evt-001", participantId: "participant-tg", organizationId: "org-1", receivedAt: "2026-12-09T00:00:00Z" });
   assert.equal(result.duplicate, false);
   assert.equal(result.attempt.status, "provider_confirmed");
   assert.deepEqual(calls, ["resolve:TPAY-TX-1", "claim", "status", "record"]);
 });
 test("PI-SPI duplicate webhook does not trust callback status and still rechecks provider status", async () => {
   const { processor, calls } = makeProcessor({ claimed: false });
-  const result = await processor.process({ rawBody, signatureHeader: signature, eventId: "evt-001", receivedAt: "2026-12-09T00:00:00Z" });
+  const result = await processor.process({ rawBody, signatureHeader: signature, eventId: "evt-001", participantId: "participant-tg", organizationId: "org-1", receivedAt: "2026-12-09T00:00:00Z" });
   assert.equal(result.duplicate, true);
   assert.deepEqual(calls, ["resolve:TPAY-TX-1", "claim", "status", "record"]);
 });
@@ -64,13 +64,23 @@ test("PI-SPI webhook rejects event ID mismatch and missing transaction reference
   const { processor } = makeProcessor();
   const mismatch = Buffer.from(JSON.stringify({ eventId: "evt-other", txId: "TPAY-TX-1" }));
   const mismatchSignature = createHmac("sha256", secret).update(mismatch).digest("hex");
-  await assert.rejects(() => processor.process({ rawBody: mismatch, signatureHeader: mismatchSignature, eventId: "evt-001", receivedAt: "2026-12-09T00:00:00Z" }), /PI_SPI_WEBHOOK_EVENT_ID_MISMATCH/);
+  await assert.rejects(() => processor.process({ rawBody: mismatch, signatureHeader: mismatchSignature, eventId: "evt-001", participantId: "participant-tg", organizationId: "org-1", receivedAt: "2026-12-09T00:00:00Z" }), /PI_SPI_WEBHOOK_EVENT_ID_MISMATCH/);
   const missing = Buffer.from(JSON.stringify({ eventId: "evt-002" }));
   const missingSignature = createHmac("sha256", secret).update(missing).digest("hex");
-  await assert.rejects(() => processor.process({ rawBody: missing, signatureHeader: missingSignature, eventId: "evt-002", receivedAt: "2026-12-09T00:00:00Z" }), /PI_SPI_WEBHOOK_TX_ID_REQUIRED/);
+  await assert.rejects(() => processor.process({ rawBody: missing, signatureHeader: missingSignature, eventId: "evt-002", participantId: "participant-tg", organizationId: "org-1", receivedAt: "2026-12-09T00:00:00Z" }), /PI_SPI_WEBHOOK_TX_ID_REQUIRED/);
 });
 test("PI-SPI webhook propagates status query failure without trusting callback as settled", async () => {
   const { processor, calls } = makeProcessor({ failStatus: true });
-  await assert.rejects(() => processor.process({ rawBody, signatureHeader: signature, eventId: "evt-001", receivedAt: "2026-12-09T00:00:00Z" }), /provider unavailable/);
+  await assert.rejects(() => processor.process({ rawBody, signatureHeader: signature, eventId: "evt-001", participantId: "participant-tg", organizationId: "org-1", receivedAt: "2026-12-09T00:00:00Z" }), /provider unavailable/);
   assert.deepEqual(calls, ["resolve:TPAY-TX-1", "claim", "status"]);
+});
+
+test("PI-SPI webhook refuses a queued event whose authenticated participant or organization differs from the stored attempt", async () => {
+  const { processor, calls } = makeProcessor();
+  await assert.rejects(() => processor.process({
+    rawBody, signatureHeader: signature, eventId: "evt-001",
+    participantId: "other-participant", organizationId: "org-1",
+    receivedAt: "2026-12-09T00:00:00Z"
+  }), /PI_SPI_WEBHOOK_PARTICIPANT_CONTEXT_MISMATCH/);
+  assert.deepEqual(calls, ["resolve:TPAY-TX-1"]);
 });
