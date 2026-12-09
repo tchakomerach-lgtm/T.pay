@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PiSpiPaymentResult } from "./pi-spi-business.js";
+import type { PiSpiWebhookRouteRegistrar } from "./pi-spi-webhook-route-registry.js";
 
 export interface PiSpiAttemptDbResult<Row extends Record<string, unknown> = Record<string, unknown>> {
   readonly rows: readonly Row[];
@@ -72,7 +73,10 @@ function mapAttempt(row: Record<string, unknown>): PiSpiPaymentAttempt {
  * Provider network calls must occur after reserve() commits.
  */
 export class PostgresPiSpiPaymentAttemptStore {
-  constructor(private readonly client: PiSpiAttemptDbClient) {}
+  constructor(
+    private readonly client: PiSpiAttemptDbClient,
+    private readonly routeRegistry: PiSpiWebhookRouteRegistrar,
+  ) {}
 
   async reserve(input: PiSpiPaymentAttemptInput): Promise<PiSpiPaymentAttemptReservation> {
     required(input.organizationId, "PI_SPI_ORGANIZATION_REQUIRED");
@@ -94,6 +98,11 @@ export class PostgresPiSpiPaymentAttemptStore {
         [randomUUID(), input.organizationId, input.paymentIntentId, input.participantId, input.transactionId, input.idempotencyKey, input.requestHash, input.amountMinor.toString(), input.currency, input.now]
       );
       if (inserted.rows[0]) {
+        await this.routeRegistry.registerWithinTransaction({
+          organizationId: input.organizationId,
+          participantId: input.participantId,
+          transactionId: input.transactionId,
+        });
         await this.client.query("COMMIT");
         return { attempt: mapAttempt(inserted.rows[0]), replayed: false };
       }
@@ -110,6 +119,11 @@ export class PostgresPiSpiPaymentAttemptStore {
           attempt.amountMinor !== input.amountMinor || attempt.currency !== input.currency) {
         throw new Error("PI_SPI_IDEMPOTENCY_CONFLICT");
       }
+      await this.routeRegistry.registerWithinTransaction({
+        organizationId: input.organizationId,
+        participantId: input.participantId,
+        transactionId: input.transactionId,
+      });
       await this.client.query("COMMIT");
       return { attempt, replayed: true };
     } catch (error) {
