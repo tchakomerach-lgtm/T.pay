@@ -21,6 +21,21 @@ CREATE POLICY construction_invoice_sequences_tenant_fence
   USING (tenant_id=current_setting('tpay.tenant_id',true) AND organization_id=public.tpay_current_organization_id())
   WITH CHECK (tenant_id=current_setting('tpay.tenant_id',true) AND organization_id=public.tpay_current_organization_id());
 
+ALTER TABLE construction_invoice_payment_allocations
+  ADD COLUMN IF NOT EXISTS ledger_transaction_id uuid;
+DO $
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname='construction_invoice_allocation_ledger_fk'
+      AND conrelid='construction_invoice_payment_allocations'::regclass
+  ) THEN
+    ALTER TABLE construction_invoice_payment_allocations
+      ADD CONSTRAINT construction_invoice_allocation_ledger_fk
+      FOREIGN KEY (organization_id,ledger_transaction_id)
+      REFERENCES ledger_transactions(organization_id,id) ON DELETE RESTRICT;
+  END IF;
+END $;
+
 CREATE OR REPLACE FUNCTION construction_invoice_items_draft_only()
 RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE old_status text; new_status text;
@@ -108,8 +123,13 @@ BEGIN
      (OLD.id,OLD.tenant_id,OLD.organization_id,OLD.invoice_id,OLD.payment_intent_id,OLD.idempotency_key,OLD.amount_minor,OLD.currency,OLD.provider_code,OLD.created_at) THEN
     RAISE EXCEPTION 'CONSTRUCTION_INVOICE_ALLOCATION_IMMUTABLE_FIELDS' USING ERRCODE='23514';
   END IF;
-  IF NEW.status NOT IN ('settled','failed','reversed') THEN
+  IF NOT ((OLD.status='pending' AND NEW.status IN ('settled','failed'))
+       OR (OLD.status='settled' AND NEW.status='reversed')
+       OR (OLD.status=NEW.status)) THEN
     RAISE EXCEPTION 'CONSTRUCTION_INVOICE_ALLOCATION_TRANSITION_INVALID' USING ERRCODE='23514';
+  END IF;
+  IF NEW.status='settled' AND (NEW.settled_at IS NULL OR NEW.ledger_transaction_id IS NULL OR length(btrim(coalesce(NEW.provider_reference,'')))<3) THEN
+    RAISE EXCEPTION 'CONSTRUCTION_INVOICE_ALLOCATION_SETTLEMENT_EVIDENCE_REQUIRED' USING ERRCODE='23514';
   END IF;
   RETURN NEW;
 END $$;
@@ -140,6 +160,29 @@ BEGIN
       REFERENCES ledger_transactions(organization_id,id) ON DELETE RESTRICT;
   END IF;
 END $$;
+
+CREATE OR REPLACE FUNCTION construction_receipt_requires_settled_allocation()
+RETURNS trigger LANGUAGE plpgsql AS $
+DECLARE allocation_status text; allocation_amount bigint; allocation_invoice uuid; allocation_ledger_id uuid; allocation_provider_reference text;
+BEGIN
+  SELECT status,amount_minor,invoice_id,ledger_transaction_id,provider_reference
+    INTO allocation_status,allocation_amount,allocation_invoice,allocation_ledger_id,allocation_provider_reference
+    FROM construction_invoice_payment_allocations
+   WHERE tenant_id=NEW.tenant_id AND organization_id=NEW.organization_id AND id=NEW.allocation_id;
+  IF allocation_status IS DISTINCT FROM 'settled'
+     OR allocation_amount IS DISTINCT FROM NEW.amount_minor
+     OR allocation_invoice IS DISTINCT FROM NEW.invoice_id
+     OR allocation_ledger_id IS DISTINCT FROM NEW.ledger_transaction_id
+     OR allocation_ledger_id IS NULL
+     OR allocation_provider_reference IS DISTINCT FROM NEW.provider_reference THEN
+    RAISE EXCEPTION 'CONSTRUCTION_RECEIPT_REQUIRES_MATCHED_SETTLEMENT_EVIDENCE' USING ERRCODE='23514';
+  END IF;
+  RETURN NEW;
+END $;
+DROP TRIGGER IF EXISTS construction_receipt_settlement_guard ON construction_payment_receipts;
+CREATE TRIGGER construction_receipt_settlement_guard
+  BEFORE INSERT ON construction_payment_receipts
+  FOR EACH ROW EXECUTE FUNCTION construction_receipt_requires_settled_allocation();
 
 COMMENT ON TABLE construction_invoice_sequences IS 'Atomic tenant/organization/year invoice numbering; gaps are permitted after transaction rollback.';
 COMMENT ON FUNCTION construction_invoice_lifecycle_guard() IS 'Issued invoices are immutable except through explicit settlement, overdue or void contexts.';
