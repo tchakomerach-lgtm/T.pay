@@ -15,7 +15,9 @@ export interface PiSpiWebhookIngressConfig {
   readonly maxBodyBytes?: number;
 }
 export interface PiSpiWebhookIngressDependencies {
-  readonly inbox: PostgresPiSpiWebhookInbox;
+  readonly inbox?: PostgresPiSpiWebhookInbox;
+  /** Create an isolated transaction client per concurrent request. */
+  readonly createInbox?: () => PostgresPiSpiWebhookInbox;
   readonly resolveOrganization: (participantId: string, transactionId: string) => Promise<string | null>;
   readonly now?: () => Date;
 }
@@ -61,6 +63,7 @@ export function createPiSpiWebhookIngressServer(
   dependencies: PiSpiWebhookIngressDependencies
 ): Server {
   if (!config.webhookSecret) throw new Error("PI_SPI_WEBHOOK_SECRET_REQUIRED");
+  if (!dependencies.inbox && !dependencies.createInbox) throw new Error("PI_SPI_WEBHOOK_INBOX_REQUIRED");
   if (config.trustedCertificateParticipants.size === 0) throw new Error("PI_SPI_MTLS_TRUST_ALLOWLIST_REQUIRED");
   const maxBytes = config.maxBodyBytes ?? 1_048_576;
   if (!Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > 1_048_576) throw new Error("PI_SPI_WEBHOOK_BODY_LIMIT_INVALID");
@@ -88,7 +91,9 @@ export function createPiSpiWebhookIngressServer(
       const organizationId = await dependencies.resolveOrganization(participantId,transactionId);
       if (!organizationId) { respond(res,404); return; }
       const now = (dependencies.now ?? (()=>new Date()))().toISOString();
-      const result = await dependencies.inbox.enqueue({
+      const inbox = dependencies.createInbox?.() ?? dependencies.inbox;
+      if (!inbox) throw new Error("PI_SPI_WEBHOOK_INBOX_REQUIRED");
+      const result = await inbox.enqueue({
         organizationId,participantId,eventId,transactionId,rawPayload:raw,
         signatureHeader:signature,certificateFingerprintSha256:peer,receivedAt:now
       });
