@@ -34,7 +34,7 @@ BEGIN
       FOREIGN KEY (organization_id,ledger_transaction_id)
       REFERENCES ledger_transactions(organization_id,id) ON DELETE RESTRICT;
   END IF;
-END $;
+END $fk$;
 
 CREATE OR REPLACE FUNCTION construction_invoice_items_draft_only()
 RETURNS trigger LANGUAGE plpgsql AS $$
@@ -116,7 +116,8 @@ CREATE TRIGGER construction_invoice_lifecycle_guard_trigger
   FOR EACH ROW EXECUTE FUNCTION construction_invoice_lifecycle_guard();
 
 CREATE OR REPLACE FUNCTION construction_invoice_allocation_settlement_guard()
-RETURNS trigger LANGUAGE plpgsql AS $$
+RETURNS trigger LANGUAGE plpgsql AS $alloc$
+DECLARE intent_state text; intent_amount numeric; intent_currency text;
 BEGIN
   IF TG_OP='DELETE' OR current_setting('tpay.invoice_settlement_context',true) IS DISTINCT FROM 'financial_core_settlement' THEN
     RAISE EXCEPTION 'CONSTRUCTION_INVOICE_ALLOCATION_FINANCIAL_CORE_ONLY' USING ERRCODE='23514';
@@ -131,11 +132,19 @@ BEGIN
        OR (OLD.status=NEW.status)) THEN
     RAISE EXCEPTION 'CONSTRUCTION_INVOICE_ALLOCATION_TRANSITION_INVALID' USING ERRCODE='23514';
   END IF;
-  IF NEW.status='settled' AND (NEW.settled_at IS NULL OR NEW.ledger_transaction_id IS NULL OR length(btrim(coalesce(NEW.provider_reference,'')))<3) THEN
-    RAISE EXCEPTION 'CONSTRUCTION_INVOICE_ALLOCATION_SETTLEMENT_EVIDENCE_REQUIRED' USING ERRCODE='23514';
+  IF NEW.status='settled' THEN
+    SELECT state,amount_minor,currency INTO intent_state,intent_amount,intent_currency
+      FROM payment_intents WHERE organization_id=NEW.organization_id AND id=NEW.payment_intent_id;
+    IF NEW.settled_at IS NULL OR NEW.ledger_transaction_id IS NULL
+       OR length(btrim(coalesce(NEW.provider_reference,'')))<3
+       OR intent_state IS DISTINCT FROM 'settled'
+       OR intent_amount IS DISTINCT FROM NEW.amount_minor
+       OR intent_currency IS DISTINCT FROM NEW.currency THEN
+      RAISE EXCEPTION 'CONSTRUCTION_INVOICE_ALLOCATION_SETTLEMENT_EVIDENCE_REQUIRED' USING ERRCODE='23514';
+    END IF;
   END IF;
   RETURN NEW;
-END $$;
+END $alloc$;
 DROP TRIGGER IF EXISTS construction_invoice_allocation_settlement_guard_trigger ON construction_invoice_payment_allocations;
 CREATE TRIGGER construction_invoice_allocation_settlement_guard_trigger
   BEFORE UPDATE OR DELETE ON construction_invoice_payment_allocations
@@ -165,23 +174,42 @@ BEGIN
 END $$;
 
 CREATE OR REPLACE FUNCTION construction_receipt_requires_settled_allocation()
-RETURNS trigger LANGUAGE plpgsql AS $
+RETURNS trigger LANGUAGE plpgsql AS $receipt$
 DECLARE allocation_status text; allocation_amount bigint; allocation_invoice uuid; allocation_ledger_id uuid; allocation_provider_reference text;
+DECLARE intent_state text; intent_amount numeric; intent_currency text;
+DECLARE ledger_debit numeric; ledger_credit numeric; ledger_currency_count integer; ledger_currency text;
 BEGIN
-  SELECT status,amount_minor,invoice_id,ledger_transaction_id,provider_reference
-    INTO allocation_status,allocation_amount,allocation_invoice,allocation_ledger_id,allocation_provider_reference
-    FROM construction_invoice_payment_allocations
-   WHERE tenant_id=NEW.tenant_id AND organization_id=NEW.organization_id AND id=NEW.allocation_id;
+  SELECT a.status,a.amount_minor,a.invoice_id,a.ledger_transaction_id,a.provider_reference,
+         p.state,p.amount_minor,p.currency
+    INTO allocation_status,allocation_amount,allocation_invoice,allocation_ledger_id,allocation_provider_reference,
+         intent_state,intent_amount,intent_currency
+    FROM construction_invoice_payment_allocations a
+    JOIN payment_intents p ON p.organization_id=a.organization_id AND p.id=a.payment_intent_id
+   WHERE a.tenant_id=NEW.tenant_id AND a.organization_id=NEW.organization_id AND a.id=NEW.allocation_id;
   IF allocation_status IS DISTINCT FROM 'settled'
      OR allocation_amount IS DISTINCT FROM NEW.amount_minor
      OR allocation_invoice IS DISTINCT FROM NEW.invoice_id
      OR allocation_ledger_id IS DISTINCT FROM NEW.ledger_transaction_id
      OR allocation_ledger_id IS NULL
-     OR allocation_provider_reference IS DISTINCT FROM NEW.provider_reference THEN
+     OR allocation_provider_reference IS DISTINCT FROM NEW.provider_reference
+     OR intent_state IS DISTINCT FROM 'settled'
+     OR intent_amount IS DISTINCT FROM NEW.amount_minor
+     OR intent_currency IS DISTINCT FROM NEW.currency THEN
     RAISE EXCEPTION 'CONSTRUCTION_RECEIPT_REQUIRES_MATCHED_SETTLEMENT_EVIDENCE' USING ERRCODE='23514';
   END IF;
+  SELECT COALESCE(SUM(amount_minor) FILTER (WHERE direction='debit'),0),
+         COALESCE(SUM(amount_minor) FILTER (WHERE direction='credit'),0),
+         COUNT(DISTINCT currency)::integer,MIN(currency)
+    INTO ledger_debit,ledger_credit,ledger_currency_count,ledger_currency
+    FROM ledger_lines
+   WHERE organization_id=NEW.organization_id AND transaction_id=NEW.ledger_transaction_id;
+  IF ledger_debit IS DISTINCT FROM NEW.amount_minor::numeric
+     OR ledger_credit IS DISTINCT FROM NEW.amount_minor::numeric
+     OR ledger_currency_count<>1 OR ledger_currency IS DISTINCT FROM NEW.currency THEN
+    RAISE EXCEPTION 'CONSTRUCTION_RECEIPT_LEDGER_AMOUNT_OR_CURRENCY_MISMATCH' USING ERRCODE='23514';
+  END IF;
   RETURN NEW;
-END $;
+END $receipt$;
 DROP TRIGGER IF EXISTS construction_receipt_settlement_guard ON construction_payment_receipts;
 CREATE TRIGGER construction_receipt_settlement_guard
   BEFORE INSERT ON construction_payment_receipts
