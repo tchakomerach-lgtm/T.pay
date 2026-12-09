@@ -34,6 +34,7 @@ END;
 $$;
 
 GRANT USAGE, CREATE ON SCHEMA public TO tpay_pi_spi_route_owner;
+GRANT REFERENCES ON public.organizations TO tpay_pi_spi_route_owner;
 GRANT USAGE ON SCHEMA public TO tpay_pi_spi_route_access;
 SET ROLE tpay_pi_spi_route_owner;
 
