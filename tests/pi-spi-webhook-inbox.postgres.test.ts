@@ -86,6 +86,11 @@ test("PI-SPI webhook inbox enforces FORCE RLS for a non-BYPASSRLS runtime role",
     );
     assert.equal(resolvedRoute.rows[0]?.organization_id, orgA,
       "authenticated route reader must resolve the registered organization");
+    const routedOrganizations = await owner.query<{ organization_id: string }>(
+      "SELECT organization_id::text AS organization_id FROM public.list_pi_spi_webhook_route_organizations()"
+    );
+    assert.deepEqual(routedOrganizations.rows.map(row => row.organization_id), [orgA],
+      "worker scheduler may enumerate only organizations with registered PI-SPI routes");
 
     await owner.query("SAVEPOINT route_collision");
     let routeCollision: unknown;
