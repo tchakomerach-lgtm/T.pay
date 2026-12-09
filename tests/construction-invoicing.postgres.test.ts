@@ -77,7 +77,7 @@ test("BTP-020 PostgreSQL enforces invoice numbering, tenant scope, immutable iss
   await client.query("ROLLBACK").catch(()=>undefined);
   throw error;
  }finally{
-  if(roleCreated)await client.query(`DROP ROLE IF EXISTS "${rlsRole}"`).catch(()=>undefined);
+  if(roleCreated){await client.query(`DROP OWNED BY "${rlsRole}"`).catch(()=>undefined);await client.query(`DROP ROLE IF EXISTS "${rlsRole}"`).catch(()=>undefined);}
   await client.end();
  }
 });
