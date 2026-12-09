@@ -77,7 +77,7 @@ function resolveApiUrl(base: URL, path: string): URL {
     throw new Error("PI_SPI_API_PATH_INVALID");
   }
   const basePath = base.pathname.endsWith("/") ? base.pathname : base.pathname + "/";
-  const url = new URL(path.replace(/^\\/+/, ""), base.origin + basePath);
+  const url = new URL(path.replace(/^\/+/, ""), base.origin + basePath);
   if (url.origin !== base.origin || !url.pathname.startsWith(basePath) || url.search || url.hash) {
     throw new Error("PI_SPI_API_PATH_ESCAPE");
   }
