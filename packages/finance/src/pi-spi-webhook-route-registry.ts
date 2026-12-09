@@ -36,11 +36,13 @@ const TRANSACTION = /^[A-Za-z0-9._:-]{1,200}$/;
 export class PostgresPiSpiWebhookRouteRegistry {
   private readonly keys: readonly PiSpiWebhookRouteKey[];
   private readonly current: PiSpiWebhookRouteKey;
+  private readonly identitySecret: string;
 
   constructor(
     private readonly db: PiSpiWebhookRouteDb,
     keys: readonly PiSpiWebhookRouteKey[],
     currentVersion: string,
+    identitySecret: string,
   ) {
     if (keys.length === 0) throw new Error("PI_SPI_ROUTE_KEYRING_EMPTY");
     const versions = new Set<string>();
@@ -49,6 +51,8 @@ export class PostgresPiSpiWebhookRouteRegistry {
       if (Buffer.byteLength(key.secret, "utf8") < 32) throw new Error("PI_SPI_ROUTE_KEY_TOO_SHORT");
       versions.add(key.version);
     }
+    if (Buffer.byteLength(identitySecret, "utf8") < 32) throw new Error("PI_SPI_ROUTE_IDENTITY_KEY_TOO_SHORT");
+    this.identitySecret = identitySecret;
     const current = keys.find((key) => key.version === currentVersion);
     if (!current) throw new Error("PI_SPI_ROUTE_CURRENT_KEY_MISSING");
     this.keys = [...keys];
@@ -64,12 +68,21 @@ export class PostgresPiSpiWebhookRouteRegistry {
       .digest("hex");
   }
 
+  private identityDigest(participantId: string, transactionId: string): string {
+    return createHmac("sha256", this.identitySecret)
+      .update("T.PAY:PI-SPI:WEBHOOK-ROUTE-IDENTITY:v1\\0")
+      .update(participantId)
+      .update("\\0")
+      .update(transactionId)
+      .digest("hex");
+  }
+
   /** Must run inside the same PostgreSQL transaction that reserves the payment attempt. */
   async registerWithinTransaction(input: PiSpiWebhookRouteIdentity): Promise<void> {
     this.validate(input);
     await this.db.query(
-      "SELECT public.register_pi_spi_webhook_route($1,$2,$3::uuid)",
-      [this.current.version, this.digest(this.current, input.participantId, input.transactionId), input.organizationId],
+      "SELECT public.register_pi_spi_webhook_route($1,$2,$3,$4::uuid)",
+      [this.identityDigest(input.participantId, input.transactionId), this.current.version, this.digest(this.current, input.participantId, input.transactionId), input.organizationId],
     );
   }
 
