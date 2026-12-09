@@ -129,7 +129,7 @@ export class PiSpiBusinessGateway {
     assertId(command.payerAlias, "PI_SPI_PAYER_ALIAS_INVALID");
     assertId(command.payeeAlias, "PI_SPI_PAYEE_ALIAS_INVALID");
     const result = await this.transport.requestPayment(command);
-    assertPaymentResult(result, this.evidence.participantId, command.endToEndId);
+    assertPaymentResult(result, this.evidence.participantId, command.transactionId);
     return result;
   }
   async sendBulkPayments(commands: readonly PiSpiPaymentCommand[], batchIdempotencyKey: string): Promise<readonly PiSpiPaymentResult[]> {
