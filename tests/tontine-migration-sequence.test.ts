@@ -30,6 +30,7 @@ test("SQL migration numeric versions are unique and stable", async () => {
     "138_community_tontine_cycle_protection.sql",
     "139_community_tontine_dual_protection_and_cycle_closeout.sql",
     "140_community_tontine_protection_restrictive_tenant_fences.sql",
-    "143_pi_spi_payment_attempts.sql"
+    "143_pi_spi_payment_attempts.sql",
+    "144_pi_spi_webhook_inbox.sql"
   ]) assert.ok(files.includes(file), "missing ordered tontine migration: " + file);
 });
