@@ -295,3 +295,66 @@ test("revoked client project grant blocks media bytes before storage is contacte
   assert.equal(storageReads,0);
  }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}
 });
+
+
+test("private client media honors bounded authenticated byte ranges",async()=>{
+ const mediaId="dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+ const objectKey="private/"+tenantId+"/"+organizationId+"/"+projectId+"/verified-video";
+ let storageReads=0;
+ let forwardedRange:string|undefined;
+ const server=createSchoolApiServer({
+  db:{async query(){return {rows:[],rowCount:1}}} as never,
+  authenticate:auth(["btp.client.portal.read"]),
+  objectStorage:{endpoint:"https://account.r2.cloudflarestorage.com",bucket:"tpay-private-media",region:"auto",accessKeyId:"test-access-key",secretAccessKey:"test-secret-key"},
+  objectStorageFetcher:async(_url,init)=>{
+   storageReads++;
+   forwardedRange=new Headers(init?.headers).get("range")??undefined;
+   return new Response(new Uint8Array([0xd8,0xff,0xe0]),{
+    status:206,headers:{"content-type":"video/mp4","content-length":"3","content-range":"bytes 1-3/4"}
+   });
+  },
+  async syncClient(){return {
+   async query(sql:string){
+    if(sql.includes("FROM construction_client_media_publications m"))return {rows:[{private_object_key:objectKey,detected_mime_type:"video/mp4",byte_size:4}],rowCount:1};
+    return {rows:[],rowCount:1};
+   },release(){}
+  } as never;}
+ });
+ const port=await listen(server);
+ try{
+  const response=await fetch("http://127.0.0.1:"+port+"/v1/construction/client/media/"+mediaId+"/content",{
+   headers:{authorization:"Bearer test-session",range:"bytes=1-99"}
+  });
+  assert.equal(response.status,206);
+  assert.equal(forwardedRange,"bytes=1-3");
+  assert.equal(response.headers.get("content-range"),"bytes 1-3/4");
+  assert.equal(response.headers.get("content-length"),"3");
+  assert.deepEqual(new Uint8Array(await response.arrayBuffer()),new Uint8Array([0xd8,0xff,0xe0]));
+  assert.equal(storageReads,1);
+ }finally{await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
+});
+
+test("private client media rejects multiple ranges before private storage access",async()=>{
+ let storageReads=0;
+ const server=createSchoolApiServer({
+  db:{async query(){return {rows:[],rowCount:1}}} as never,
+  authenticate:auth(["btp.client.portal.read"]),
+  objectStorage:{endpoint:"https://account.r2.cloudflarestorage.com",bucket:"tpay-private-media",region:"auto",accessKeyId:"test-access-key",secretAccessKey:"test-secret-key"},
+  objectStorageFetcher:async()=>{storageReads++;return new Response(new Uint8Array([1]),{status:200});},
+  async syncClient(){return {
+   async query(sql:string){
+    if(sql.includes("FROM construction_client_media_publications m"))return {rows:[{private_object_key:"private/video",detected_mime_type:"video/mp4",byte_size:4}],rowCount:1};
+    return {rows:[],rowCount:1};
+   },release(){}
+  } as never;}
+ });
+ const port=await listen(server);
+ try{
+  const response=await fetch("http://127.0.0.1:"+port+"/v1/construction/client/media/dddddddd-dddd-4ddd-8ddd-dddddddddddd/content",{
+   headers:{authorization:"Bearer test-session",range:"bytes=0-1,2-3"}
+  });
+  assert.equal(response.status,416);
+  assert.equal(response.headers.get("content-range"),"bytes */4");
+  assert.equal(storageReads,0);
+ }finally{await new Promise<void>((resolve,reject)=>server.close(e=>e?reject(e):resolve()));}
+});
