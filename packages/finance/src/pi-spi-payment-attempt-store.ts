@@ -137,9 +137,8 @@ export class PostgresPiSpiPaymentAttemptStore {
       const updated = await this.client.query(
         "UPDATE pi_spi_payment_attempts SET " +
         "status=CASE " +
-        "WHEN status='provider_confirmed' AND $4 IN ('rejected','unknown') THEN 'reconciliation_required' " +
-        "WHEN status='provider_confirmed' THEN 'provider_confirmed' " +
-        "WHEN status='rejected' AND $4='provider_confirmed' THEN 'reconciliation_required' " +
+        "WHEN status='provider_confirmed' AND $4<>'provider_confirmed' THEN 'reconciliation_required' " +
+        "WHEN status='rejected' AND $4<>'rejected' THEN 'reconciliation_required' " +
         "ELSE $4 END, " +
         "provider_reference=$5,end_to_end_id=$6,provider_status=$7,last_provider_observed_at=$8::timestamptz,updated_at=$8::timestamptz " +
         "WHERE organization_id=$1 AND participant_id=$2 AND transaction_id=$3 " +
@@ -161,7 +160,7 @@ export class PostgresPiSpiPaymentAttemptStore {
     try {
       await this.client.query("SELECT set_config('tpay.organization_id',$1,true)", [input.organizationId]);
       const result = await this.client.query(
-        "UPDATE pi_spi_payment_attempts SET status=CASE WHEN status='provider_confirmed' THEN status ELSE 'unknown' END,updated_at=$4::timestamptz " +
+        "UPDATE pi_spi_payment_attempts SET status=CASE WHEN status IN ('provider_confirmed','rejected') THEN status ELSE 'unknown' END,updated_at=$4::timestamptz " +
         "WHERE organization_id=$1 AND participant_id=$2 AND transaction_id=$3",
         [input.organizationId, input.participantId, input.transactionId, input.now]
       );
