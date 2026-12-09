@@ -51,7 +51,8 @@ Les agréments publics ne remplacent ni le contrat commercial ni l'autorisation 
 L'intégration comporte maintenant deux couches :
 - packages/finance/src/pi-spi-business.ts : port métier interne, contrôle tenant/XOF et verrou d'activation contractuelle.
 - packages/finance/src/pi-spi-http-transport.ts : client HTTPS API-Business concret, OAuth2 client_credentials, X-API-Key, mTLS optionnel en sandbox et obligatoire en production, création d'alias SHID, paiement unitaire, Request-to-Pay, paiement groupé asynchrone et interrogation de statut.
-- verifyPiSpiWebhookSignature : vérification HMAC-SHA256 du corps brut via X-Signature, comparaison en temps constant. Le traitement métier du webhook et la protection durable contre le rejeu doivent rester dans le handler serveur et sa table d'événements.
+- verifyPiSpiWebhookSignature : vérification HMAC-SHA256 du corps brut via X-Signature, comparaison en temps constant.
+- packages/finance/src/pi-spi-webhook-processor.ts : vérifie la signature, résout organisation/participant depuis les tentatives T.Pay (jamais depuis le payload), revendique durablement l’événement via PostgresProviderReplayStore, puis interroge le participant pour confirmer le statut réel avant mise à jour.
 
 Les URL sandbox et exemples de payload suivent le portail développeur BCEAO public. Les URL de production, certificats, clés, scopes et détails de version doivent venir du participant contractant. Le guide public présente une divergence de libellé entre son tableau (paiements-envoyes) et son exemple curl (/paiements) : le chemin de paiement est configurable via PI_SPI_PAYMENT_SEND_PATH et doit être confirmé dans le schéma OpenAPI exact du compte enrôlé avant toute recette.
 
