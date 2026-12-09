@@ -216,6 +216,8 @@ export class PiSpiApiBusinessHttpTransport implements PiSpiBusinessTransport {
     this.apiBaseUrl = assertHttpsUrl(config.apiBaseUrl, "API_BASE_URL");
     this.tokenUrl = assertHttpsUrl(config.tokenUrl, "TOKEN_URL");
     this.requester = requester;
+    resolveApiUrl(this.apiBaseUrl, config.paymentSendPath ?? "paiements");
+    resolveApiUrl(this.apiBaseUrl, `${config.paymentStatusPathPrefix ?? "paiements"}/path-validation`);
     this.timeoutMs = config.timeoutMs ?? 12_000;
     if (!Number.isFinite(this.timeoutMs) || this.timeoutMs < 1_000 || this.timeoutMs > 60_000) throw new Error("PI_SPI_TIMEOUT_CONFIG_INVALID");
     required(config.clientId, "CLIENT_ID");
