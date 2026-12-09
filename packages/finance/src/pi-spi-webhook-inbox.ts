@@ -108,26 +108,40 @@ export class PostgresPiSpiWebhookInbox {
   }
 
   async complete(input: { organizationId: string; id: string; workerId: string; now: string }): Promise<void> {
-    await this.db.query("SELECT set_config('tpay.organization_id',$1,true)", [input.organizationId]);
-    const result = await this.db.query(
-      "UPDATE pi_spi_webhook_inbox SET state='processed',processed_at=$4::timestamptz,lease_owner=NULL,lease_until=NULL,last_error_code=NULL,updated_at=$4::timestamptz " +
-      "WHERE organization_id=$1 AND id=$2 AND state='processing' AND lease_owner=$3",
-      [input.organizationId, input.id, input.workerId, input.now]
-    );
-    if (result.rowCount !== 1) throw new Error("PI_SPI_INBOX_LEASE_LOST");
+    await this.db.query("BEGIN");
+    try {
+      await this.db.query("SELECT set_config('tpay.organization_id',$1,true)", [input.organizationId]);
+      const result = await this.db.query(
+        "UPDATE pi_spi_webhook_inbox SET state='processed',processed_at=$4::timestamptz,lease_owner=NULL,lease_until=NULL,last_error_code=NULL,updated_at=$4::timestamptz " +
+        "WHERE organization_id=$1 AND id=$2 AND state='processing' AND lease_owner=$3",
+        [input.organizationId, input.id, input.workerId, input.now]
+      );
+      if (result.rowCount !== 1) throw new Error("PI_SPI_INBOX_LEASE_LOST");
+      await this.db.query("COMMIT");
+    } catch (error) {
+      try { await this.db.query("ROLLBACK"); } catch { /* preserve original error */ }
+      throw error;
+    }
   }
 
   async retry(input: { organizationId: string; id: string; workerId: string; now: string; errorCode: string; maxAttempts?: number }): Promise<void> {
     const maxAttempts = input.maxAttempts ?? 12;
     if (!Number.isInteger(maxAttempts) || maxAttempts < 1 || maxAttempts > 50) throw new Error("PI_SPI_INBOX_MAX_ATTEMPTS_INVALID");
-    await this.db.query("SELECT set_config('tpay.organization_id',$1,true)", [input.organizationId]);
-    const result = await this.db.query(
-      "UPDATE pi_spi_webhook_inbox SET state=CASE WHEN attempts >= $6 THEN 'dead_letter' ELSE 'pending' END," +
-      " next_attempt_at=$4::timestamptz + LEAST(3600, power(2,LEAST(attempts,10))) * interval '1 second'," +
-      " lease_owner=NULL,lease_until=NULL,last_error_code=$5,updated_at=$4::timestamptz " +
-      "WHERE organization_id=$1 AND id=$2 AND state='processing' AND lease_owner=$3",
-      [input.organizationId, input.id, input.workerId, input.now, input.errorCode.slice(0,120), maxAttempts]
-    );
-    if (result.rowCount !== 1) throw new Error("PI_SPI_INBOX_LEASE_LOST");
+    await this.db.query("BEGIN");
+    try {
+      await this.db.query("SELECT set_config('tpay.organization_id',$1,true)", [input.organizationId]);
+      const result = await this.db.query(
+        "UPDATE pi_spi_webhook_inbox SET state=CASE WHEN attempts >= $6 THEN 'dead_letter' ELSE 'pending' END," +
+        " next_attempt_at=$4::timestamptz + LEAST(3600, power(2,LEAST(attempts,10))) * interval '1 second'," +
+        " lease_owner=NULL,lease_until=NULL,last_error_code=$5,updated_at=$4::timestamptz " +
+        "WHERE organization_id=$1 AND id=$2 AND state='processing' AND lease_owner=$3",
+        [input.organizationId, input.id, input.workerId, input.now, input.errorCode.slice(0,120), maxAttempts]
+      );
+      if (result.rowCount !== 1) throw new Error("PI_SPI_INBOX_LEASE_LOST");
+      await this.db.query("COMMIT");
+    } catch (error) {
+      try { await this.db.query("ROLLBACK"); } catch { /* preserve original error */ }
+      throw error;
+    }
   }
 }
