@@ -26,12 +26,12 @@ export class PiSpiWebhookInboxWorker {
         eventId: lease.eventId,
         receivedAt: claimedAt,
       });
-      await this.inbox.complete({ organizationId, id: lease.id, workerId, now: this.now().toISOString() });
+      await this.inbox.complete({ organizationId, id: lease.id, workerId: lease.leaseOwner, now: this.now().toISOString() });
       return { claimed: true, processed: true };
     } catch (error) {
       const code = error instanceof Error ? error.message : "PI_SPI_WEBHOOK_PROCESSING_FAILED";
       await this.inbox.retry({
-        organizationId, id: lease.id, workerId, now: this.now().toISOString(),
+        organizationId, id: lease.id, workerId: lease.leaseOwner, now: this.now().toISOString(),
         errorCode: code, maxAttempts: 12,
       });
       return { claimed: true, processed: false, deadLettered: lease.attempts >= 12 };
