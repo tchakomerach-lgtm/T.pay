@@ -98,7 +98,7 @@ function assertPaymentResult(result: PiSpiPaymentResult, participantId: string, 
   if (!(PAYMENT_STATUSES as readonly string[]).includes(result.status)) throw new Error("PI_SPI_STATUS_INVALID");
   if (!Number.isFinite(Date.parse(result.observedAt))) throw new Error("PI_SPI_OBSERVED_AT_INVALID");
 }
-/** External HTTP, mTLS, signatures, callback parsing and retries belong to a separately certified transport. */
+/** Tenant-scoped domain gateway; concrete HTTPS, OAuth2, mTLS and webhook processing are separate server-side adapters. */
 export class PiSpiBusinessGateway {
   constructor(private readonly organizationId: string, private readonly evidence: PiSpiBusinessContractEvidence, private readonly transport: PiSpiBusinessTransport, private readonly now: () => string = () => new Date().toISOString()) {
     if (!organizationId) throw new Error("PI_SPI_ORGANIZATION_REQUIRED");
@@ -152,6 +152,7 @@ export class PiSpiBusinessGateway {
     assertPaymentResult(result, this.evidence.participantId, transactionId);
     return result;
   }
+  get participantId(): string { return this.evidence.participantId; }
   assertProductionEnabled(): void {
     if (this.transport.environment !== "production") throw new Error("PI_SPI_TRANSPORT_NOT_PRODUCTION");
     assertPiSpiContractEvidence(this.evidence, "PRODUCTION", this.now());
