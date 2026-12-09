@@ -4,7 +4,7 @@ on:
   # PRs run this workflow without path filters so every PR head receives
   # a Flutter validation result on the exact commit proposed for merge.
   push:
-    branches: [main]
+    branches: [main, feat/organization-construction-btp-os-001]
   pull_request:
     branches: [main]
   workflow_dispatch:

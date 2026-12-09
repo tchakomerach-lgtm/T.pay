@@ -35,6 +35,39 @@ export const API_ROUTE_POLICIES:readonly ApiRoutePolicy[]=[
  {route:"/v1/education/work-items/:workItemId/resolve",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/education/service-requests",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/education/service-requests/:requestId/transition",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/commands",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/commands/:commandId/approve",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/dashboard",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/projects",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/projects/:projectId",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/sites",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/tasks",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/site-diary",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/events/stream",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/suppliers",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/materials",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/purchase-requests",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/purchase-orders",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/goods-receipts",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/inventory",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/equipment",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/equipment-maintenance",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/client/portal",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/client/projects/:projectId",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/construction/client/projects/:projectId/requests",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/projects/:projectId/client-access",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/projects/:projectId/client-access/:subjectId/revoke",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/projects/:projectId/client-progress",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/projects/:projectId/media-upload-intents",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/media-upload-intents/:intentId/complete",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/projects/:projectId/media/:intentId/publish",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/projects/:projectId/invoices",methods:["GET"],auth:"member",financial:true},
+ {route:"/v1/construction/projects/:projectId/invoices/create",methods:["POST"],auth:"member",financial:true},
+ {route:"/v1/construction/invoices/:invoiceId/items",methods:["POST"],auth:"member",financial:true},
+ {route:"/v1/construction/invoices/:invoiceId/issue",methods:["POST"],auth:"member",financial:true},
+ {route:"/v1/construction/client/invoices",methods:["GET"],auth:"member",financial:true},
+ {route:"/v1/construction/client/invoices/:invoiceId",methods:["GET"],auth:"member",financial:true},
+ {route:"/v1/construction/client/media/:mediaId/content",methods:["GET"],auth:"member",financial:false},
  {route:"/v1/education/events/stream",methods:["GET"],auth:"member",financial:false},
 ];
 const segments=(route:string)=>route.split("/").filter(Boolean);
@@ -47,7 +80,7 @@ export function resolveRoutePolicy(method:string,route:string):ApiRoutePolicy|nu
  const candidate=API_ROUTE_POLICIES.find(p=>routeMatches(p.route,route)&&p.methods.includes(method.toUpperCase()));
  return candidate??null;
 }
-export function isFinancialRoute(route:string):boolean{return /(^|\/)\b(payments?|wallets?|ledger|credit|loans?|transfers?|cash|withdrawals?|deposits?|tontines?)\b/i.test(route);}
+export function isFinancialRoute(route:string):boolean{return /(^|\/)\b(payments?|wallets?|ledger|credit|loans?|transfers?|cash|withdrawals?|deposits?|tontines?|invoices?)\b/i.test(route);}
 export function authorizeRoute(input:{method:string;route:string;authClass:ApiRoutePolicy["auth"]}):{allowed:boolean;reason:string;policy?:ApiRoutePolicy}{
  const policy=resolveRoutePolicy(input.method,input.route);
  if(!policy){

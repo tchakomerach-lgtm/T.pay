@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'api/tpay_api_client.dart';
 import 'community_tontine_screen.dart';
+import 'construction_screen.dart';
 
 const _brand = Color(0xff0f8f68);
 const _muted = Color(0xff718078);
@@ -281,6 +282,8 @@ class _TPayHomePageState extends State<TPayHomePage> {
     final home = module['id'] == 'home';
     final school = module['id'] == 'education';
     final tontine = module['id'] == 'tontine';
+    final construction = module['id'] == 'construction';
+    if (construction) return ConstructionScreen(key: key, apiClient: widget.apiClient);
     return SafeArea(
       key: key,
       child: ListView(
@@ -294,7 +297,7 @@ class _TPayHomePageState extends State<TPayHomePage> {
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(
-              (school || tontine) && widget.apiClient != null
+              (school || tontine || construction) && widget.apiClient != null
                   ? 'DONNÉES SERVEUR — session authentifiée, actions autorisées par les API.'
                   : 'APERÇU — données métier non chargées, aucune opération réelle exécutée.',
               style: const TextStyle(fontSize: 10, color: Color(0xff795f26)),
@@ -716,6 +719,7 @@ class _TPayHomePageState extends State<TPayHomePage> {
         'opportunity' => Icons.work_outline,
         'tontine' => Icons.groups_2_outlined,
         'education' => Icons.school_outlined,
+        'construction' => Icons.construction,
         'microfinance' => Icons.account_balance_outlined,
         'subsidy' => Icons.volunteer_activism_outlined,
         'finance' => Icons.account_balance_wallet_outlined,

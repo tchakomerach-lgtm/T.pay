@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SchoolRealtimeHub, toSseMessage, type SchoolRealtimeEvent } from "../packages/education/src/school-realtime.js";
+import { CONSTRUCTION_REALTIME_EVENT_TYPES, EDUCATION_REALTIME_EVENT_TYPES, SchoolRealtimeHub, toSseMessage, type SchoolRealtimeEvent } from "../packages/education/src/school-realtime.js";
 const event=(id:string,org="o1"):SchoolRealtimeEvent=>({id,tenantId:"t1",organizationId:org,type:"attendance.changed",occurredAt:new Date().toISOString(),entityId:"s1",version:1,data:{status:"PRESENT"}});
 test("realtime isolates tenant and organization subscribers",()=>{
  const hub=new SchoolRealtimeHub(); const a:any[]=[];const b:any[]=[];
@@ -23,4 +23,20 @@ test("P052 uses durable stream sequence as SSE Last-Event-ID cursor",()=>{
 });
 test("P052 falls back to event id only for transient events without durable sequence",()=>{
  const s=toSseMessage({kind:"event",event:event("transient")});assert.match(s,/^id: transient\nevent: event/);
+});
+
+
+test("realtime keeps Construction OS events out of Education subscriptions",()=>{
+ const hub=new SchoolRealtimeHub();const construction:any[]=[];const education:any[]=[];
+ hub.subscribe({id:"construction",tenantId:"t1",organizationId:"o1",eventTypes:CONSTRUCTION_REALTIME_EVENT_TYPES,send:m=>construction.push(m),close:()=>{}});
+ hub.subscribe({id:"education",tenantId:"t1",organizationId:"o1",eventTypes:EDUCATION_REALTIME_EVENT_TYPES,send:m=>education.push(m),close:()=>{}});
+ hub.publish(event("school-event"));
+ hub.publish({
+  id:"btp-event",tenantId:"t1",organizationId:"o1",type:"construction.project.updated",
+  occurredAt:new Date().toISOString(),entityId:"project-1",version:2,data:{status:"active"}
+ });
+ assert.equal(construction.length,1);
+ assert.equal(construction[0]?.event?.id,"btp-event");
+ assert.equal(education.length,1);
+ assert.equal(education[0]?.event?.id,"school-event");
 });
