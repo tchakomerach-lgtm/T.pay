@@ -55,7 +55,7 @@ test("PI-SPI inbox claims a lease with tenant scope and SKIP LOCKED",async()=>{
   db.leaseRow={id:"inbox-1",organization_id:"org-1",participant_id:"participant-1",event_id:"evt-1",
     transaction_id:"tx-1",raw_payload:input.rawPayload,signature_header:input.signatureHeader,attempts:1,lease_owner:"worker-1"};
   const lease=await new PostgresPiSpiWebhookInbox(db).claim({organizationId:"org-1",workerId:"worker-1",now:input.receivedAt});
-  assert.equal(lease?.leaseOwner,"worker-1");
+  assert.ok(lease?.leaseOwner.startsWith("worker-1:"));
   assert.ok(db.calls.some(call=>call.sql.includes("FOR UPDATE SKIP LOCKED")));
   assert.ok(db.calls.some(call=>call.sql.includes("set_config('tpay.organization_id'")));
 });
