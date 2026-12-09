@@ -70,9 +70,9 @@ export class PostgresPiSpiWebhookRouteRegistry {
 
   private identityDigest(participantId: string, transactionId: string): string {
     return createHmac("sha256", this.identitySecret)
-      .update("T.PAY:PI-SPI:WEBHOOK-ROUTE-IDENTITY:v1\\0")
+      .update("T.PAY:PI-SPI:WEBHOOK-ROUTE-IDENTITY:v1\0")
       .update(participantId)
-      .update("\\0")
+      .update("\0")
       .update(transactionId)
       .digest("hex");
   }
