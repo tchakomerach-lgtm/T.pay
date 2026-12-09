@@ -41,7 +41,7 @@ const required=[
   ["migrations/145_pi_spi_webhook_route_registry.sql",/REVOKE ALL ON public\.pi_spi_webhook_route_identities FROM PUBLIC/,"PI_SPI_ROUTE_IDENTITIES_PRIVATE"],
   ["migrations/145_pi_spi_webhook_route_registry.sql",/REVOKE ALL ON public\.pi_spi_webhook_route_keys FROM PUBLIC/,"PI_SPI_ROUTE_KEYS_PRIVATE"],
   ["migrations/145_pi_spi_webhook_route_registry.sql",/CREATE ROLE tpay_pi_spi_route_owner NOLOGIN NOSUPERUSER NOBYPASSRLS/,"PI_SPI_ROUTE_OWNER_RESTRICTED"],
-  ["migrations/145_pi_spi_webhook_route_registry.sql",/GRANT REFERENCES ON public\\.organizations TO tpay_pi_spi_route_owner/,"PI_SPI_ROUTE_OWNER_FK_PERMISSION_REQUIRED"],
+  ["migrations/145_pi_spi_webhook_route_registry.sql",/GRANT REFERENCES ON public\.organizations TO tpay_pi_spi_route_owner/,"PI_SPI_ROUTE_OWNER_FK_PERMISSION_REQUIRED"],
   ["migrations/145_pi_spi_webhook_route_registry.sql",/NOLOGIN NOSUPERUSER NOBYPASSRLS/,"PI_SPI_ROUTE_ROLE_RESTRICTED"],
 
   ["migrations/047_tpay_vault_fortress.sql",/CREATE TABLE IF NOT EXISTS tpay_vaults/,"VAULT_SCHEMA_REQUIRED"],
