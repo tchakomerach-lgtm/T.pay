@@ -96,9 +96,9 @@ class PiSpiRuntimePoolQuery {
   constructor(private readonly pool: Pool) {}
   async query<Row extends Record<string, unknown> = Record<string, unknown>>(
     sql: string,
-    values?: unknown[],
+    values?: readonly unknown[],
   ): Promise<{ rows: readonly Row[]; rowCount: number | null }> {
-    const result = await this.pool.query<Row>(sql, values);
+    const result = await this.pool.query<Row>(sql, values ? [...values] : undefined);
     return { rows: result.rows, rowCount: result.rowCount };
   }
 }
