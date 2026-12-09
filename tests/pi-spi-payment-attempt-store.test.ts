@@ -77,7 +77,7 @@ test("PI-SPI provider confirmation is persisted as evidence and never writes the
   });
   assert.equal(result.status, "provider_confirmed");
   assert.equal(db.calls.some((call) => /ledger_transactions|ledger_lines/.test(call.sql)), false);
-  assert.match(db.calls[1]?.sql ?? "", /provider_confirmed/);
+  assert.match(db.calls[2]?.sql ?? "", /provider_confirmed/);
 });
 test("PI-SPI result context mismatch is rejected before database mutation", async () => {
   const db = new FakeDb();
