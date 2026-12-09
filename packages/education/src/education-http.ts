@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import { createS3CompatiblePresigner, type S3CompatibleStorageConfig, type PresignedObjectUrl } from "../../storage/src/s3-compatible-presigner.js";
+import { parseSingleByteRange } from "../../storage/src/http-byte-range.js";
 import { assertAuthorized } from "../../security/src/authorization.js";
 import type { Principal, Permission } from "../../security/src/policy.js";
 import { assertSessionActive, assertSessionOrganization, type OrganizationSession } from "../../security/src/session.js";
@@ -399,13 +400,16 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      finally{client.release?.();}
      if(!source){json(res,404,buildApiError(new Error("BTP_MEDIA_NOT_FOUND"),correlationId),correlationId);return;}
      const rangeHeader=req.headers.range;
-     if(rangeHeader!==undefined&&(typeof rangeHeader!=="string"||!/^bytes=(?:\d+-\d*|-\d+)$/.test(rangeHeader))){
-       res.statusCode=416;res.setHeader("content-range",`bytes */${source.byteSize}`);res.end();return;
+     const parsedRange=rangeHeader===undefined?undefined:(typeof rangeHeader==="string"?parseSingleByteRange(rangeHeader,source.byteSize):null);
+     if(rangeHeader!==undefined&&!parsedRange){
+       res.statusCode=416;res.setHeader("content-range",`bytes */${source.byteSize}`);res.setHeader("cache-control","private, no-store, max-age=0");res.end();return;
      }
+     const expectedBytes=parsedRange?parsedRange.end-parsedRange.start+1:source.byteSize;
+     const normalizedRange=parsedRange?.header;
      const signed=createS3CompatiblePresigner(deps.objectStorage).presignDownload({objectKey:source.objectKey,expiresInSeconds:60});
      let upstream:Response;
      try{
-       upstream=await (deps.objectStorageFetcher??fetch)(signed.url,{method:"GET",redirect:"error",cache:"no-store",...(rangeHeader?{headers:{range:rangeHeader}}:{})});
+       upstream=await (deps.objectStorageFetcher??fetch)(signed.url,{method:"GET",redirect:"error",cache:"no-store",...(normalizedRange?{headers:{range:normalizedRange}}:{})});
      }catch{json(res,502,buildApiError(new Error("BTP_MEDIA_STORAGE_READ_FAILED"),correlationId),correlationId);return;}
      if((rangeHeader&&upstream.status!==206)||(!rangeHeader&&upstream.status!==200)||!upstream.body){
        await upstream.body?.cancel().catch(()=>undefined);
@@ -421,19 +425,18 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        await upstream.body.cancel().catch(()=>undefined);
        json(res,502,buildApiError(new Error("BTP_MEDIA_STORAGE_ENCODING_INVALID"),correlationId),correlationId);return;
      }
-     if(rangeHeader){
+     if(parsedRange){
        const contentRange=upstream.headers.get("content-range");
-       const parsed=contentRange?.match(/^bytes (\d+)-(\d+)\/(\d+)$/);
-       if(!parsed||Number(parsed[3])!==source.byteSize||Number(parsed[2])<Number(parsed[1])||
-          (length!==null&&Number(length)!==Number(parsed[2])-Number(parsed[1])+1)){
+       const parsed=contentRange?.match(/^bytes (\\d+)-(\\d+)\\/(\\d+)$/);
+       if(!parsed||Number(parsed[1])!==parsedRange.start||Number(parsed[2])!==parsedRange.end||
+          Number(parsed[3])!==source.byteSize||(length!==null&&Number(length)!==expectedBytes)){
          await upstream.body.cancel().catch(()=>undefined);
          json(res,502,buildApiError(new Error("BTP_MEDIA_STORAGE_RANGE_INVALID"),correlationId),correlationId);return;
        }
        res.statusCode=206;res.setHeader("content-range",contentRange!);
      }else res.statusCode=200;
      res.setHeader("content-type",source.mime);
-     if(length!==null)res.setHeader("content-length",length);
-     else if(!rangeHeader)res.setHeader("content-length",String(source.byteSize));
+     res.setHeader("content-length",String(expectedBytes));
      res.setHeader("accept-ranges","bytes");
      res.setHeader("cache-control","private, no-store, max-age=0");
      res.setHeader("content-disposition","inline");
@@ -441,12 +444,18 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      res.setHeader("content-security-policy","sandbox");
      res.setHeader("x-correlation-id",correlationId);
      const reader=upstream.body.getReader();
+     let streamedBytes=0;
      try{
        while(true){
          const next=await reader.read();
          if(next.done)break;
-         if(next.value&&!res.write(Buffer.from(next.value)))await new Promise<void>(resolve=>res.once("drain",resolve));
+         if(next.value){
+           streamedBytes+=next.value.byteLength;
+           if(streamedBytes>expectedBytes)throw new Error("BTP_MEDIA_STREAM_LENGTH_EXCEEDED");
+           if(!res.write(Buffer.from(next.value)))await new Promise<void>(resolve=>res.once("drain",resolve));
+         }
        }
+       if(streamedBytes!==expectedBytes)throw new Error("BTP_MEDIA_STREAM_LENGTH_MISMATCH");
        res.end();
      }catch{
        await reader.cancel().catch(()=>undefined);
