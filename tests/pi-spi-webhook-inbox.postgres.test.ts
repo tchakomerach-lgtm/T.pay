@@ -78,8 +78,9 @@ test("PI-SPI webhook inbox enforces FORCE RLS for a non-BYPASSRLS runtime role",
     assert.equal(identity.rows[0]?.rolsuper, false);
     assert.equal(identity.rows[0]?.rolbypassrls, false);
 
+    const routeIdentityDigest = "f".repeat(64);
     const routeDigest = "e".repeat(64);
-    await owner.query("SELECT public.register_pi_spi_webhook_route($1,$2,$3::uuid)", ["test-v1", routeDigest, orgA]);
+    await owner.query("SELECT public.register_pi_spi_webhook_route($1,$2,$3,$4::uuid)", [routeIdentityDigest, "test-v1", routeDigest, orgA]);
     const resolvedRoute = await owner.query<{ organization_id: string | null }>(
       "SELECT public.resolve_pi_spi_webhook_organization($1,$2)::text AS organization_id",
       ["test-v1", routeDigest]
@@ -95,7 +96,7 @@ test("PI-SPI webhook inbox enforces FORCE RLS for a non-BYPASSRLS runtime role",
     await owner.query("SAVEPOINT route_collision");
     let routeCollision: unknown;
     try {
-      await owner.query("SELECT public.register_pi_spi_webhook_route($1,$2,$3::uuid)", ["test-v1", routeDigest, orgB]);
+      await owner.query("SELECT public.register_pi_spi_webhook_route($1,$2,$3,$4::uuid)", [routeIdentityDigest, "test-v1", routeDigest, orgB]);
     } catch (error) {
       routeCollision = error;
     }
@@ -107,7 +108,7 @@ test("PI-SPI webhook inbox enforces FORCE RLS for a non-BYPASSRLS runtime role",
     await owner.query("SAVEPOINT route_table_direct_read");
     let directRouteRead: unknown;
     try {
-      await owner.query("SELECT organization_id FROM public.pi_spi_webhook_route_registry");
+      await owner.query("SELECT organization_id FROM public.pi_spi_webhook_route_identities");
     } catch (error) {
       directRouteRead = error;
     }
