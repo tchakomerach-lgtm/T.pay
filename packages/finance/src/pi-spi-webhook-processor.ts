@@ -19,6 +19,10 @@ export interface PiSpiWebhookInput {
   readonly rawBody: Uint8Array;
   readonly signatureHeader?: string;
   readonly eventId: string;
+  /** Authenticated participant resolved from the mTLS certificate at ingress. */
+  readonly participantId: string;
+  /** Organization resolved from the durable T.Pay payment attempt at ingress. */
+  readonly organizationId: string;
   readonly receivedAt: string;
 }
 export interface PiSpiWebhookResult {
@@ -61,6 +65,10 @@ export class PiSpiWebhookProcessor {
     // never accepted from webhook JSON or a client-supplied tenant identifier.
     const context = await this.dependencies.resolveContext(transactionId);
     if (!context.organizationId || !context.participantId) throw new Error("PI_SPI_WEBHOOK_CONTEXT_NOT_FOUND");
+    // Bind the queued event to the exact mTLS participant and tenant resolved at ingress.
+    // This prevents a valid participant from probing or advancing another participant's txId.
+    if (context.participantId !== input.participantId) throw new Error("PI_SPI_WEBHOOK_PARTICIPANT_CONTEXT_MISMATCH");
+    if (context.organizationId !== input.organizationId) throw new Error("PI_SPI_WEBHOOK_ORGANIZATION_CONTEXT_MISMATCH");
     const providerId = `PI-SPI:${context.participantId}`;
     if (providerId.length > 64) throw new Error("PI_SPI_WEBHOOK_PARTICIPANT_ID_INVALID");
     const payloadHash = createHash("sha256").update(input.rawBody).digest("hex");
