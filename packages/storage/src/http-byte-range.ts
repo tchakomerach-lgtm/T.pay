@@ -1,7 +1,7 @@
 export interface ParsedByteRange { start: number; end: number; header: string; }
 export function parseSingleByteRange(value: string, totalBytes: number, maxRangeBytes = 8 * 1024 * 1024): ParsedByteRange | null {
   if (!Number.isSafeInteger(totalBytes) || totalBytes < 1 || !Number.isSafeInteger(maxRangeBytes) || maxRangeBytes < 1) return null;
-  const match = /^bytes=(\\d*)-(\\d*)$/i.exec(value.trim());
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(value.trim());
   if (!match || (!match[1] && !match[2])) return null;
   let start: number; let end: number;
   if (!match[1]) {
