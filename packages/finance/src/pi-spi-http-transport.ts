@@ -68,7 +68,19 @@ function required(value: string | undefined, name: string): string {
 function assertHttpsUrl(raw: string, name: string): URL {
   let url: URL;
   try { url = new URL(raw); } catch { throw new Error(`PI_SPI_CONFIG_${name}_INVALID`); }
-  if (url.protocol !== "https:" || url.username || url.password || url.hash) throw new Error(`PI_SPI_CONFIG_${name}_MUST_BE_HTTPS`);
+  if (url.protocol !== "https:" || url.username || url.password || url.hash || url.search) throw new Error(`PI_SPI_CONFIG_${name}_MUST_BE_HTTPS`);
+  return url;
+}
+function resolveApiUrl(base: URL, path: string): URL {
+  if (!path || path.startsWith("//") || path.includes("://") || path.includes("?") || path.includes("#") || path.includes("\\\\") ||
+      path.split("/").some((segment) => segment === ".." || segment === ".")) {
+    throw new Error("PI_SPI_API_PATH_INVALID");
+  }
+  const basePath = base.pathname.endsWith("/") ? base.pathname : base.pathname + "/";
+  const url = new URL(path.replace(/^\\/+/, ""), base.origin + basePath);
+  if (url.origin !== base.origin || !url.pathname.startsWith(basePath) || url.search || url.hash) {
+    throw new Error("PI_SPI_API_PATH_ESCAPE");
+  }
   return url;
 }
 function safeAmount(amountMinor: bigint): number {
