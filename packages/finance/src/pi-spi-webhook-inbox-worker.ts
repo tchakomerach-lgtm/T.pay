@@ -24,6 +24,8 @@ export class PiSpiWebhookInboxWorker {
         rawBody: lease.rawPayload,
         signatureHeader: lease.signatureHeader,
         eventId: lease.eventId,
+        participantId: lease.participantId,
+        organizationId: lease.organizationId,
         receivedAt: claimedAt,
       });
       await this.inbox.complete({ organizationId, id: lease.id, workerId: lease.leaseOwner, now: this.now().toISOString() });
