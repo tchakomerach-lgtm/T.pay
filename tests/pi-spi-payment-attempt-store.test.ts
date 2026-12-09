@@ -72,7 +72,7 @@ test("PI-SPI provider confirmation is persisted as evidence and never writes the
     endToEndId: "E2E-001", status: "confirmed", observedAt: "2026-12-09T00:00:00.000Z",
   };
   const result = await new PostgresPiSpiPaymentAttemptStore(db).recordProviderResult({
-    organizationId: "org-1", participantId: "bdm-tg", transactionId: "TPAY-001", result, now: "2026-12-09T00:00:01.000Z",
+    organizationId: "org-1", participantId: "bdm-tg", transactionId: "TPAY-001", result: providerResult, now: "2026-12-09T00:00:01.000Z",
   });
   assert.equal(result.status, "provider_confirmed");
   assert.equal(db.calls.some((call) => /ledger_transactions|ledger_lines/.test(call.sql)), false);
