@@ -897,10 +897,14 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
          const position=Number(totals.rows[0]?.next_position??1);
          if(position>500)throw new Error("BTP_INVOICE_ITEM_LIMIT");
          const item=await client.query("INSERT INTO construction_invoice_items(id,tenant_id,organization_id,invoice_id,position,description,quantity_milli,unit_code,unit_price_minor,tax_rate_bps,line_subtotal_minor,line_tax_minor,line_total_minor) VALUES($1,$2,$3,$4,$5,$6,$7::bigint,$8,$9::bigint,$10,$11::bigint,$12::bigint,$13::bigint) RETURNING id,position,description,quantity_milli::text,unit_code,unit_price_minor::text,tax_rate_bps,line_subtotal_minor::text,line_tax_minor::text,line_total_minor::text",[randomUUID(),auth.tenantId,organizationId,invoiceId,position,description,quantity,unitCode,unitPrice,taxRate,subtotal.toString(),tax.toString(),(subtotal+tax).toString()]);
+         const itemRow=item.rows[0];
+         if(!itemRow)throw new Error("BTP_INVOICE_ITEM_INSERT_FAILED");
          const sums=await client.query("SELECT COALESCE(SUM(line_subtotal_minor),0)::text AS subtotal,COALESCE(SUM(line_tax_minor),0)::text AS tax,COALESCE(SUM(line_total_minor),0)::text AS total FROM construction_invoice_items WHERE tenant_id=$1 AND organization_id=$2 AND invoice_id=$3",[auth.tenantId,organizationId,invoiceId]);
-         await client.query("UPDATE construction_invoices SET subtotal_minor=$4::bigint,tax_minor=$5::bigint,total_minor=$6::bigint,version=version+1,updated_at=now() WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='draft'",[auth.tenantId,organizationId,invoiceId,sums.rows[0].subtotal,sums.rows[0].tax,sums.rows[0].total]);
-         await client.query("INSERT INTO construction_invoice_events(id,tenant_id,organization_id,invoice_id,actor_id,event_type,payload) VALUES($1,$2,$3,$4,$5,'item_added',$6::jsonb)",[randomUUID(),auth.tenantId,organizationId,invoiceId,auth.principal.userId,JSON.stringify({itemId:item.rows[0].id,position})]);
-         data={item:item.rows[0],totals:sums.rows[0]};
+         const sumRow=sums.rows[0];
+         if(!sumRow)throw new Error("BTP_INVOICE_TOTALS_UNAVAILABLE");
+         await client.query("UPDATE construction_invoices SET subtotal_minor=$4::bigint,tax_minor=$5::bigint,total_minor=$6::bigint,version=version+1,updated_at=now() WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='draft'",[auth.tenantId,organizationId,invoiceId,sumRow.subtotal,sumRow.tax,sumRow.total]);
+         await client.query("INSERT INTO construction_invoice_events(id,tenant_id,organization_id,invoice_id,actor_id,event_type,payload) VALUES($1,$2,$3,$4,$5,'item_added',$6::jsonb)",[randomUUID(),auth.tenantId,organizationId,invoiceId,auth.principal.userId,JSON.stringify({itemId:itemRow.id,position})]);
+         data={item:itemRow,totals:sumRow};
        }else if(r[0]==="construction-invoice-issue"){
          if(method!=="POST")throw new Error("BTP_INVOICE_ISSUE_METHOD_NOT_ALLOWED");
          const payload=body as Record<string,unknown>;
