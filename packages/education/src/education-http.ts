@@ -427,7 +427,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      }
      if(parsedRange){
        const contentRange=upstream.headers.get("content-range");
-       const parsed=contentRange?.match(/^bytes (\\d+)-(\\d+)\\/(\\d+)$/);
+       const parsed=contentRange?.match(/^bytes (\d+)-(\d+)\\/(\d+)$/);
        if(!parsed||Number(parsed[1])!==parsedRange.start||Number(parsed[2])!==parsedRange.end||
           Number(parsed[3])!==source.byteSize||(length!==null&&Number(length)!==expectedBytes)){
          await upstream.body.cancel().catch(()=>undefined);
