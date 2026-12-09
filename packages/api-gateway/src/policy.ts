@@ -61,6 +61,12 @@ export const API_ROUTE_POLICIES:readonly ApiRoutePolicy[]=[
  {route:"/v1/construction/projects/:projectId/media-upload-intents",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/construction/media-upload-intents/:intentId/complete",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/construction/projects/:projectId/media/:intentId/publish",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/construction/projects/:projectId/invoices",methods:["GET"],auth:"member",financial:true},
+ {route:"/v1/construction/projects/:projectId/invoices/create",methods:["POST"],auth:"member",financial:true},
+ {route:"/v1/construction/invoices/:invoiceId/items",methods:["POST"],auth:"member",financial:true},
+ {route:"/v1/construction/invoices/:invoiceId/issue",methods:["POST"],auth:"member",financial:true},
+ {route:"/v1/construction/client/invoices",methods:["GET"],auth:"member",financial:true},
+ {route:"/v1/construction/client/invoices/:invoiceId",methods:["GET"],auth:"member",financial:true},
  {route:"/v1/construction/client/media/:mediaId/content",methods:["GET"],auth:"member",financial:false},
  {route:"/v1/education/events/stream",methods:["GET"],auth:"member",financial:false},
 ];
