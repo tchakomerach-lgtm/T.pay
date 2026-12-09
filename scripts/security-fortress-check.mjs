@@ -38,7 +38,8 @@ const required=[
   ["apps/api-server/src/pi-spi-webhook-runtime.ts",/PI_SPI_RUNTIME_DATABASE_PRIVILEGES_INCOMPLETE/,"PI_SPI_RUNTIME_DB_LEAST_PRIVILEGE_REQUIRED"],
   ["apps/api-server/src/pi-spi-webhook-runtime.ts",/createPiSpiWebhookIngressServer/,"PI_SPI_MTLS_INGRESS_REQUIRED"],
   ["migrations/145_pi_spi_webhook_route_registry.sql",/SECURITY DEFINER[\s\S]*?SET search_path = pg_catalog, public/,"PI_SPI_ROUTE_SECURITY_DEFINER_SEARCH_PATH_REQUIRED"],
-  ["migrations/145_pi_spi_webhook_route_registry.sql",/REVOKE ALL ON public\.pi_spi_webhook_route_registry FROM PUBLIC/,"PI_SPI_ROUTE_TABLE_PRIVATE"],
+  ["migrations/145_pi_spi_webhook_route_registry.sql",/REVOKE ALL ON public\.pi_spi_webhook_route_identities FROM PUBLIC/,"PI_SPI_ROUTE_IDENTITIES_PRIVATE"],
+  ["migrations/145_pi_spi_webhook_route_registry.sql",/REVOKE ALL ON public\.pi_spi_webhook_route_keys FROM PUBLIC/,"PI_SPI_ROUTE_KEYS_PRIVATE"],
   ["migrations/145_pi_spi_webhook_route_registry.sql",/NOLOGIN NOSUPERUSER NOBYPASSRLS/,"PI_SPI_ROUTE_ROLE_RESTRICTED"],
 
   ["migrations/047_tpay_vault_fortress.sql",/CREATE TABLE IF NOT EXISTS tpay_vaults/,"VAULT_SCHEMA_REQUIRED"],
