@@ -1,5 +1,5 @@
 export interface ProviderReplayDb {
-  query<Row extends Record<string, unknown> = Record<string, unknown>>(text:string, values?:readonly unknown[]):Promise<{rows:readonly Row[];rowCount:number}>;
+  query<Row extends Record<string, unknown> = Record<string, unknown>>(text:string, values?:readonly unknown[]):Promise<{rows:readonly Row[];rowCount:number|null}>;
 }
 
 /** Durable ingress replay barrier, separate from the final settlement idempotency barrier. */
