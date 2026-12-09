@@ -41,20 +41,26 @@ export function ConstructionClientPortal({api,onBack}:{api:TPayApi|null;onBack:(
  useEffect(()=>{
   let active=true;
   const created:string[]=[];
+  const controller=new AbortController();
+  const maxPreviewBytes=24*1024*1024;
+  let loadedPreviewBytes=0;
   setMediaPreviews({});
   const images=(selected?.media??[]).filter(item=>["image/jpeg","image/png","image/webp"].includes(item.detected_mime_type)&&Number.isSafeInteger(Number(item.byte_size))&&Number(item.byte_size)>0&&Number(item.byte_size)<=12582912).slice(0,12);
   void (async()=>{for(const item of images){
    try{
-    const response=await api?.request("/v1/construction/client/media/"+encodeURIComponent(item.id)+"/content",{cache:"no-store"});
+    if(controller.signal.aborted||loadedPreviewBytes>=maxPreviewBytes)break;
+    const response=await api?.request("/v1/construction/client/media/"+encodeURIComponent(item.id)+"/content",{cache:"no-store",signal:controller.signal});
     if(!response||!response.ok)continue;
     const mime=(response.headers.get("content-type")??"").split(";")[0].trim().toLowerCase();
     if(!["image/jpeg","image/png","image/webp"].includes(mime))continue;
-    const blob=await readBoundedMedia(response,mime,Number(item.byte_size));
+    const remainingBytes=maxPreviewBytes-loadedPreviewBytes;
+    const blob=await readBoundedMedia(response,mime,Number(item.byte_size),Math.min(12582912,remainingBytes));
+    loadedPreviewBytes+=blob.size;
     const url=URL.createObjectURL(blob);created.push(url);
     if(active)setMediaPreviews(current=>({...current,[item.id]:url}));else URL.revokeObjectURL(url);
    }catch{/* Keep metadata visible when access is revoked or storage is unavailable. */}
   }})();
-  return ()=>{active=false;created.forEach(url=>URL.revokeObjectURL(url));};
+  return ()=>{active=false;controller.abort();created.forEach(url=>URL.revokeObjectURL(url));};
  },[api,selected]);
  const load=useCallback(async()=>{
   if(!api)return;
