@@ -9,7 +9,7 @@ class FakeInboxDb implements PiSpiInboxDb {
   inserted = true;
   leaseRow: Record<string,unknown> | null = null;
   async query<Row extends Record<string,unknown> = Record<string,unknown>>(sql:string,values?:unknown[]) {
-    this.calls.push({sql,values});
+    this.calls.push(values === undefined ? {sql} : {sql,values});
     if (sql.includes("INSERT INTO pi_spi_webhook_inbox")) {
       return {rows:(this.inserted?[{id:"inbox-1"}]:[]) as unknown as readonly Row[],rowCount:this.inserted?1:0};
     }
@@ -63,7 +63,7 @@ test("PI-SPI inbox claims a lease with tenant scope and SKIP LOCKED",async()=>{
 test("PI-SPI inbox refuses stale lease owners when completing work",async()=>{
   const db=new FakeInboxDb();
   db.query=async(sql,values)=>{
-    db.calls.push({sql,values});
+    db.calls.push(values === undefined ? {sql} : {sql,values});
     if(sql.startsWith("UPDATE pi_spi_webhook_inbox"))return {rows:[],rowCount:0};
     return {rows:[],rowCount:0};
   };
