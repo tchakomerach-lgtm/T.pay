@@ -151,6 +151,7 @@ test("PI-SPI webhook inbox enforces FORCE RLS for a non-BYPASSRLS runtime role",
     if (roleCreated) {
       await owner.query(`REVOKE ALL PRIVILEGES ON pi_spi_webhook_inbox FROM "${role}"`).catch(() => undefined);
       await owner.query(`REVOKE USAGE ON SCHEMA public FROM "${role}"`).catch(() => undefined);
+      await owner.query(`REVOKE tpay_pi_spi_route_access FROM "${role}"`).catch(() => undefined);
       await owner.query(`DROP ROLE IF EXISTS "${role}"`).catch(() => undefined);
     }
     await owner.end().catch(() => undefined);
