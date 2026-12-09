@@ -17,7 +17,7 @@ async function withServer(handler:(url:string)=>Promise<void>,permissions:readon
     },
     async syncClient(){
       return {async query(sql:string,values?:unknown[]){
-        scopedQueries.push({sql,values});
+        scopedQueries.push({sql,...(values===undefined?{}:{values})});
         if(sql.includes("FROM construction_invoices WHERE tenant_id=$1 AND organization_id=$2 AND project_id=$3")){
           return {rows:[invoice],rowCount:1};
         }
