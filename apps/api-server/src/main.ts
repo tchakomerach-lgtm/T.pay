@@ -10,6 +10,7 @@ import type { PostgresTransactionClient } from "../../../packages/education/src/
 import { PostgresSchoolRealtimeStore } from "../../../packages/education/src/postgres-realtime-store.js";
 import { SchoolRealtimeHub } from "../../../packages/education/src/school-realtime.js";
 import type { Permission } from "../../../packages/security/src/policy.js";
+import { buildPiSpiWebhookRuntime, type PiSpiWebhookRuntime } from "./pi-spi-webhook-runtime.js";
 
 const REQUIRED_ENV=["TPAY_DATABASE_URL","TPAY_TLS_KEY_FILE","TPAY_TLS_CERT_FILE"] as const;
 const permissionSet=new Set<Permission>([
@@ -146,7 +147,7 @@ async function authenticateFactory(pool:Pool){
  * Provision TPAY_DATABASE_URL as a least-privilege runtime credential.
  * Apply schema changes separately with TPAY_MIGRATION_DATABASE_URL via npm run db:migrate.
  */
-export async function buildProductionApiServer(config:RuntimeConfig):Promise<{server:Server;pool:Pool}>{
+export async function buildProductionApiServer(config:RuntimeConfig):Promise<{server:Server;pool:Pool;piSpiWebhook:PiSpiWebhookRuntime|null}>{
   const tlsKey=await readFile(config.tlsKeyFile);
   const tlsCert=await readFile(config.tlsCertFile);
   const localInsecureDb=process.env.TPAY_ALLOW_INSECURE_LOCAL_DB==="true" && process.env.TPAY_ALLOW_LOCAL_TEST_SEED==="true";
@@ -158,6 +159,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
   });
   try{
     await pool.query("SELECT 1");
+    const piSpiWebhook=await buildPiSpiWebhookRuntime(pool);
     const authenticate=await authenticateFactory(pool);
     const realtime=new SchoolRealtimeHub(Number(process.env.TPAY_REALTIME_QUEUE_LIMIT??"100"));
     const server=createSchoolApiServer({
@@ -193,27 +195,53 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
         return server;
       }
     });
-    return {server,pool};
+    return {server,pool,piSpiWebhook};
   }catch(error){
     await pool.end();
     throw error;
   }
 }
 
+async function listenServer(server:Server,host:string,port:number):Promise<void>{
+  await new Promise<void>((resolve,reject)=>{
+    const onError=(error:Error)=>{server.off("listening",onListening);reject(error);};
+    const onListening=()=>{server.off("error",onError);resolve();};
+    server.once("error",onError);
+    server.once("listening",onListening);
+    server.listen(port,host);
+  });
+}
+async function closeServer(server:Server):Promise<void>{
+  if(!server.listening)return;
+  await new Promise<void>((resolve)=>server.close(()=>resolve()));
+}
+
 export async function startProductionApi():Promise<void>{
   const config=readRuntimeConfig();
-  const {server,pool}=await buildProductionApiServer(config);
+  const {server,pool,piSpiWebhook}=await buildProductionApiServer(config);
+  await listenServer(server,config.host,config.port);
+  try{
+    if(piSpiWebhook){
+      await listenServer(piSpiWebhook.server,piSpiWebhook.host,piSpiWebhook.port);
+      piSpiWebhook.startWorker();
+      console.log(`T.Pay PI-SPI mTLS webhook listening on https://${piSpiWebhook.host}:${piSpiWebhook.port}`);
+    }
+  }catch(error){
+    await closeServer(server);
+    await pool.end();
+    throw error;
+  }
   const shutdown=async(signal:string)=>{
-    server.close();
+    await piSpiWebhook?.stopWorker();
+    await Promise.all([
+      closeServer(server),
+      piSpiWebhook?closeServer(piSpiWebhook.server):Promise.resolve()
+    ]);
     await pool.end();
     process.exit(signal==="SIGINT"?130:143);
   };
   process.once("SIGINT",()=>void shutdown("SIGINT"));
   process.once("SIGTERM",()=>void shutdown("SIGTERM"));
-  await new Promise<void>((resolve,reject)=>{
-    server.once("error",reject);
-    server.listen(config.port,config.host,()=>resolve());
-  });
   console.log(`T.Pay API HTTPS listening on https://${config.host}:${config.port}`);
 }
 

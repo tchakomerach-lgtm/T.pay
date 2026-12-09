@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, feat/finance-pi-spi-activation-gates]
   workflow_dispatch:
 permissions:
   contents: read
@@ -65,7 +65,7 @@ jobs:
           ET.parse(manifest)
           print("Verified official T.Pay Family 02 launcher icon and valid AndroidManifest.xml")
           PY
-      - name: Ensure Android plugin repositories include Maven Central
+      - name: Configure resilient Maven Central mirrors
         working-directory: mobile/tpay_flutter
         run: |
           python3 - <<'PY'
@@ -74,26 +74,64 @@ jobs:
 
           settings = Path("android/settings.gradle.kts")
           source = settings.read_text(encoding="utf-8")
-          match = re.search(r"pluginManagement\s*\{[\s\S]*?repositories\s*\{", source)
-          if match is None:
-              raise SystemExit("Flutter Android settings has no pluginManagement.repositories block")
-          block_start = match.end()
-          plugin_end = source.find("\n}", match.start())
-          if plugin_end < 0:
-              raise SystemExit("Unterminated pluginManagement block")
-          plugin_block = source[match.start():plugin_end]
-          additions = []
-          for repository in ("google()", "mavenCentral()", "gradlePluginPortal()"):
-              if repository not in plugin_block:
-                  additions.append("          " + repository)
-          if additions:
-              source = source[:block_start] + "\n" + "\n".join(additions) + source[block_start:]
-              settings.write_text(source, encoding="utf-8")
-          print("Verified plugin repositories: google, mavenCentral, gradlePluginPortal")
+          mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }'
+
+          def add_mirror(block_name, text):
+              match = re.search(rf"{block_name}\s*\{{[\s\S]*?repositories\s*\{{", text)
+              if match is None:
+                  if block_name == "pluginManagement":
+                      raise SystemExit("Flutter Android settings has no pluginManagement.repositories block")
+                  return text
+              start = match.end()
+              depth = 1
+              cursor = start
+              while cursor < len(text) and depth:
+                  if text[cursor] == "{":
+                      depth += 1
+                  elif text[cursor] == "}":
+                      depth -= 1
+                  cursor += 1
+              if depth:
+                  raise SystemExit(f"Unterminated {block_name}.repositories block")
+              block = text[start:cursor-1]
+              if "maven-central.storage-download.googleapis.com/maven2" not in block:
+                  central = re.search(r"^([ \t]*)mavenCentral\(\)", block, re.MULTILINE)
+                  if central:
+                      indent = central.group(1)
+                      block = block[:central.start()] + indent + mirror + "\n" + block[central.start():]
+                  else:
+                      block += "\n          " + mirror + "\n"
+                  text = text[:start] + block + text[cursor-1:]
+              return text
+
+          source = add_mirror("pluginManagement", source)
+          source = add_mirror("dependencyResolutionManagement", source)
+          settings.write_text(source, encoding="utf-8")
+          print("Configured Google-hosted Maven Central mirror before Maven Central in available Gradle repositories.")
           PY
-      - name: Build Android debug APK
+      - name: Build Android debug APK with transient repository retry
         working-directory: mobile/tpay_flutter
-        run: flutter build apk --debug
+        run: |
+          for attempt in 1 2 3; do
+            log="$RUNNER_TEMP/tpay-flutter-gradle-build-$attempt.log"
+            set +e
+            flutter build apk --debug 2>&1 | tee "$log"
+            status=${PIPESTATUS[0]}
+            set -e
+            if [ "$status" -eq 0 ]; then
+              exit 0
+            fi
+            if ! grep -Eq 'status code 429|HTTP 429|status code 5[0-9][0-9]|HTTP 5[0-9][0-9]' "$log"; then
+              echo "Flutter/Gradle build failed for a non-transient reason; not retrying."
+              exit "$status"
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "Transient Maven repository throttling detected (attempt $attempt/3); retrying after backoff."
+              sleep $((attempt * 20))
+            fi
+          done
+          echo "Gradle dependency repositories remained throttled after three attempts."
+          exit 1
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: TPay-Flutter-debug

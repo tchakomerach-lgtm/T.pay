@@ -7,6 +7,8 @@ const files=[
   ".github/workflows/android.yml",
   ".github/workflows/terrain-certification.yml",
   "apps/api-server/src/main.ts",
+  "apps/api-server/src/pi-spi-webhook-runtime.ts",
+  "migrations/145_pi_spi_webhook_route_registry.sql",
   "packages/education/src/education-http.ts",
   "apps/education-web/vite.config.ts",
   "android/tpay-shell/app/src/main/AndroidManifest.xml",
@@ -30,6 +32,18 @@ const forbidden=[
 
 const required=[
   ["apps/api-server/src/main.ts",/TPAY_DATABASE_TLS_REQUIRED/,"DATABASE_TLS_FAIL_CLOSED"],
+  ["apps/api-server/src/pi-spi-webhook-runtime.ts",/TPAY_PI_SPI_WEBHOOK_ENABLED !== ["']true["']/,"PI_SPI_WEBHOOK_DISABLED_BY_DEFAULT"],
+  ["apps/api-server/src/pi-spi-webhook-runtime.ts",/PI_SPI_WEBHOOK_PRODUCTION_ACTIVATION_REQUIRED/,"PI_SPI_WEBHOOK_PRODUCTION_EVIDENCE_REQUIRED"],
+  ["apps/api-server/src/pi-spi-webhook-runtime.ts",/PI_SPI_RUNTIME_DATABASE_ROLE_MUST_NOT_BYPASS_RLS/,"PI_SPI_RUNTIME_RLS_ROLE_REQUIRED"],
+  ["apps/api-server/src/pi-spi-webhook-runtime.ts",/PI_SPI_RUNTIME_DATABASE_PRIVILEGES_INCOMPLETE/,"PI_SPI_RUNTIME_DB_LEAST_PRIVILEGE_REQUIRED"],
+  ["apps/api-server/src/pi-spi-webhook-runtime.ts",/createPiSpiWebhookIngressServer/,"PI_SPI_MTLS_INGRESS_REQUIRED"],
+  ["migrations/145_pi_spi_webhook_route_registry.sql",/SECURITY DEFINER[\s\S]*?SET search_path = pg_catalog, public/,"PI_SPI_ROUTE_SECURITY_DEFINER_SEARCH_PATH_REQUIRED"],
+  ["migrations/145_pi_spi_webhook_route_registry.sql",/REVOKE ALL ON public\.pi_spi_webhook_route_identities FROM PUBLIC/,"PI_SPI_ROUTE_IDENTITIES_PRIVATE"],
+  ["migrations/145_pi_spi_webhook_route_registry.sql",/REVOKE ALL ON public\.pi_spi_webhook_route_keys FROM PUBLIC/,"PI_SPI_ROUTE_KEYS_PRIVATE"],
+  ["migrations/145_pi_spi_webhook_route_registry.sql",/CREATE ROLE tpay_pi_spi_route_owner NOLOGIN NOSUPERUSER NOBYPASSRLS/,"PI_SPI_ROUTE_OWNER_RESTRICTED"],
+  ["migrations/145_pi_spi_webhook_route_registry.sql",/GRANT REFERENCES ON public\.organizations TO tpay_pi_spi_route_owner/,"PI_SPI_ROUTE_OWNER_FK_PERMISSION_REQUIRED"],
+  ["migrations/145_pi_spi_webhook_route_registry.sql",/NOLOGIN NOSUPERUSER NOBYPASSRLS/,"PI_SPI_ROUTE_ROLE_RESTRICTED"],
+
   ["migrations/047_tpay_vault_fortress.sql",/CREATE TABLE IF NOT EXISTS tpay_vaults/,"VAULT_SCHEMA_REQUIRED"],
   ["migrations/047_tpay_vault_fortress.sql",/ENABLE ROW LEVEL SECURITY/,"VAULT_RLS_REQUIRED"],
   ["migrations/047_tpay_vault_fortress.sql",/FORCE ROW LEVEL SECURITY/,"VAULT_FORCE_RLS_REQUIRED"],

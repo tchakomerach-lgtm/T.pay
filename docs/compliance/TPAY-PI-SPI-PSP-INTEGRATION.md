@@ -81,6 +81,45 @@ Les URL sandbox et exemples de payload suivent le portail développeur BCEAO pub
 - Pilote plafonné par organisation et partenaire, puis activé par approbation humaine.
 - T.Pay ne doit pas se présenter comme établissement de paiement sans agrément applicable.
 
+## Registre de routage webhook multi-organisation
+
+La migration 145 ajoute deux tables internes de routage PI-SPI : une identité stable et des clés de résolution versionnées. Aucun identifiant brut du fournisseur n'est stocké. L'identité utilise un HMAC-SHA256 stable de `participantId + transactionId`; chaque version de clé de routage utilise un HMAC distinct. Chaque secret doit faire au moins 32 octets. La réservation de la tentative et l'enregistrement de l'identité et de sa clé doivent appartenir à la même transaction PostgreSQL.
+
+Le registre n'est volontairement pas exposé par RLS tenant : c'est un index de routage transversal strictement interne, protégé autrement. Les deux tables n'accordent aucun accès direct à `PUBLIC` ni au rôle runtime. Trois fonctions `SECURITY DEFINER` à `search_path` fixe réalisent l'enregistrement, la résolution et l'énumération des organisations pour le worker; elles vérifient l'appartenance de `session_user` au groupe non connectable `tpay_pi_spi_route_access`. Une collision d'identité stable entre organisations déclenche une erreur et annule la transaction. Plusieurs versions de clés peuvent être maintenues simultanément pendant une rotation, sans permettre à une même transaction de changer d'organisation.
+
+**Provisionnement obligatoire avant runtime :**
+1. Le compte de migration doit pouvoir créer les rôles `tpay_pi_spi_route_owner` et `tpay_pi_spi_route_access`, et disposer du droit de créer des objets dans le schéma `public`. Le rôle owner est `NOLOGIN NOSUPERUSER NOBYPASSRLS`; les fonctions `SECURITY DEFINER` lui appartiennent, jamais au superuser de migration. Il ne reçoit sur `organizations` que le privilège `REFERENCES` nécessaire à la clé étrangère du registre. À défaut, un DBA préprovisionne ces deux rôles, accorde l'appartenance du compte de migration au rôle owner, puis configure les droits de schéma et le privilège `REFERENCES` avant d'exécuter la migration.
+2. Le DBA doit accorder ce groupe au rôle de connexion dédié au service PI-SPI, jamais à un rôle utilisateur applicatif général.
+3. Le rôle runtime doit rester `NOSUPERUSER NOBYPASSRLS`; il ne reçoit que l'exécution des deux fonctions, pas de lecture directe du registre.
+4. Injecter un keyring HMAC versionné dans le gestionnaire de secrets. Conserver les anciennes versions actives jusqu'à expiration/archivage contrôlé de tous les routages qui en dépendent.
+5. Exécuter les tests PostgreSQL de migration, collision, résolution et refus d'accès direct avant activation.
+
+Cette migration et ces fonctions ne raccordent pas, à elles seules, le listener mTLS au processus API. Le provisionnement des rôles, des secrets, des certificats et du worker reste une étape opérationnelle distincte.
+
+## Runtime PI-SPI optionnel
+
+Le composition root `apps/api-server/src/pi-spi-webhook-runtime.ts` est maintenant raccordé au démarrage de l'API. Il reste désactivé par défaut. Quand `TPAY_PI_SPI_WEBHOOK_ENABLED=true`, le démarrage échoue si les preuves, certificats, droits SQL ou secrets nécessaires manquent; aucun mode dégradé ne démarre le listener sans authentification.
+
+Variables opérationnelles attendues dans le gestionnaire de secrets et la configuration de déploiement :
+- `TPAY_PI_SPI_WEBHOOK_ENABLED=true`, `TPAY_PI_SPI_WEBHOOK_HOST`, `TPAY_PI_SPI_WEBHOOK_PORT`.
+- `TPAY_PI_SPI_WEBHOOK_TLS_KEY_FILE`, `TPAY_PI_SPI_WEBHOOK_TLS_CERT_FILE`, `TPAY_PI_SPI_WEBHOOK_TLS_CA_FILE`.
+- `PI_SPI_WEBHOOK_SECRET` (minimum 32 octets) et `PI_SPI_WEBHOOK_CERTIFICATE_ALLOWLIST_JSON` (empreinte SHA-256 du certificat client vers l'identifiant du participant).
+- `PI_SPI_ROUTE_KEYRING_JSON` et `PI_SPI_ROUTE_CURRENT_KEY_VERSION` (clés HMAC de routage versionnées, minimum 32 octets), plus `PI_SPI_ROUTE_IDENTITY_KEY` (clé HMAC stable d'identité, minimum 32 octets, à conserver lors des rotations).
+- `PI_SPI_ENVIRONMENT=production`, `PI_SPI_ACTIVATION_STATE=PRODUCTION`, `PI_SPI_CONTRACT_VERSION`, `PI_SPI_API_BUSINESS_SPEC_SHA256`, `PI_SPI_CONTRACT_EFFECTIVE_AT`, et éventuellement `PI_SPI_CONTRACT_EXPIRES_AT`.
+- Les variables de transport sortant déjà définies dans le dossier : `PI_SPI_API_BASE_URL`, `PI_SPI_TOKEN_URL`, `PI_SPI_CLIENT_ID`, `PI_SPI_CLIENT_SECRET`, `PI_SPI_API_KEY`, `PI_SPI_ACCOUNT_NUMBER`, `PI_SPI_PARTICIPANT_ID`, `PI_SPI_CLIENT_CERT_PEM`, `PI_SPI_CLIENT_KEY_PEM`, `PI_SPI_CA_CERT_PEM`, chemins API homologués.
+- `PI_SPI_WEBHOOK_CERTIFICATE_ALLOWLIST_JSON` ne peut associer que le participant configuré pour ce premier runtime; un second participant exige une configuration de transport distincte et validée.
+
+Au démarrage, le runtime vérifie que le rôle PostgreSQL n'est ni superuser ni `BYPASSRLS`, qu'il possède les droits strictement nécessaires sur les tentatives, l'inbox et les preuves de callback, et qu'il appartient au groupe `tpay_pi_spi_route_access`. Le worker traite les organisations enregistrées par le registre HMAC et utilise des clients transactionnels isolés; l'arrêt du processus arrête le worker puis ferme les deux listeners et le pool.
+
+Le runtime de code est intégré, mais il n'est pas activé dans cet environnement : aucun certificat participant, secret HMAC/webhook, compte contractuel, clé API ou procès-verbal de recette réel n'a été fourni ici. **Ne pas définir le feature flag en production avant provisionnement et recette sandbox authentifiée.**
+
+### Gate restant : exécution sortante depuis le Financial Core
+
+`PiSpiPaymentExecutionService` existe et exige un `PaymentIntent` déjà approuvé, mais il n'est pas encore exposé par une route HTTP authentifiée dans `apps/api-server/src/main.ts`. Le serveur principal monte actuellement les routes École/Tontine; il ne récupère pas encore un PaymentIntent approuvé depuis le Financial Core, ne résout pas l'alias bénéficiaire depuis un mapping serveur contrôlé et ne transmet pas une commande de paiement à ce service.
+
+En conséquence, le listener webhook et son worker sont maintenant composés dans le runtime, mais **aucun flux de paiement client complet n'est encore activable**. Le registre de routage restera vide tant qu'une réservation d'essai n'est pas créée par le flux sortant autorisé. La prochaine tranche doit relier un endpoint financier authentifié au Financial Core, vérifier les permissions `finance.initiate` / `finance.approve`, charger l'intention depuis la base (jamais depuis le corps client), résoudre les alias côté serveur, réserver l'idempotency key, puis appeler `PiSpiPaymentExecutionService`. Le Ledger reste exclusivement écrit par Financial Core après callback signé et statut fournisseur autoritaire.
+
+
 ## État GitHub de cette brique
 
 La branche ajoute :

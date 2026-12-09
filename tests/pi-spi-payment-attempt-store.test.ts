@@ -18,6 +18,7 @@ const row = (overrides: Partial<Row> = {}): Row => ({
   amount_minor: "5000", currency: "XOF", status: "created", provider_reference: null, end_to_end_id: null, provider_status: null,
   ...overrides,
 });
+const routeRegistry = { registerWithinTransaction: async () => undefined };
 const input = {
   organizationId: "org-1", paymentIntentId: "intent-1", participantId: "bdm-tg",
   transactionId: "TPAY-001", idempotencyKey: "idem-001", requestHash: "a".repeat(64),
@@ -30,11 +31,28 @@ test("PI-SPI attempt reservation binds organization and persists before provider
     () => ({ rows: [row()], rowCount: 1 }),
     () => ({ rows: [], rowCount: 0 }),
   ]);
-  const result = await new PostgresPiSpiPaymentAttemptStore(db).reserve(input);
+  const result = await new PostgresPiSpiPaymentAttemptStore(db, routeRegistry).reserve(input);
   assert.equal(result.replayed, false);
   assert.equal(result.attempt.status, "created");
   assert.equal(db.calls[1]?.sql.includes("set_config('tpay.organization_id'"), true);
   assert.equal(db.calls[2]?.sql.includes("ON CONFLICT (organization_id,idempotency_key) DO NOTHING"), true);
+  assert.equal(db.calls.at(-1)?.sql, "COMMIT");
+});
+test("PI-SPI attempt reservation registers its webhook route before commit", async () => {
+  const db = new FakeDb([
+    () => ({ rows: [], rowCount: 0 }),
+    () => ({ rows: [], rowCount: 0 }),
+    () => ({ rows: [row()], rowCount: 1 }),
+    () => ({ rows: [], rowCount: 0 }),
+  ]);
+  const registered: unknown[] = [];
+  const registrar = { registerWithinTransaction: async (value: unknown) => { registered.push(value); } };
+  await new PostgresPiSpiPaymentAttemptStore(db, registrar).reserve(input);
+  assert.deepEqual(registered, [{
+    organizationId: input.organizationId,
+    participantId: input.participantId,
+    transactionId: input.transactionId,
+  }]);
   assert.equal(db.calls.at(-1)?.sql, "COMMIT");
 });
 test("PI-SPI same idempotency key and same payload returns existing attempt", async () => {
@@ -45,7 +63,7 @@ test("PI-SPI same idempotency key and same payload returns existing attempt", as
     () => ({ rows: [row()], rowCount: 1 }),
     () => ({ rows: [], rowCount: 0 }),
   ]);
-  const result = await new PostgresPiSpiPaymentAttemptStore(db).reserve(input);
+  const result = await new PostgresPiSpiPaymentAttemptStore(db, routeRegistry).reserve(input);
   assert.equal(result.replayed, true);
   assert.equal(result.attempt.id, "attempt-1");
   assert.equal(db.calls[3]?.sql.includes("FOR UPDATE"), true);
@@ -58,7 +76,7 @@ test("PI-SPI idempotency key cannot be reused with another payload", async () =>
     () => ({ rows: [row({ request_hash: "b".repeat(64) })], rowCount: 1 }),
     () => ({ rows: [], rowCount: 0 }),
   ]);
-  await assert.rejects(() => new PostgresPiSpiPaymentAttemptStore(db).reserve(input), /PI_SPI_IDEMPOTENCY_CONFLICT/);
+  await assert.rejects(() => new PostgresPiSpiPaymentAttemptStore(db, routeRegistry).reserve(input), /PI_SPI_IDEMPOTENCY_CONFLICT/);
   assert.equal(db.calls.at(-1)?.sql, "ROLLBACK");
 });
 test("PI-SPI provider confirmation is persisted as evidence and never writes the ledger", async () => {
@@ -72,7 +90,7 @@ test("PI-SPI provider confirmation is persisted as evidence and never writes the
     participantId: "bdm-tg", providerReference: "E2E-001", transactionId: "TPAY-001",
     endToEndId: "E2E-001", status: "confirmed", observedAt: "2026-12-09T00:00:00.000Z",
   };
-  const result = await new PostgresPiSpiPaymentAttemptStore(db).recordProviderResult({
+  const result = await new PostgresPiSpiPaymentAttemptStore(db, routeRegistry).recordProviderResult({
     organizationId: "org-1", participantId: "bdm-tg", transactionId: "TPAY-001", result: providerResult, now: "2026-12-09T00:00:01.000Z",
   });
   assert.equal(result.status, "provider_confirmed");
@@ -85,7 +103,7 @@ test("PI-SPI result context mismatch is rejected before database mutation", asyn
     participantId: "wrong-participant", providerReference: "ref", transactionId: "TPAY-001",
     status: "pending", observedAt: "2026-12-09T00:00:00.000Z",
   };
-  await assert.rejects(() => new PostgresPiSpiPaymentAttemptStore(db).recordProviderResult({
+  await assert.rejects(() => new PostgresPiSpiPaymentAttemptStore(db, routeRegistry).recordProviderResult({
     organizationId: "org-1", participantId: "bdm-tg", transactionId: "TPAY-001", result, now: input.now,
   }), /PI_SPI_PROVIDER_RESULT_CONTEXT_MISMATCH/);
   assert.equal(db.calls.length, 0);
