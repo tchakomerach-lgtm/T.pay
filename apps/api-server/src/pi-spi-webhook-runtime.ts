@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import pg, { type Pool, type PoolClient, type QueryResultRow } from "pg";
+import { type Pool, type PoolClient, type QueryResultRow } from "pg";
 import { PiSpiBusinessGateway, type PiSpiBusinessContractEvidence } from "../../../packages/finance/src/pi-spi-business.js";
 import {
   createPiSpiApiBusinessConfigFromEnv,
@@ -56,6 +56,11 @@ function parsePort(value: string | undefined, fallback: number): number {
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("PI_SPI_WEBHOOK_PORT_INVALID");
   return port;
 }
+function parseBodyLimit(value: string | undefined): number {
+  const limit = Number(value ?? "1048576");
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1_048_576) throw new Error("PI_SPI_WEBHOOK_BODY_LIMIT_INVALID");
+  return limit;
+}
 
 class PiSpiRuntimeTransactionClient {
   private client: PoolClient | undefined;
@@ -68,7 +73,7 @@ class PiSpiRuntimeTransactionClient {
     if (!this.client) this.client = await this.pool.connect();
     try {
       const result = await this.client.query<Row>(sql, values);
-      const command = sql.trim().replace(/;+\\s*$/, "").split(/\\s+/)[0]?.toUpperCase();
+      const command = sql.trim().replace(/;+\s*$/, "").split(/\s+/)[0]?.toUpperCase();
       if (command === "COMMIT" || command === "ROLLBACK") {
         this.client.release();
         this.client = undefined;
@@ -217,7 +222,7 @@ export async function buildPiSpiWebhookRuntime(
     {
       webhookSecret,
       trustedCertificateParticipants,
-      maxBodyBytes: parsePort(env.PI_SPI_WEBHOOK_MAX_BODY_BYTES, 1_048_576),
+      maxBodyBytes: parseBodyLimit(env.PI_SPI_WEBHOOK_MAX_BODY_BYTES),
     },
     {
       createInbox: () => new PostgresPiSpiWebhookInbox(new PiSpiRuntimeTransactionClient(pool)),
@@ -250,7 +255,7 @@ export async function buildPiSpiWebhookRuntime(
       await task;
     } catch {
       // Do not log provider payloads, credentials, certificates or SQL parameters.
-      process.stderr.write("PI_SPI_WEBHOOK_WORKER_TICK_FAILED\\n");
+      process.stderr.write("PI_SPI_WEBHOOK_WORKER_TICK_FAILED\n");
     } finally {
       if (inFlight === task) inFlight = undefined;
       if (!stopped) timer = setTimeout(() => { void tick(); }, 1_000);
