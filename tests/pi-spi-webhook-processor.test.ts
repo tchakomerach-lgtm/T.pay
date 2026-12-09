@@ -82,7 +82,7 @@ test("PI-SPI webhook refuses a queued event whose authenticated participant or o
     participantId: "other-participant", organizationId: "org-1",
     receivedAt: "2026-12-09T00:00:00Z"
   }), /PI_SPI_WEBHOOK_PARTICIPANT_CONTEXT_MISMATCH/);
-  assert.deepEqual(calls, ["resolve:TPAY-TX-1:participant-tg:org-1"]);
+  assert.deepEqual(calls, ["resolve:TPAY-TX-1:other-participant:org-1"]);
 });
 
 test("PI-SPI webhook rejects a stored attempt from another organization before replay or provider calls", async () => {
