@@ -127,6 +127,17 @@ test("PI-SPI webhook inbox enforces FORCE RLS for a non-BYPASSRLS runtime role",
       "code" in directRouteRead && (directRouteRead as { code: string }).code === "42501",
       "runtime route role must not read the global route table directly");
     await owner.query("ROLLBACK TO SAVEPOINT route_table_direct_read");
+    await owner.query("SAVEPOINT route_key_table_direct_read");
+    let directRouteKeyRead: unknown;
+    try {
+      await owner.query("SELECT route_key_hmac FROM public.pi_spi_webhook_route_keys");
+    } catch (error) {
+      directRouteKeyRead = error;
+    }
+    assert.ok(directRouteKeyRead && typeof directRouteKeyRead === "object" &&
+      "code" in directRouteKeyRead && (directRouteKeyRead as { code: string }).code === "42501",
+      "runtime route role must not read versioned route keys directly");
+    await owner.query("ROLLBACK TO SAVEPOINT route_key_table_direct_read");
 
     const withoutContext = await owner.query("SELECT id FROM pi_spi_webhook_inbox");
     assert.equal(withoutContext.rowCount, 0, "missing organization context must fail closed");
