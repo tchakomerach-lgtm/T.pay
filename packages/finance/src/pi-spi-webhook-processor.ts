@@ -10,7 +10,7 @@ export interface PiSpiWebhookPaymentContext {
 }
 export interface PiSpiWebhookProcessorDependencies {
   readonly replayStore: PostgresProviderReplayStore;
-  readonly resolveContext: (transactionId: string) => Promise<PiSpiWebhookPaymentContext>;
+  readonly resolveContext: (input: { transactionId: string; participantId: string; organizationId: string }) => Promise<PiSpiWebhookPaymentContext>;
   readonly createGateway: (context: PiSpiWebhookPaymentContext) => PiSpiBusinessGateway;
   readonly createAttemptStore: (context: PiSpiWebhookPaymentContext) => PostgresPiSpiPaymentAttemptStore;
 }
@@ -63,7 +63,11 @@ export class PiSpiWebhookProcessor {
 
     // Organization and participant are resolved from T.Pay's own payment-attempt row,
     // never accepted from webhook JSON or a client-supplied tenant identifier.
-    const context = await this.dependencies.resolveContext(transactionId);
+    const context = await this.dependencies.resolveContext({
+      transactionId,
+      participantId: input.participantId,
+      organizationId: input.organizationId,
+    });
     if (!context.organizationId || !context.participantId) throw new Error("PI_SPI_WEBHOOK_CONTEXT_NOT_FOUND");
     // Bind the queued event to the exact mTLS participant and tenant resolved at ingress.
     // This prevents a valid participant from probing or advancing another participant's txId.
