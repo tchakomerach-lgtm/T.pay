@@ -32,7 +32,6 @@ export class PiSpiPaymentExecutionService {
     const intent = input.intent;
     if (intent.state !== "approved") throw new Error("PI_SPI_PAYMENT_INTENT_NOT_APPROVED");
     if (intent.currency !== "XOF" || intent.amountMinor <= 0n) throw new Error("PI_SPI_PAYMENT_INTENT_AMOUNT_INVALID");
-    if (!input.organizationId && !intent.organizationId) throw new Error("PI_SPI_ORGANIZATION_REQUIRED");
     if (!input.participantId || !input.transactionId || !input.payeeAlias) throw new Error("PI_SPI_PAYMENT_ROUTE_INCOMPLETE");
 
     const command: PiSpiPaymentCommand = {
