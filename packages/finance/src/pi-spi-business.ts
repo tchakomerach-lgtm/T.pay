@@ -21,7 +21,7 @@ export interface PiSpiPaymentCommand {
   readonly currency: "XOF";
   readonly payerAlias?: string;
   readonly payeeAlias: string;
-  readonly endToEndId: string;
+  readonly transactionId: string;
   readonly remittanceInformation?: string;
 }
 export interface PiSpiPaymentRequestCommand {
@@ -31,12 +31,13 @@ export interface PiSpiPaymentRequestCommand {
   readonly currency: "XOF";
   readonly payerAlias: string;
   readonly payeeAlias: string;
-  readonly endToEndId: string;
+  readonly transactionId: string;
 }
 export interface PiSpiPaymentResult {
   readonly participantId: string;
   readonly providerReference: string;
-  readonly endToEndId: string;
+  readonly transactionId: string;
+  readonly endToEndId?: string;
   readonly status: "accepted" | "pending" | "confirmed" | "rejected" | "unknown";
   readonly observedAt: string;
 }
@@ -58,7 +59,7 @@ export interface PiSpiBusinessTransport {
   sendPayment(command: PiSpiPaymentCommand): Promise<PiSpiPaymentResult>;
   requestPayment(command: PiSpiPaymentRequestCommand): Promise<PiSpiPaymentResult>;
   sendBulkPayments(commands: readonly PiSpiPaymentCommand[], batchIdempotencyKey: string): Promise<readonly PiSpiPaymentResult[]>;
-  getPaymentStatus(endToEndId: string): Promise<PiSpiPaymentResult>;
+  getPaymentStatus(transactionId: string): Promise<PiSpiPaymentResult>;
 }
 const STATES: readonly PiSpiActivationState[] = ["DISCOVERY", "CONTRACT_PENDING", "CONTRACT_REGISTERED", "SANDBOX_VALIDATED", "PILOT", "PRODUCTION"];
 const SHA256 = /^[a-f0-9]{64}$/i;
@@ -84,14 +85,15 @@ function assertPayment(command: PiSpiPaymentCommand, organizationId: string): vo
   if (command.organizationId !== organizationId) throw new Error("PI_SPI_TENANT_MISMATCH");
   if (command.currency !== "XOF" || command.amountMinor <= 0n) throw new Error("PI_SPI_AMOUNT_OR_CURRENCY_INVALID");
   assertId(command.idempotencyKey, "PI_SPI_IDEMPOTENCY_KEY_INVALID");
-  assertId(command.endToEndId, "PI_SPI_END_TO_END_ID_INVALID");
+  assertId(command.transactionId, "PI_SPI_TRANSACTION_ID_INVALID");
   assertId(command.payeeAlias, "PI_SPI_PAYEE_ALIAS_INVALID");
   if (command.payerAlias) assertId(command.payerAlias, "PI_SPI_PAYER_ALIAS_INVALID");
 }
-function assertPaymentResult(result: PiSpiPaymentResult, participantId: string, expectedEndToEndId: string): void {
+function assertPaymentResult(result: PiSpiPaymentResult, participantId: string, expectedTransactionId: string): void {
   if (result.participantId !== participantId) throw new Error("PI_SPI_PARTICIPANT_MISMATCH");
   assertId(result.providerReference, "PI_SPI_PROVIDER_REFERENCE_INVALID");
-  if (result.endToEndId !== expectedEndToEndId) throw new Error("PI_SPI_END_TO_END_MISMATCH");
+  if (result.transactionId !== expectedTransactionId) throw new Error("PI_SPI_TRANSACTION_ID_MISMATCH");
+  if (result.endToEndId !== undefined) assertId(result.endToEndId, "PI_SPI_END_TO_END_ID_INVALID");
   if (!(PAYMENT_STATUSES as readonly string[]).includes(result.status)) throw new Error("PI_SPI_STATUS_INVALID");
   if (!Number.isFinite(Date.parse(result.observedAt))) throw new Error("PI_SPI_OBSERVED_AT_INVALID");
 }
@@ -116,14 +118,14 @@ export class PiSpiBusinessGateway {
   async sendPayment(command: PiSpiPaymentCommand): Promise<PiSpiPaymentResult> {
     assertPayment(command, this.organizationId);
     const result = await this.transport.sendPayment(command);
-    assertPaymentResult(result, this.evidence.participantId, command.endToEndId);
+    assertPaymentResult(result, this.evidence.participantId, command.transactionId);
     return result;
   }
   async requestPayment(command: PiSpiPaymentRequestCommand): Promise<PiSpiPaymentResult> {
     if (command.organizationId !== this.organizationId) throw new Error("PI_SPI_TENANT_MISMATCH");
     if (command.currency !== "XOF" || command.amountMinor <= 0n) throw new Error("PI_SPI_AMOUNT_OR_CURRENCY_INVALID");
     assertId(command.idempotencyKey, "PI_SPI_IDEMPOTENCY_KEY_INVALID");
-    assertId(command.endToEndId, "PI_SPI_END_TO_END_ID_INVALID");
+    assertId(command.transactionId, "PI_SPI_TRANSACTION_ID_INVALID");
     assertId(command.payerAlias, "PI_SPI_PAYER_ALIAS_INVALID");
     assertId(command.payeeAlias, "PI_SPI_PAYEE_ALIAS_INVALID");
     const result = await this.transport.requestPayment(command);
@@ -143,10 +145,10 @@ export class PiSpiBusinessGateway {
     });
     return results;
   }
-  async getPaymentStatus(endToEndId: string): Promise<PiSpiPaymentResult> {
-    assertId(endToEndId, "PI_SPI_END_TO_END_ID_INVALID");
-    const result = await this.transport.getPaymentStatus(endToEndId);
-    assertPaymentResult(result, this.evidence.participantId, endToEndId);
+  async getPaymentStatus(transactionId: string): Promise<PiSpiPaymentResult> {
+    assertId(transactionId, "PI_SPI_TRANSACTION_ID_INVALID");
+    const result = await this.transport.getPaymentStatus(transactionId);
+    assertPaymentResult(result, this.evidence.participantId, transactionId);
     return result;
   }
   assertProductionEnabled(): void {
