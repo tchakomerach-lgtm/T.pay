@@ -77,6 +77,8 @@ export class PostgresPiSpiWebhookInbox {
     required(input.organizationId, "PI_SPI_INBOX_ORGANIZATION_REQUIRED");
     required(input.workerId, "PI_SPI_INBOX_WORKER_REQUIRED");
     const leaseSeconds = input.leaseSeconds ?? 60;
+    // A fresh fencing token per claim prevents a stale execution from completing after lease takeover.
+    const leaseOwner = input.workerId + ":" + randomUUID();
     if (!Number.isInteger(leaseSeconds) || leaseSeconds < 10 || leaseSeconds > 900) throw new Error("PI_SPI_INBOX_LEASE_INVALID");
     await this.db.query("BEGIN");
     try {
@@ -90,7 +92,7 @@ export class PostgresPiSpiWebhookInbox {
         " lease_until=$2::timestamptz + ($4::text || ' seconds')::interval,attempts=i.attempts+1,updated_at=$2::timestamptz " +
         " FROM candidate c WHERE i.id=c.id " +
         " RETURNING i.id,i.organization_id,i.participant_id,i.event_id,i.transaction_id,i.raw_payload,i.signature_header,i.attempts,i.lease_owner",
-        [input.organizationId, input.now, input.workerId, leaseSeconds]
+        [input.organizationId, input.now, leaseOwner, leaseSeconds]
       );
       const row = result.rows[0];
       await this.db.query("COMMIT");
