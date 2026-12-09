@@ -113,6 +113,13 @@ Au démarrage, le runtime vérifie que le rôle PostgreSQL n'est ni superuser ni
 
 Le runtime de code est intégré, mais il n'est pas activé dans cet environnement : aucun certificat participant, secret HMAC/webhook, compte contractuel, clé API ou procès-verbal de recette réel n'a été fourni ici. **Ne pas définir le feature flag en production avant provisionnement et recette sandbox authentifiée.**
 
+### Gate restant : exécution sortante depuis le Financial Core
+
+`PiSpiPaymentExecutionService` existe et exige un `PaymentIntent` déjà approuvé, mais il n'est pas encore exposé par une route HTTP authentifiée dans `apps/api-server/src/main.ts`. Le serveur principal monte actuellement les routes École/Tontine; il ne récupère pas encore un PaymentIntent approuvé depuis le Financial Core, ne résout pas l'alias bénéficiaire depuis un mapping serveur contrôlé et ne transmet pas une commande de paiement à ce service.
+
+En conséquence, le listener webhook et son worker sont maintenant composés dans le runtime, mais **aucun flux de paiement client complet n'est encore activable**. Le registre de routage restera vide tant qu'une réservation d'essai n'est pas créée par le flux sortant autorisé. La prochaine tranche doit relier un endpoint financier authentifié au Financial Core, vérifier les permissions `finance.initiate` / `finance.approve`, charger l'intention depuis la base (jamais depuis le corps client), résoudre les alias côté serveur, réserver l'idempotency key, puis appeler `PiSpiPaymentExecutionService`. Le Ledger reste exclusivement écrit par Financial Core après callback signé et statut fournisseur autoritaire.
+
+
 ## État GitHub de cette brique
 
 La branche ajoute :
