@@ -73,6 +73,14 @@ export class PostgresPiSpiWebhookRouteRegistry {
     );
   }
 
+  /** Lists only organizations with registered routes for the trusted inbox worker scheduler. */
+  async listOrganizations(): Promise<readonly string[]> {
+    const result = await this.db.query<{ organization_id: string }>(
+      "SELECT organization_id::text AS organization_id FROM public.list_pi_spi_webhook_route_organizations()",
+    );
+    return [...new Set(result.rows.map((row) => row.organization_id).filter((value) => typeof value === "string" && value.length > 0))];
+  }
+
   /** Returns null for unknown routes and rejects conflicting key-version mappings. */
   async resolveOrganization(participantId: string, transactionId: string): Promise<string | null> {
     this.validate({ organizationId: "00000000-0000-0000-0000-000000000000", participantId, transactionId });
