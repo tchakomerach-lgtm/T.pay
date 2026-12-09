@@ -21,6 +21,7 @@ test("PI-SPI route registry requires a non-empty versioned HMAC keyring", () => 
   assert.throws(() => new PostgresPiSpiWebhookRouteRegistry(new FakeDb(), [], "v1", identitySecret), /PI_SPI_ROUTE_KEYRING_EMPTY/);
   assert.throws(() => new PostgresPiSpiWebhookRouteRegistry(new FakeDb(), [{ version: "v1", secret: "short" }], "v1", identitySecret), /PI_SPI_ROUTE_KEY_TOO_SHORT/);
   assert.throws(() => new PostgresPiSpiWebhookRouteRegistry(new FakeDb(), [...keys], "missing", identitySecret), /PI_SPI_ROUTE_CURRENT_KEY_MISSING/);
+  assert.throws(() => new PostgresPiSpiWebhookRouteRegistry(new FakeDb(), [...keys], "v2", "short"), /PI_SPI_ROUTE_IDENTITY_KEY_TOO_SHORT/);
 });
 
 test("PI-SPI route registration uses a keyed digest and can be enlisted in the attempt transaction", async () => {
