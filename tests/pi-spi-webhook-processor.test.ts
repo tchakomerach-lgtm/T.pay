@@ -76,7 +76,7 @@ test("PI-SPI webhook propagates status query failure without trusting callback a
 });
 
 test("PI-SPI webhook refuses a queued event whose authenticated participant or organization differs from the stored attempt", async () => {
-  const { processor, calls } = makeProcessor();
+  const { processor, calls } = makeProcessor({ context: { participantId: "participant-tg" } });
   await assert.rejects(() => processor.process({
     rawBody, signatureHeader: signature, eventId: "evt-001",
     participantId: "other-participant", organizationId: "org-1",
