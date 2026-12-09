@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { PaymentIntent } from "./payment-intent.js";
 import type { PiSpiBusinessGateway, PiSpiPaymentCommand, PiSpiPaymentResult } from "./pi-spi-business.js";
 import type { PostgresPiSpiPaymentAttemptStore, PiSpiPaymentAttempt } from "./pi-spi-payment-attempt-store.js";
@@ -33,6 +34,11 @@ export class PiSpiPaymentExecutionService {
     if (intent.state !== "approved") throw new Error("PI_SPI_PAYMENT_INTENT_NOT_APPROVED");
     if (intent.currency !== "XOF" || intent.amountMinor <= 0n) throw new Error("PI_SPI_PAYMENT_INTENT_AMOUNT_INVALID");
     if (!input.participantId || !input.transactionId || !input.payeeAlias) throw new Error("PI_SPI_PAYMENT_ROUTE_INCOMPLETE");
+    if (input.participantId !== this.gateway.participantId) throw new Error("PI_SPI_PARTICIPANT_CONTEXT_MISMATCH");
+    const identifier = /^[A-Za-z0-9._:-]{1,200}$/;
+    if (!identifier.test(input.transactionId) || !identifier.test(input.payeeAlias) || (input.payerAlias && !identifier.test(input.payerAlias))) {
+      throw new Error("PI_SPI_PAYMENT_ROUTE_IDENTIFIER_INVALID");
+    }
 
     const command: PiSpiPaymentCommand = {
       organizationId: intent.organizationId,
@@ -44,13 +50,24 @@ export class PiSpiPaymentExecutionService {
       transactionId: input.transactionId,
       ...(input.remittanceInformation ? { remittanceInformation: input.remittanceInformation } : {}),
     };
+    const requestHash = createHash("sha256").update(JSON.stringify({
+      paymentIntentId: intent.id,
+      organizationId: intent.organizationId,
+      participantId: input.participantId,
+      transactionId: input.transactionId,
+      payerAlias: input.payerAlias ?? null,
+      payeeAlias: input.payeeAlias,
+      amountMinor: intent.amountMinor.toString(),
+      currency: intent.currency,
+      remittanceInformation: input.remittanceInformation ?? null,
+    })).digest("hex");
     const reservation = await this.attempts.reserve({
       organizationId: intent.organizationId,
       paymentIntentId: intent.id,
       participantId: input.participantId,
       transactionId: input.transactionId,
       idempotencyKey: intent.idempotencyKey,
-      requestHash: intent.payloadHash,
+      requestHash,
       amountMinor: intent.amountMinor,
       currency: "XOF",
       now: input.now,
