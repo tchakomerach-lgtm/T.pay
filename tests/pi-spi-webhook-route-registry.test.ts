@@ -29,7 +29,7 @@ test("PI-SPI route registration uses a keyed digest and can be enlisted in the a
     organizationId: "org-1", participantId: "participant-tg", transactionId: "TPAY-TX-1",
   });
   const expected = createHmac("sha256", "b".repeat(32))
-    .update("T.PAY:PI-SPI:WEBHOOK-ROUTE:v1\\0")
+    .update("T.PAY:PI-SPI:WEBHOOK-ROUTE:v1\0")
     .update("participant-tg")
     .update("\\0")
     .update("TPAY-TX-1")
