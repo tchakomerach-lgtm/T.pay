@@ -5,6 +5,7 @@
  * specification, onboarding credentials and bilateral contract.
  */
 export type PiSpiActivationState = "DISCOVERY" | "CONTRACT_PENDING" | "CONTRACT_REGISTERED" | "SANDBOX_VALIDATED" | "PILOT" | "PRODUCTION";
+export type PiSpiTransportEnvironment = "sandbox" | "production";
 export interface PiSpiBusinessContractEvidence {
   readonly participantId: string;
   readonly contractVersion: string;
@@ -51,6 +52,8 @@ export interface PiSpiReceiveAlias {
   readonly createdAt: string;
 }
 export interface PiSpiBusinessTransport {
+  /** Declared by trusted deployment configuration, never by a client request. */
+  readonly environment: PiSpiTransportEnvironment;
   createReceiveAlias(command: PiSpiReceiveAliasCommand): Promise<PiSpiReceiveAlias>;
   sendPayment(command: PiSpiPaymentCommand): Promise<PiSpiPaymentResult>;
   requestPayment(command: PiSpiPaymentRequestCommand): Promise<PiSpiPaymentResult>;
@@ -96,7 +99,9 @@ function assertPaymentResult(result: PiSpiPaymentResult, participantId: string, 
 export class PiSpiBusinessGateway {
   constructor(private readonly organizationId: string, private readonly evidence: PiSpiBusinessContractEvidence, private readonly transport: PiSpiBusinessTransport, private readonly now: () => string = () => new Date().toISOString()) {
     if (!organizationId) throw new Error("PI_SPI_ORGANIZATION_REQUIRED");
-    assertPiSpiContractEvidence(evidence, "SANDBOX_VALIDATED", now());
+    if (transport.environment !== "sandbox" && transport.environment !== "production") throw new Error("PI_SPI_TRANSPORT_ENVIRONMENT_INVALID");
+    // A production endpoint must never be reachable with sandbox, discovery or pilot evidence.
+    assertPiSpiContractEvidence(evidence, transport.environment === "production" ? "PRODUCTION" : "SANDBOX_VALIDATED", now());
   }
   async createReceiveAlias(command: PiSpiReceiveAliasCommand): Promise<PiSpiReceiveAlias> {
     if (command.organizationId !== this.organizationId) throw new Error("PI_SPI_TENANT_MISMATCH");
@@ -145,6 +150,7 @@ export class PiSpiBusinessGateway {
     return result;
   }
   assertProductionEnabled(): void {
+    if (this.transport.environment !== "production") throw new Error("PI_SPI_TRANSPORT_NOT_PRODUCTION");
     assertPiSpiContractEvidence(this.evidence, "PRODUCTION", this.now());
   }
 }
