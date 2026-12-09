@@ -62,8 +62,9 @@ function parseBodyLimit(value: string | undefined): number {
   return limit;
 }
 
-class PiSpiRuntimeTransactionClient {
+export class PiSpiRuntimeTransactionClient {
   private client: PoolClient | undefined;
+  private inTransaction = false;
   constructor(private readonly pool: Pool) {}
 
   async query<Row extends QueryResultRow = Record<string, unknown>>(
@@ -71,24 +72,37 @@ class PiSpiRuntimeTransactionClient {
     values?: unknown[],
   ): Promise<{ rows: Row[]; rowCount: number | null }> {
     if (!this.client) this.client = await this.pool.connect();
+    const command = sql.trim().replace(/;+\s*$/, "").split(/\s+/)[0]?.toUpperCase();
     try {
       const result = await this.client.query<Row>(sql, values);
-      const command = sql.trim().replace(/;+\s*$/, "").split(/\s+/)[0]?.toUpperCase();
+      if (command === "BEGIN") this.inTransaction = true;
       if (command === "COMMIT" || command === "ROLLBACK") {
+        this.inTransaction = false;
         this.client.release();
         this.client = undefined;
       }
       return { rows: result.rows, rowCount: result.rowCount };
     } catch (error) {
-      this.client?.release();
+      const client = this.client;
+      const rollbackRequired = this.inTransaction;
       this.client = undefined;
+      this.inTransaction = false;
+      if (client) {
+        if (rollbackRequired) await client.query("ROLLBACK").catch(() => undefined);
+        client.release();
+      }
       throw error;
     }
   }
 
-  release(): void {
-    this.client?.release();
+  async release(): Promise<void> {
+    const client = this.client;
+    const rollbackRequired = this.inTransaction;
     this.client = undefined;
+    this.inTransaction = false;
+    if (!client) return;
+    if (rollbackRequired) await client.query("ROLLBACK").catch(() => undefined);
+    client.release();
   }
 }
 
@@ -205,7 +219,7 @@ export async function buildPiSpiWebhookRuntime(
         await tx.query("ROLLBACK").catch(() => undefined);
         throw error;
       } finally {
-        tx.release();
+        await tx.release();
       }
     },
     createGateway: (context) => {
