@@ -12,6 +12,10 @@ export interface PiSpiWebhookRouteKey {
   readonly secret: string;
 }
 
+export interface PiSpiWebhookRouteRegistrar {
+  registerWithinTransaction(input: PiSpiWebhookRouteIdentity): Promise<void>;
+}
+
 export interface PiSpiWebhookRouteIdentity {
   readonly organizationId: string;
   readonly participantId: string;
