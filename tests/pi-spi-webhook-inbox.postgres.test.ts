@@ -87,6 +87,17 @@ test("PI-SPI webhook inbox enforces FORCE RLS for a non-BYPASSRLS runtime role",
     );
     assert.equal(resolvedRoute.rows[0]?.organization_id, orgA,
       "authenticated route reader must resolve the registered organization");
+    const rotatedRouteDigest = "d".repeat(64);
+    await owner.query(
+      "SELECT public.register_pi_spi_webhook_route($1,$2,$3,$4::uuid)",
+      [routeIdentityDigest, "test-v2", rotatedRouteDigest, orgA]
+    );
+    const resolvedRotatedRoute = await owner.query<{ organization_id: string | null }>(
+      "SELECT public.resolve_pi_spi_webhook_organization($1,$2)::text AS organization_id",
+      ["test-v2", rotatedRouteDigest]
+    );
+    assert.equal(resolvedRotatedRoute.rows[0]?.organization_id, orgA,
+      "rotated route keys must preserve the same stable organization identity");
     const routedOrganizations = await owner.query<{ organization_id: string }>(
       "SELECT organization_id::text AS organization_id FROM public.list_pi_spi_webhook_route_organizations()"
     );
