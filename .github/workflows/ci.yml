@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - feat/community-tontine-protection-ct042
+      - feat/finance-pi-spi-activation-gates
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
