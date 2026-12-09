@@ -1,6 +1,6 @@
 # PI-SPI, établissements de paiement et mobile money — intégration T.Pay
 
-Date de vérification : 28 novembre 2026. Ce registre n'est ni un contrat opérateur ni un avis juridique.
+Date de vérification : 9 décembre 2026. Ce registre n'est ni un contrat opérateur ni un avis juridique.
 
 ## Architecture et vocabulaire
 
@@ -24,7 +24,7 @@ Liste de la Commission Bancaire UMOA, mise à jour au 29 juin 2026 : T-Money est
 
 Liste des participants PI-SPI publiée au 30 septembre 2026 : au Togo, elle comprend notamment des banques, Mixx Togo, Moov Money et COFINA. Être participant PI-SPI ne prouve pas à lui seul qu'une API-Business donnée est homologuée ni qu'un contrat marchand avec T.Pay existe.
 
-La liste officielle BCEAO des API-Business PI-SPI homologuées au 9 novembre 2026 recense 34 API dans l'UEMOA. Pour le Togo, elle ne nomme qu'un participant : ECOBANK. C'est donc le premier interlocuteur PI-SPI à solliciter pour le Togo. Cette homologation de l'API-Business ne signifie pas que T.Pay dispose déjà d'un contrat, d'un accès sandbox, de certificats ou d'identifiants.
+La liste officielle BCEAO des API-Business PI-SPI homologuées, mise à jour au 1er décembre 2026, recense 43 API dans l'UEMOA. Pour le Togo, elle nomme deux participants : BDM et ECOBANK. Ce sont les deux premiers interlocuteurs à solliciter pour l'accès API-Business PI-SPI au Togo. Cette homologation ne signifie pas que T.Pay dispose déjà d'un contrat, d'un accès sandbox, de certificats ou d'identifiants.
 
 ## Partenaires à approcher — aucun contrat n'est réputé signé
 
@@ -35,7 +35,7 @@ La liste officielle BCEAO des API-Business PI-SPI homologuées au 9 novembre 202
 | INTOUCH Togo | EP agréé EP.TG.001/2025 | Mandat, produits/canaux, contrat, API, preuves de conformité et sous-traitants |
 | OLLO AFRICA | EP agréé EP.TG.002/2025; communication publique mentionne PIS/AIS | Contrat, périmètre autorisé, API et statut PI-SPI homologué applicable |
 | SEMOA Togo | EP agréé EP.TG.003/2026 | Offre entreprise, contrat, API, sandbox, responsabilités de règlement et statut PI-SPI |
-| ECOBANK Togo | Seule API-Business PI-SPI explicitement listée pour le Togo au 9 novembre 2026 | Contrat API-Business entreprise, dossier marchand, accès sandbox, certificats, clés, webhooks et règles de règlement |
+| BDM et ECOBANK Togo | Deux API-Business PI-SPI homologuées au Togo au 1er décembre 2026 | Contrat API-Business entreprise, dossier marchand, accès sandbox, certificats, clés, webhooks et règles de règlement |
 | Autres participants PI-SPI au Togo (banques, Mixx, Moov Money, COFINA) | Participants autorisés au public selon la liste du 30 septembre 2026; leur présence ne vaut pas homologation API-Business au 9 novembre | Vérifier l'homologation API-Business exacte et le contrat avant intégration |
 
 Les agréments publics ne remplacent ni le contrat commercial ni l'autorisation contractuelle d'utiliser une API.
@@ -48,7 +48,13 @@ Les agréments publics ne remplacent ni le contrat commercial ni l'autorisation 
 - Suivi des transactions et rapprochement des factures/paiements.
 - Notifications temps réel par webhooks sécurisés avec signature et mécanismes de reprise.
 
-Le fichier packages/finance/src/pi-spi-business.ts expose un port interne typé couvrant ces opérations. Ce n'est pas un client HTTP PI-SPI et il ne contient aucun champ réseau supposé. Le transport réel doit être développé à partir de la spécification API-Business homologuée remise par le participant contractant.
+L'intégration comporte maintenant deux couches :
+- packages/finance/src/pi-spi-business.ts : port métier interne, contrôle tenant/XOF et verrou d'activation contractuelle.
+- packages/finance/src/pi-spi-http-transport.ts : client HTTPS API-Business concret, OAuth2 client_credentials, X-API-Key, mTLS optionnel en sandbox et obligatoire en production, création d'alias SHID, paiement unitaire, Request-to-Pay, paiement groupé asynchrone et interrogation de statut.
+- verifyPiSpiWebhookSignature : vérification HMAC-SHA256 du corps brut via X-Signature, comparaison en temps constant.
+- packages/finance/src/pi-spi-webhook-processor.ts : vérifie la signature, résout organisation/participant depuis les tentatives T.Pay (jamais depuis le payload), revendique durablement l’événement via PostgresProviderReplayStore, puis interroge le participant pour confirmer le statut réel avant mise à jour.
+
+Les URL sandbox et exemples de payload suivent le portail développeur BCEAO public. Les URL de production, certificats, clés, scopes et détails de version doivent venir du participant contractant. Le guide public présente une divergence de libellé entre son tableau (paiements-envoyes) et son exemple curl (/paiements) : le chemin de paiement est configurable via PI_SPI_PAYMENT_SEND_PATH et doit être confirmé dans le schéma OpenAPI exact du compte enrôlé avant toute recette.
 
 ## Pièces contractuelles à obtenir pour chaque partenaire
 
@@ -79,25 +85,30 @@ Le fichier packages/finance/src/pi-spi-business.ts expose un port interne typé 
 
 La branche ajoute :
 - packages/finance/src/pi-spi-business.ts : port PI-SPI avec preuve contractuelle, contrôle d'activation, isolation tenant, XOF, alias, paiement unitaire, demande, bulk et interrogation.
-- tests/pi-spi-business.test.ts : tests des garde-fous.
-- Le transport réseau réel, les credentials, callbacks PI-SPI et recette opérateur restent bloqués par l'absence de contrats et spécifications privées.
+- packages/finance/src/pi-spi-http-transport.ts : transport HTTPS concret, gestion OAuth2, API key, mTLS, alias, paiements, demandes, bulk et statuts.
+- packages/finance/src/pi-spi-payment-attempt-store.ts et migrations/143_pi_spi_payment_attempts.sql : persistance des tentatives PI-SPI avec idempotence et RLS par organisation.
+- packages/finance/src/pi-spi-payment-execution.ts : raccordement d'une PaymentIntent approuvée au transport PI-SPI; réservation PostgreSQL avant appel réseau; interrogation de statut plutôt que renvoi aveugle après reprise; statut inconnu en cas de timeout. Le module ne poste jamais au Ledger.
+- tests/pi-spi-business.test.ts, tests/pi-spi-http-transport.test.ts, tests/pi-spi-payment-attempt-store.test.ts et tests/pi-spi-payment-execution.test.ts : tests des garde-fous et du transport simulé.
+- Configuration serveur : PI_SPI_ENVIRONMENT, PI_SPI_API_BASE_URL, PI_SPI_TOKEN_URL, PI_SPI_CLIENT_ID, PI_SPI_CLIENT_SECRET, PI_SPI_API_KEY, PI_SPI_ACCOUNT_NUMBER, PI_SPI_PARTICIPANT_ID, PI_SPI_CLIENT_CERT_PEM, PI_SPI_CLIENT_KEY_PEM, PI_SPI_CA_CERT_PEM, PI_SPI_PAYMENT_SEND_PATH et PI_SPI_PAYMENT_STATUS_PATH_PREFIX. Les secrets doivent être injectés par le gestionnaire de secrets, jamais committés.
+- Aucun compte sandbox, credential, certificat, contrat ou résultat de transaction BCEAO réel n'a été fourni dans le dépôt à cette date.
+- Le handler webhook HTTP mTLS dédié, la déduplication durable des événements, la transaction atomique de règlement Financial Core, l'intégration au runtime API et la recette sandbox authentifiée restent à finaliser avant de considérer le flux bout en bout.
 
 ## Sources
 
 - BCEAO, Instruction n°001-01-2024 : https://www.bceao.int/sites/default/files/inline-files/Instruction-No001-01-2024_relative_aux_services_de_paiement_dans_l-UMOA.pdf
 - BCEAO, liste EP agréés au 31 août 2026 : https://downloads.bceao.int/index.php/fr/communique-presse/liste-des-etablissements-de-paiement-agrees-dans-lumoa-au-31-aout-2026
 - Commission Bancaire UMOA, établissements assujettis : https://www.cb-umoa.org/fr/etablissements-assujettis-au-controle-de-la-commission-bancaire-de-lumoa
-- BCEAO, liste PDF des API-Business PI-SPI homologuées au 9 novembre 2026 : https://downloads.bceao.int/sites/default/files/2026-11/liste_des_api-business_pi-spi_homologuees_Nov_2026-11-09.pdf
+- BCEAO, liste PDF des API-Business PI-SPI homologuées mise à jour au 1er décembre 2026 : https://ns2.bceao.int/sites/default/files/2026-12/liste_des_api-business_pi-spi_homologuees_2%20D%C3%A9c%202026.pdf
 - BCEAO, participants PI-SPI autorisés au public au 30 septembre 2026 : https://downloads.bceao.int/index.php/fr/communique-presse/liste-des-participants-autorises-ouvrir-les-services-de-pi-spi-au-public-au-30
 - Portail développeur PI-SPI : https://developer.pispi.bceao.int/home
 - Yas Togo, accepter les paiements Mixx : https://togocom.zendesk.com/hc/fr/articles/40486059403410-Accepter-les-paiements-Mixx-sur-votre-site-ou-votre-application
 - Procédure marchande Flooz publique historique, à revalider auprès de Moov : https://github.com/Tech228/FloozAPI/blob/master/Procedures.md
 
-## Contact d'onboarding PI-SPI au Togo — Ecobank
+## Onboarding PI-SPI au Togo — BDM et Ecobank
 
-La liste officielle BCEAO au 9 novembre 2026 comporte 34 API-Business homologuées; la rubrique TOGO ne cite qu'ECOBANK. La demande d'accès PI-SPI de T.Pay doit donc être adressée à Ecobank Togo, en précisant explicitement qu'il s'agit de son API-Business homologuée PI-SPI, et non de demander une API bancaire générique ou un produit e-commerce non équivalent.
+La liste officielle BCEAO mise à jour au 1er décembre 2026 comporte 43 API-Business homologuées; la rubrique TOGO cite BDM et ECOBANK. T.Pay doit solliciter les deux établissements pour comparer les conditions d'accès à leurs API-Business PI-SPI homologuées, sans confondre celles-ci avec une API bancaire générique ou un produit e-commerce.
 
-Coordonnées publiques Corporate & Investment Banking Ecobank Togo :
+Coordonnées publiques Corporate & Investment Banking Ecobank Togo (à solliciter en parallèle de BDM) :
 - Email : edc-clientservice-uemoa@ecobank.com
 - Adresse : 2365, Boulevard du Mono, Lomé, Togo
 - Téléphone : +228 22 21 03 03
