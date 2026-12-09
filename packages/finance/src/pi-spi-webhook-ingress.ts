@@ -41,12 +41,16 @@ async function readRawBody(req: IncomingMessage, maxBytes: number): Promise<Buff
   }
   return Buffer.concat(chunks, size);
 }
-function parseTransactionId(raw: Buffer): string | null {
+function parseWebhookIdentity(raw: Buffer): { transactionId: string; eventId?: string } | null {
   try {
     const value: unknown = JSON.parse(raw.toString("utf8"));
     if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-    const txId = (value as Record<string,unknown>).txId;
-    return typeof txId === "string" && /^[A-Za-z0-9._:-]{1,200}$/.test(txId) ? txId : null;
+    const body = value as Record<string,unknown>;
+    const transactionId = body.txId;
+    const eventId = body.eventId;
+    if (typeof transactionId !== "string" || !/^[A-Za-z0-9._:-]{1,200}$/.test(transactionId)) return null;
+    if (eventId !== undefined && (typeof eventId !== "string" || !/^[A-Za-z0-9._:-]{1,200}$/.test(eventId))) return null;
+    return { transactionId, ...(typeof eventId === "string" ? { eventId } : {}) };
   } catch { return null; }
 }
 
@@ -69,14 +73,18 @@ export function createPiSpiWebhookIngressServer(
     if (!peer) { respond(res, 401); return; }
     const participantId = config.trustedCertificateParticipants.get(peer);
     if (!participantId) { respond(res, 403); return; }
-    const eventId = String(req.headers["x-event-id"] ?? "");
+    const headerEventId = String(req.headers["x-event-id"] ?? "");
     const signature = String(req.headers["x-signature"] ?? "");
-    if (!/^[A-Za-z0-9._:-]{1,200}$/.test(eventId) || !signature || signature.length > 512) { respond(res,400); return; }
+    if (!signature || signature.length > 512) { respond(res,400); return; }
+    if (req.headers["content-type"] && !/^application\\/json(?:\\s*;|$)/i.test(String(req.headers["content-type"]))) { respond(res,415); return; }
     try {
       const raw = await readRawBody(req,maxBytes);
       if (!verifyPiSpiWebhookSignature(raw,signature,config.webhookSecret)) { respond(res,401); return; }
-      const transactionId = parseTransactionId(raw);
-      if (!transactionId) { respond(res,400); return; }
+      const identity = parseWebhookIdentity(raw);
+      if (!identity) { respond(res,400); return; }
+      const eventId = headerEventId || identity.eventId || "";
+      if (!/^[A-Za-z0-9._:-]{1,200}$/.test(eventId) || (identity.eventId && identity.eventId !== eventId)) { respond(res,400); return; }
+      const transactionId = identity.transactionId;
       const organizationId = await dependencies.resolveOrganization(participantId,transactionId);
       if (!organizationId) { respond(res,404); return; }
       const now = (dependencies.now ?? (()=>new Date()))().toISOString();
@@ -91,8 +99,8 @@ export function createPiSpiWebhookIngressServer(
       respond(res, error instanceof Error && error.message === "PI_SPI_WEBHOOK_TOO_LARGE" ? 413 : 503);
     }
   });
-  server.requestTimeout = 10_000;
-  server.headersTimeout = 5_000;
+  server.requestTimeout = 5_000;
+  server.headersTimeout = 4_000;
   server.keepAliveTimeout = 5_000;
   server.maxHeadersCount = 50;
   return server;
