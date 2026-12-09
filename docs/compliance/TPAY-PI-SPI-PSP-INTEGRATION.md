@@ -96,6 +96,23 @@ Le registre n'est volontairement pas exposé par RLS tenant : c'est un index de 
 
 Cette migration et ces fonctions ne raccordent pas, à elles seules, le listener mTLS au processus API. Le provisionnement des rôles, des secrets, des certificats et du worker reste une étape opérationnelle distincte.
 
+## Runtime PI-SPI optionnel
+
+Le composition root `apps/api-server/src/pi-spi-webhook-runtime.ts` est maintenant raccordé au démarrage de l'API. Il reste désactivé par défaut. Quand `TPAY_PI_SPI_WEBHOOK_ENABLED=true`, le démarrage échoue si les preuves, certificats, droits SQL ou secrets nécessaires manquent; aucun mode dégradé ne démarre le listener sans authentification.
+
+Variables opérationnelles attendues dans le gestionnaire de secrets et la configuration de déploiement :
+- `TPAY_PI_SPI_WEBHOOK_ENABLED=true`, `TPAY_PI_SPI_WEBHOOK_HOST`, `TPAY_PI_SPI_WEBHOOK_PORT`.
+- `TPAY_PI_SPI_WEBHOOK_TLS_KEY_FILE`, `TPAY_PI_SPI_WEBHOOK_TLS_CERT_FILE`, `TPAY_PI_SPI_WEBHOOK_TLS_CA_FILE`.
+- `PI_SPI_WEBHOOK_SECRET` (minimum 32 octets) et `PI_SPI_WEBHOOK_CERTIFICATE_ALLOWLIST_JSON` (empreinte SHA-256 du certificat client vers l'identifiant du participant).
+- `PI_SPI_ROUTE_KEYRING_JSON` et `PI_SPI_ROUTE_CURRENT_KEY_VERSION` (clé HMAC d'au moins 32 octets, versionnée).
+- `PI_SPI_ENVIRONMENT=production`, `PI_SPI_ACTIVATION_STATE=PRODUCTION`, `PI_SPI_CONTRACT_VERSION`, `PI_SPI_API_BUSINESS_SPEC_SHA256`, `PI_SPI_CONTRACT_EFFECTIVE_AT`, et éventuellement `PI_SPI_CONTRACT_EXPIRES_AT`.
+- Les variables de transport sortant déjà définies dans le dossier : `PI_SPI_API_BASE_URL`, `PI_SPI_TOKEN_URL`, `PI_SPI_CLIENT_ID`, `PI_SPI_CLIENT_SECRET`, `PI_SPI_API_KEY`, `PI_SPI_ACCOUNT_NUMBER`, `PI_SPI_PARTICIPANT_ID`, `PI_SPI_CLIENT_CERT_PEM`, `PI_SPI_CLIENT_KEY_PEM`, `PI_SPI_CA_CERT_PEM`, chemins API homologués.
+- `PI_SPI_WEBHOOK_CERTIFICATE_ALLOWLIST_JSON` ne peut associer que le participant configuré pour ce premier runtime; un second participant exige une configuration de transport distincte et validée.
+
+Au démarrage, le runtime vérifie que le rôle PostgreSQL n'est ni superuser ni `BYPASSRLS`, qu'il possède les droits strictement nécessaires sur les tentatives, l'inbox et les preuves de callback, et qu'il appartient au groupe `tpay_pi_spi_route_access`. Le worker traite les organisations enregistrées par le registre HMAC et utilise des clients transactionnels isolés; l'arrêt du processus arrête le worker puis ferme les deux listeners et le pool.
+
+Le runtime de code est intégré, mais il n'est pas activé dans cet environnement : aucun certificat participant, secret HMAC/webhook, compte contractuel, clé API ou procès-verbal de recette réel n'a été fourni ici. **Ne pas définir le feature flag en production avant provisionnement et recette sandbox authentifiée.**
+
 ## État GitHub de cette brique
 
 La branche ajoute :
