@@ -195,3 +195,23 @@ test("BTP-015 verified media publication and client byte streaming are explicit 
   organizationId:publisher.organizationId,requestedPermission:"btp.client.media.publish"
  }),/FORBIDDEN/);
 });
+
+
+test("BTP-020 invoice APIs are allowlisted as financial operations and deny unknown invoice routes",()=>{
+ const cases=[
+  ["GET","/v1/construction/projects/11111111-1111-4111-8111-111111111111/invoices"],
+  ["POST","/v1/construction/projects/11111111-1111-4111-8111-111111111111/invoices/create"],
+  ["POST","/v1/construction/invoices/22222222-2222-4222-8222-222222222222/items"],
+  ["POST","/v1/construction/invoices/22222222-2222-4222-8222-222222222222/issue"],
+  ["GET","/v1/construction/client/invoices"],
+  ["GET","/v1/construction/client/invoices/22222222-2222-4222-8222-222222222222"]
+ ] as const;
+ for(const [method,route] of cases){
+  const policy=authorizeRoute({method,route,authClass:"member"});
+  assert.equal(policy.allowed,true,route);
+  assert.equal(policy.policy?.financial,true,route);
+ }
+ assert.equal(authorizeRoute({method:"POST",route:"/v1/construction/client/invoices",authClass:"member"}).allowed,false);
+ assert.equal(authorizeRoute({method:"GET",route:"/v1/construction/invoices/22222222-2222-4222-8222-222222222222/ledger",authClass:"member"}).allowed,false);
+ assert.equal(authorizeRoute({method:"POST",route:"/v1/construction/invoices/22222222-2222-4222-8222-222222222222/settle",authClass:"member"}).allowed,false);
+});
