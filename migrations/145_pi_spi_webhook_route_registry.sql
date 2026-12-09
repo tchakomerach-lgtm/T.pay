@@ -1,12 +1,23 @@
 -- 145: private, cross-tenant PI-SPI webhook routing directory.
 -- A stable identity HMAC prevents cross-organization collisions across route-key rotations.
 -- Versioned route HMACs support controlled key rotation without storing raw provider identifiers.
+-- SECURITY DEFINER functions are owned by a dedicated NOLOGIN/NOSUPERUSER/NOBYPASSRLS role.
 DO $$
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tpay_pi_spi_route_owner') THEN
+    CREATE ROLE tpay_pi_spi_route_owner NOLOGIN NOSUPERUSER NOBYPASSRLS;
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE rolname = 'tpay_pi_spi_route_owner'
+      AND (rolcanlogin OR rolsuper OR rolbypassrls)
+  ) THEN
+    RAISE EXCEPTION 'PI_SPI_ROUTE_OWNER_ROLE_MUST_BE_NOLOGIN_NOSUPERUSER_NOBYPASSRLS';
+  END IF;
+
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tpay_pi_spi_route_access') THEN
     CREATE ROLE tpay_pi_spi_route_access NOLOGIN NOSUPERUSER NOBYPASSRLS;
   END IF;
-
   IF EXISTS (
     SELECT 1 FROM pg_roles
     WHERE rolname = 'tpay_pi_spi_route_access'
@@ -14,8 +25,17 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'PI_SPI_ROUTE_ACCESS_ROLE_MUST_BE_NOLOGIN_NOSUPERUSER_NOBYPASSRLS';
   END IF;
+
+  IF session_user <> 'tpay_pi_spi_route_owner'
+     AND NOT pg_has_role(session_user, 'tpay_pi_spi_route_owner', 'MEMBER') THEN
+    EXECUTE format('GRANT tpay_pi_spi_route_owner TO %I', session_user);
+  END IF;
 END;
 $$;
+
+GRANT USAGE, CREATE ON SCHEMA public TO tpay_pi_spi_route_owner;
+GRANT USAGE ON SCHEMA public TO tpay_pi_spi_route_access;
+SET ROLE tpay_pi_spi_route_owner;
 
 CREATE TABLE IF NOT EXISTS public.pi_spi_webhook_route_identities (
   route_identity_hmac text PRIMARY KEY
@@ -30,7 +50,7 @@ CREATE TABLE IF NOT EXISTS public.pi_spi_webhook_route_keys (
     CHECK (route_key_version ~ '^[A-Za-z0-9_-]{1,32}$'),
   route_key_hmac text NOT NULL
     CHECK (route_key_hmac ~ '^[a-f0-9]{64}$'),
-  route_identity_hmac char(64) NOT NULL
+  route_identity_hmac text NOT NULL
     REFERENCES public.pi_spi_webhook_route_identities(route_identity_hmac) ON DELETE RESTRICT,
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (route_key_version, route_key_hmac),
@@ -39,7 +59,6 @@ CREATE TABLE IF NOT EXISTS public.pi_spi_webhook_route_keys (
 
 REVOKE ALL ON public.pi_spi_webhook_route_identities FROM PUBLIC;
 REVOKE ALL ON public.pi_spi_webhook_route_keys FROM PUBLIC;
-GRANT USAGE ON SCHEMA public TO tpay_pi_spi_route_access;
 
 CREATE OR REPLACE FUNCTION public.register_pi_spi_webhook_route(
   p_route_identity_hmac text,
@@ -172,3 +191,5 @@ COMMENT ON FUNCTION public.resolve_pi_spi_webhook_organization(text, text) IS
   'Resolves one organization from a versioned HMAC route digest; requires tpay_pi_spi_route_access.';
 COMMENT ON FUNCTION public.list_pi_spi_webhook_route_organizations() IS
   'Returns distinct organizations with PI-SPI routes to a trusted worker scheduler; requires tpay_pi_spi_route_access.';
+
+RESET ROLE;
