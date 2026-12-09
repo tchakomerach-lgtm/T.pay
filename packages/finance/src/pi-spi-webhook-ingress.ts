@@ -76,7 +76,7 @@ export function createPiSpiWebhookIngressServer(
     const headerEventId = String(req.headers["x-event-id"] ?? "");
     const signature = String(req.headers["x-signature"] ?? "");
     if (!signature || signature.length > 512) { respond(res,400); return; }
-    if (req.headers["content-type"] && !/^application\\/json(?:\\s*;|$)/i.test(String(req.headers["content-type"]))) { respond(res,415); return; }
+    if (req.headers["content-type"] && !/^application\/json(?:\s*;|$)/i.test(String(req.headers["content-type"]))) { respond(res,415); return; }
     try {
       const raw = await readRawBody(req,maxBytes);
       if (!verifyPiSpiWebhookSignature(raw,signature,config.webhookSecret)) { respond(res,401); return; }
