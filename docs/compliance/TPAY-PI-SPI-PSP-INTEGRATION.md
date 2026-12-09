@@ -86,7 +86,7 @@ Les URL sandbox et exemples de payload suivent le portail développeur BCEAO pub
 La branche ajoute :
 - packages/finance/src/pi-spi-business.ts : port PI-SPI avec preuve contractuelle, contrôle d'activation, isolation tenant, XOF, alias, paiement unitaire, demande, bulk et interrogation.
 - packages/finance/src/pi-spi-http-transport.ts : transport HTTPS concret, gestion OAuth2, API key, mTLS, alias, paiements, demandes, bulk et statuts.
-- packages/finance/src/pi-spi-payment-attempt-store.ts et migrations/142_pi_spi_payment_attempts.sql : persistance des tentatives PI-SPI avec idempotence et RLS par organisation.
+- packages/finance/src/pi-spi-payment-attempt-store.ts et migrations/143_pi_spi_payment_attempts.sql : persistance des tentatives PI-SPI avec idempotence et RLS par organisation.
 - packages/finance/src/pi-spi-payment-execution.ts : raccordement d'une PaymentIntent approuvée au transport PI-SPI; réservation PostgreSQL avant appel réseau; interrogation de statut plutôt que renvoi aveugle après reprise; statut inconnu en cas de timeout. Le module ne poste jamais au Ledger.
 - tests/pi-spi-business.test.ts, tests/pi-spi-http-transport.test.ts, tests/pi-spi-payment-attempt-store.test.ts et tests/pi-spi-payment-execution.test.ts : tests des garde-fous et du transport simulé.
 - Configuration serveur : PI_SPI_ENVIRONMENT, PI_SPI_API_BASE_URL, PI_SPI_TOKEN_URL, PI_SPI_CLIENT_ID, PI_SPI_CLIENT_SECRET, PI_SPI_API_KEY, PI_SPI_ACCOUNT_NUMBER, PI_SPI_PARTICIPANT_ID, PI_SPI_CLIENT_CERT_PEM, PI_SPI_CLIENT_KEY_PEM, PI_SPI_CA_CERT_PEM, PI_SPI_PAYMENT_SEND_PATH et PI_SPI_PAYMENT_STATUS_PATH_PREFIX. Les secrets doivent être injectés par le gestionnaire de secrets, jamais committés.
