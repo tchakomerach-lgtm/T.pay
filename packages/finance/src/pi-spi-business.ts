@@ -32,6 +32,7 @@ export interface PiSpiPaymentRequestCommand {
   readonly payerAlias: string;
   readonly payeeAlias: string;
   readonly transactionId: string;
+  readonly category?: "500" | "521" | "401";
 }
 export interface PiSpiPaymentResult {
   readonly participantId: string;
