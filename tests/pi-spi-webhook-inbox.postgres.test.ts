@@ -24,6 +24,19 @@ test("PI-SPI webhook inbox enforces FORCE RLS for a non-BYPASSRLS runtime role",
   try {
     await owner.connect();
     await applyMigrations(owner, pathToFileURL(join(process.cwd(), "migrations") + "/"));
+    const routeFunctionOwners = await owner.query<{ owner: string; prosecdef: boolean }>(
+      "SELECT pg_get_userbyid(p.proowner) AS owner,p.prosecdef " +
+      "FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace " +
+      "WHERE n.nspname='public' AND p.proname IN (" +
+      "'register_pi_spi_webhook_route','resolve_pi_spi_webhook_organization','list_pi_spi_webhook_route_organizations')"
+    );
+    assert.equal(routeFunctionOwners.rowCount, 3);
+    assert.ok(routeFunctionOwners.rows.every(row => row.owner === "tpay_pi_spi_route_owner" && row.prosecdef),
+      "PI-SPI SECURITY DEFINER functions must be owned by the restricted non-login route owner");
+    const routeOwnerRole = await owner.query<{ rolcanlogin: boolean; rolsuper: boolean; rolbypassrls: boolean }>(
+      "SELECT rolcanlogin,rolsuper,rolbypassrls FROM pg_roles WHERE rolname='tpay_pi_spi_route_owner'"
+    );
+    assert.deepEqual(routeOwnerRole.rows[0], { rolcanlogin: false, rolsuper: false, rolbypassrls: false });
     const privilege = await owner.query<{ rolsuper: boolean; rolcreaterole: boolean }>(
       "SELECT rolsuper,rolcreaterole FROM pg_roles WHERE rolname=current_user"
     );
