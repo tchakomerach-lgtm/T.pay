@@ -35,7 +35,7 @@ La liste officielle BCEAO des API-Business PI-SPI homologuées, mise à jour au 
 | INTOUCH Togo | EP agréé EP.TG.001/2025 | Mandat, produits/canaux, contrat, API, preuves de conformité et sous-traitants |
 | OLLO AFRICA | EP agréé EP.TG.002/2025; communication publique mentionne PIS/AIS | Contrat, périmètre autorisé, API et statut PI-SPI homologué applicable |
 | SEMOA Togo | EP agréé EP.TG.003/2026 | Offre entreprise, contrat, API, sandbox, responsabilités de règlement et statut PI-SPI |
-| ECOBANK Togo | Seule API-Business PI-SPI explicitement listée pour le Togo au 9 novembre 2026 | Contrat API-Business entreprise, dossier marchand, accès sandbox, certificats, clés, webhooks et règles de règlement |
+| BDM et ECOBANK Togo | Deux API-Business PI-SPI homologuées au Togo au 1er décembre 2026 | Contrat API-Business entreprise, dossier marchand, accès sandbox, certificats, clés, webhooks et règles de règlement |
 | Autres participants PI-SPI au Togo (banques, Mixx, Moov Money, COFINA) | Participants autorisés au public selon la liste du 30 septembre 2026; leur présence ne vaut pas homologation API-Business au 9 novembre | Vérifier l'homologation API-Business exacte et le contrat avant intégration |
 
 Les agréments publics ne remplacent ni le contrat commercial ni l'autorisation contractuelle d'utiliser une API.
@@ -53,7 +53,7 @@ L'intégration comporte maintenant deux couches :
 - packages/finance/src/pi-spi-http-transport.ts : client HTTPS API-Business concret, OAuth2 client_credentials, X-API-Key, mTLS optionnel en sandbox et obligatoire en production, création d'alias SHID, paiement unitaire, Request-to-Pay, paiement groupé asynchrone et interrogation de statut.
 - verifyPiSpiWebhookSignature : vérification HMAC-SHA256 du corps brut via X-Signature, comparaison en temps constant. Le traitement métier du webhook et la protection durable contre le rejeu doivent rester dans le handler serveur et sa table d'événements.
 
-Les URL sandbox et exemples de payload suivent le portail développeur BCEAO public. Les URL de production, certificats, clés, scopes et détails de version doivent venir du participant contractant. Le guide public présente une divergence de libellé entre son tableau (paiements-envoyes) et son exemple curl (/paiements) : le chemin de paiement doit être confirmé dans le schéma OpenAPI exact du compte enrôlé avant toute recette, et est configurable dans la prochaine tranche transport.
+Les URL sandbox et exemples de payload suivent le portail développeur BCEAO public. Les URL de production, certificats, clés, scopes et détails de version doivent venir du participant contractant. Le guide public présente une divergence de libellé entre son tableau (paiements-envoyes) et son exemple curl (/paiements) : le chemin de paiement est configurable via PI_SPI_PAYMENT_SEND_PATH et doit être confirmé dans le schéma OpenAPI exact du compte enrôlé avant toute recette.
 
 ## Pièces contractuelles à obtenir pour chaque partenaire
 
@@ -84,10 +84,13 @@ Les URL sandbox et exemples de payload suivent le portail développeur BCEAO pub
 
 La branche ajoute :
 - packages/finance/src/pi-spi-business.ts : port PI-SPI avec preuve contractuelle, contrôle d'activation, isolation tenant, XOF, alias, paiement unitaire, demande, bulk et interrogation.
-- packages/finance/src/pi-spi-http-transport.ts : transport HTTPS réel, gestion OAuth2, API key, mTLS, alias, paiements, demandes, bulk et statuts.
-- tests/pi-spi-business.test.ts et tests/pi-spi-http-transport.test.ts : garde-fous métier, contrat sandbox simulé, token cache, payloads, TLS et HMAC.
-- Le transport peut être configuré en sandbox avec les credentials obtenus après enrôlement développeur. Aucun compte, credential ou test de transaction BCEAO réel n'a été fourni dans le dépôt à cette date.
-- Le webhook HTTP intégré au runtime, la déduplication PostgreSQL des événements, la transaction atomique de règlement Financial Core et la recette sandbox authentifiée restent à finaliser avant de considérer le flux bout en bout.
+- packages/finance/src/pi-spi-http-transport.ts : transport HTTPS concret, gestion OAuth2, API key, mTLS, alias, paiements, demandes, bulk et statuts.
+- packages/finance/src/pi-spi-payment-attempt-store.ts et migrations/142_pi_spi_payment_attempts.sql : persistance des tentatives PI-SPI avec idempotence et RLS par organisation.
+- packages/finance/src/pi-spi-payment-execution.ts : raccordement d'une PaymentIntent approuvée au transport PI-SPI; réservation PostgreSQL avant appel réseau; interrogation de statut plutôt que renvoi aveugle après reprise; statut inconnu en cas de timeout. Le module ne poste jamais au Ledger.
+- tests/pi-spi-business.test.ts, tests/pi-spi-http-transport.test.ts, tests/pi-spi-payment-attempt-store.test.ts et tests/pi-spi-payment-execution.test.ts : tests des garde-fous et du transport simulé.
+- Configuration serveur : PI_SPI_ENVIRONMENT, PI_SPI_API_BASE_URL, PI_SPI_TOKEN_URL, PI_SPI_CLIENT_ID, PI_SPI_CLIENT_SECRET, PI_SPI_API_KEY, PI_SPI_ACCOUNT_NUMBER, PI_SPI_PARTICIPANT_ID, PI_SPI_CLIENT_CERT_PEM, PI_SPI_CLIENT_KEY_PEM, PI_SPI_CA_CERT_PEM, PI_SPI_PAYMENT_SEND_PATH et PI_SPI_PAYMENT_STATUS_PATH_PREFIX. Les secrets doivent être injectés par le gestionnaire de secrets, jamais committés.
+- Aucun compte sandbox, credential, certificat, contrat ou résultat de transaction BCEAO réel n'a été fourni dans le dépôt à cette date.
+- Le handler webhook HTTP mTLS dédié, la déduplication durable des événements, la transaction atomique de règlement Financial Core, l'intégration au runtime API et la recette sandbox authentifiée restent à finaliser avant de considérer le flux bout en bout.
 
 ## Sources
 
