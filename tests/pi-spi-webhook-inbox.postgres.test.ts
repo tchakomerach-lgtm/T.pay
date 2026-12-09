@@ -99,6 +99,7 @@ test("PI-SPI webhook inbox enforces FORCE RLS for a non-BYPASSRLS runtime role",
       "one participant/transaction route digest cannot map to two organizations");
     await owner.query("ROLLBACK TO SAVEPOINT route_collision");
 
+    await owner.query("SAVEPOINT route_table_direct_read");
     let directRouteRead: unknown;
     try {
       await owner.query("SELECT organization_id FROM public.pi_spi_webhook_route_registry");
@@ -108,6 +109,7 @@ test("PI-SPI webhook inbox enforces FORCE RLS for a non-BYPASSRLS runtime role",
     assert.ok(directRouteRead && typeof directRouteRead === "object" &&
       "code" in directRouteRead && (directRouteRead as { code: string }).code === "42501",
       "runtime route role must not read the global route table directly");
+    await owner.query("ROLLBACK TO SAVEPOINT route_table_direct_read");
 
     const withoutContext = await owner.query("SELECT id FROM pi_spi_webhook_inbox");
     assert.equal(withoutContext.rowCount, 0, "missing organization context must fail closed");
