@@ -1,6 +1,6 @@
 # PI-SPI, établissements de paiement et mobile money — intégration T.Pay
 
-Date de vérification : 28 novembre 2026. Ce registre n'est ni un contrat opérateur ni un avis juridique.
+Date de vérification : 9 décembre 2026. Ce registre n'est ni un contrat opérateur ni un avis juridique.
 
 ## Architecture et vocabulaire
 
@@ -24,7 +24,7 @@ Liste de la Commission Bancaire UMOA, mise à jour au 29 juin 2026 : T-Money est
 
 Liste des participants PI-SPI publiée au 30 septembre 2026 : au Togo, elle comprend notamment des banques, Mixx Togo, Moov Money et COFINA. Être participant PI-SPI ne prouve pas à lui seul qu'une API-Business donnée est homologuée ni qu'un contrat marchand avec T.Pay existe.
 
-La liste officielle BCEAO des API-Business PI-SPI homologuées au 9 novembre 2026 recense 34 API dans l'UEMOA. Pour le Togo, elle ne nomme qu'un participant : ECOBANK. C'est donc le premier interlocuteur PI-SPI à solliciter pour le Togo. Cette homologation de l'API-Business ne signifie pas que T.Pay dispose déjà d'un contrat, d'un accès sandbox, de certificats ou d'identifiants.
+La liste officielle BCEAO des API-Business PI-SPI homologuées, mise à jour au 1er décembre 2026, recense 43 API dans l'UEMOA. Pour le Togo, elle nomme deux participants : BDM et ECOBANK. Ce sont les deux premiers interlocuteurs à solliciter pour l'accès API-Business PI-SPI au Togo. Cette homologation ne signifie pas que T.Pay dispose déjà d'un contrat, d'un accès sandbox, de certificats ou d'identifiants.
 
 ## Partenaires à approcher — aucun contrat n'est réputé signé
 
@@ -87,17 +87,17 @@ La branche ajoute :
 - BCEAO, Instruction n°001-01-2024 : https://www.bceao.int/sites/default/files/inline-files/Instruction-No001-01-2024_relative_aux_services_de_paiement_dans_l-UMOA.pdf
 - BCEAO, liste EP agréés au 31 août 2026 : https://downloads.bceao.int/index.php/fr/communique-presse/liste-des-etablissements-de-paiement-agrees-dans-lumoa-au-31-aout-2026
 - Commission Bancaire UMOA, établissements assujettis : https://www.cb-umoa.org/fr/etablissements-assujettis-au-controle-de-la-commission-bancaire-de-lumoa
-- BCEAO, liste PDF des API-Business PI-SPI homologuées au 9 novembre 2026 : https://downloads.bceao.int/sites/default/files/2026-11/liste_des_api-business_pi-spi_homologuees_Nov_2026-11-09.pdf
+- BCEAO, liste PDF des API-Business PI-SPI homologuées mise à jour au 1er décembre 2026 : https://ns2.bceao.int/sites/default/files/2026-12/liste_des_api-business_pi-spi_homologuees_2%20D%C3%A9c%202026.pdf
 - BCEAO, participants PI-SPI autorisés au public au 30 septembre 2026 : https://downloads.bceao.int/index.php/fr/communique-presse/liste-des-participants-autorises-ouvrir-les-services-de-pi-spi-au-public-au-30
 - Portail développeur PI-SPI : https://developer.pispi.bceao.int/home
 - Yas Togo, accepter les paiements Mixx : https://togocom.zendesk.com/hc/fr/articles/40486059403410-Accepter-les-paiements-Mixx-sur-votre-site-ou-votre-application
 - Procédure marchande Flooz publique historique, à revalider auprès de Moov : https://github.com/Tech228/FloozAPI/blob/master/Procedures.md
 
-## Contact d'onboarding PI-SPI au Togo — Ecobank
+## Onboarding PI-SPI au Togo — BDM et Ecobank
 
-La liste officielle BCEAO au 9 novembre 2026 comporte 34 API-Business homologuées; la rubrique TOGO ne cite qu'ECOBANK. La demande d'accès PI-SPI de T.Pay doit donc être adressée à Ecobank Togo, en précisant explicitement qu'il s'agit de son API-Business homologuée PI-SPI, et non de demander une API bancaire générique ou un produit e-commerce non équivalent.
+La liste officielle BCEAO mise à jour au 1er décembre 2026 comporte 43 API-Business homologuées; la rubrique TOGO cite BDM et ECOBANK. T.Pay doit solliciter les deux établissements pour comparer les conditions d'accès à leurs API-Business PI-SPI homologuées, sans confondre celles-ci avec une API bancaire générique ou un produit e-commerce.
 
-Coordonnées publiques Corporate & Investment Banking Ecobank Togo :
+Coordonnées publiques Corporate & Investment Banking Ecobank Togo (à solliciter en parallèle de BDM) :
 - Email : edc-clientservice-uemoa@ecobank.com
 - Adresse : 2365, Boulevard du Mono, Lomé, Togo
 - Téléphone : +228 22 21 03 03
