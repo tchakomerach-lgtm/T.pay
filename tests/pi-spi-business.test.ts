@@ -10,7 +10,7 @@ function transport(environment: "sandbox" | "production" = "sandbox"): PiSpiBusi
     createReceiveAlias: async () => ({ participantId: "participant-tg", alias: "alias-1", createdAt: "2026-11-28T00:00:00Z" }),
     sendPayment: async (command) => ({ participantId: "participant-tg", providerReference: "ref-1", transactionId: command.transactionId, endToEndId: "e2e-0001", status: "pending", observedAt: "2026-11-28T00:00:00Z" }),
     requestPayment: async (command) => ({ participantId: "participant-tg", providerReference: "ref-2", transactionId: command.transactionId, endToEndId: "e2e-0001", status: "accepted", observedAt: "2026-11-28T00:00:00Z" }),
-    sendBulkPayments: async (commands) => commands.map((command) => ({ participantId: "participant-tg", providerReference: "ref-bulk", endToEndId: command.endToEndId, status: "pending" as const, observedAt: "2026-11-28T00:00:00Z" })),
+    sendBulkPayments: async (commands) => commands.map((command) => ({ participantId: "participant-tg", providerReference: "ref-bulk", transactionId: command.transactionId, endToEndId: "e2e-0001", status: "pending" as const, observedAt: "2026-11-28T00:00:00Z" })),
     getPaymentStatus: async (transactionId) => ({ participantId: "participant-tg", providerReference: "ref-1", transactionId, endToEndId: "e2e-0001", status: "unknown", observedAt: "2026-11-28T00:00:00Z" }),
   };
 }
@@ -43,7 +43,7 @@ test("PI-SPI batch refuses empty batches and delegates validated batch idempoten
 });
 test("PI-SPI gateway rejects a response from a different participant or payment", async () => {
   const wrongParticipant = transport();
-  wrongParticipant.sendPayment = async (command) => ({ participantId: "unapproved-bank", providerReference: "ref-1", endToEndId: command.endToEndId, status: "pending", observedAt: "2026-11-28T00:00:00Z" });
+  wrongParticipant.sendPayment = async (command) => ({ participantId: "unapproved-bank", providerReference: "ref-1", transactionId: command.transactionId, endToEndId: "e2e-0001", status: "pending", observedAt: "2026-11-28T00:00:00Z" });
   const gateway = new PiSpiBusinessGateway("org-1", evidence, wrongParticipant);
   await assert.rejects(() => gateway.sendPayment(payment), /PI_SPI_PARTICIPANT_MISMATCH/);
   const wrongPayment = transport();
