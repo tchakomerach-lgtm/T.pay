@@ -81,6 +81,21 @@ Les URL sandbox et exemples de payload suivent le portail développeur BCEAO pub
 - Pilote plafonné par organisation et partenaire, puis activé par approbation humaine.
 - T.Pay ne doit pas se présenter comme établissement de paiement sans agrément applicable.
 
+## Registre de routage webhook multi-organisation
+
+La migration 145 ajoute un registre interne de routage PI-SPI. Il ne contient pas les identifiants bruts du fournisseur : la clé est un HMAC-SHA256 versionné de `participantId + transactionId`, avec une clé secrète d'au moins 32 octets. La réservation de la tentative et l'enregistrement de son routage doivent appartenir à la même transaction PostgreSQL.
+
+Le registre n'est volontairement pas exposé par RLS tenant : c'est un index de routage transversal strictement interne, protégé autrement. La table n'accorde aucun accès direct à `PUBLIC` ni au rôle runtime. Deux fonctions `SECURITY DEFINER` à `search_path` fixe réalisent l'enregistrement et la résolution; elles vérifient l'appartenance de `session_user` au groupe non connectable `tpay_pi_spi_route_access`. Une collision de clé de routage entre organisations déclenche une erreur et annule la transaction. Plusieurs versions de clé peuvent être maintenues simultanément pendant une rotation.
+
+**Provisionnement obligatoire avant runtime :**
+1. Le compte de migration doit pouvoir créer le groupe `tpay_pi_spi_route_access`, ou un DBA doit le précréer avec `NOLOGIN NOSUPERUSER NOBYPASSRLS`.
+2. Le DBA doit accorder ce groupe au rôle de connexion dédié au service PI-SPI, jamais à un rôle utilisateur applicatif général.
+3. Le rôle runtime doit rester `NOSUPERUSER NOBYPASSRLS`; il ne reçoit que l'exécution des deux fonctions, pas de lecture directe du registre.
+4. Injecter un keyring HMAC versionné dans le gestionnaire de secrets. Conserver les anciennes versions actives jusqu'à expiration/archivage contrôlé de tous les routages qui en dépendent.
+5. Exécuter les tests PostgreSQL de migration, collision, résolution et refus d'accès direct avant activation.
+
+Cette migration et ces fonctions ne raccordent pas, à elles seules, le listener mTLS au processus API. Le provisionnement des rôles, des secrets, des certificats et du worker reste une étape opérationnelle distincte.
+
 ## État GitHub de cette brique
 
 La branche ajoute :
