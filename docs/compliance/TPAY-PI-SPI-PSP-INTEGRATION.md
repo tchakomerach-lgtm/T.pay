@@ -83,9 +83,9 @@ Les URL sandbox et exemples de payload suivent le portail développeur BCEAO pub
 
 ## Registre de routage webhook multi-organisation
 
-La migration 145 ajoute un registre interne de routage PI-SPI. Il ne contient pas les identifiants bruts du fournisseur : la clé est un HMAC-SHA256 versionné de `participantId + transactionId`, avec une clé secrète d'au moins 32 octets. La réservation de la tentative et l'enregistrement de son routage doivent appartenir à la même transaction PostgreSQL.
+La migration 145 ajoute deux tables internes de routage PI-SPI : une identité stable et des clés de résolution versionnées. Aucun identifiant brut du fournisseur n'est stocké. L'identité utilise un HMAC-SHA256 stable de `participantId + transactionId`; chaque version de clé de routage utilise un HMAC distinct. Chaque secret doit faire au moins 32 octets. La réservation de la tentative et l'enregistrement de l'identité et de sa clé doivent appartenir à la même transaction PostgreSQL.
 
-Le registre n'est volontairement pas exposé par RLS tenant : c'est un index de routage transversal strictement interne, protégé autrement. La table n'accorde aucun accès direct à `PUBLIC` ni au rôle runtime. Deux fonctions `SECURITY DEFINER` à `search_path` fixe réalisent l'enregistrement et la résolution; elles vérifient l'appartenance de `session_user` au groupe non connectable `tpay_pi_spi_route_access`. Une collision de clé de routage entre organisations déclenche une erreur et annule la transaction. Plusieurs versions de clé peuvent être maintenues simultanément pendant une rotation.
+Le registre n'est volontairement pas exposé par RLS tenant : c'est un index de routage transversal strictement interne, protégé autrement. Les deux tables n'accordent aucun accès direct à `PUBLIC` ni au rôle runtime. Trois fonctions `SECURITY DEFINER` à `search_path` fixe réalisent l'enregistrement, la résolution et l'énumération des organisations pour le worker; elles vérifient l'appartenance de `session_user` au groupe non connectable `tpay_pi_spi_route_access`. Une collision d'identité stable entre organisations déclenche une erreur et annule la transaction. Plusieurs versions de clés peuvent être maintenues simultanément pendant une rotation, sans permettre à une même transaction de changer d'organisation.
 
 **Provisionnement obligatoire avant runtime :**
 1. Le compte de migration doit pouvoir créer le groupe `tpay_pi_spi_route_access`, ou un DBA doit le précréer avec `NOLOGIN NOSUPERUSER NOBYPASSRLS`.
@@ -104,7 +104,7 @@ Variables opérationnelles attendues dans le gestionnaire de secrets et la confi
 - `TPAY_PI_SPI_WEBHOOK_ENABLED=true`, `TPAY_PI_SPI_WEBHOOK_HOST`, `TPAY_PI_SPI_WEBHOOK_PORT`.
 - `TPAY_PI_SPI_WEBHOOK_TLS_KEY_FILE`, `TPAY_PI_SPI_WEBHOOK_TLS_CERT_FILE`, `TPAY_PI_SPI_WEBHOOK_TLS_CA_FILE`.
 - `PI_SPI_WEBHOOK_SECRET` (minimum 32 octets) et `PI_SPI_WEBHOOK_CERTIFICATE_ALLOWLIST_JSON` (empreinte SHA-256 du certificat client vers l'identifiant du participant).
-- `PI_SPI_ROUTE_KEYRING_JSON` et `PI_SPI_ROUTE_CURRENT_KEY_VERSION` (clé HMAC d'au moins 32 octets, versionnée).
+- `PI_SPI_ROUTE_KEYRING_JSON` et `PI_SPI_ROUTE_CURRENT_KEY_VERSION` (clés HMAC de routage versionnées, minimum 32 octets), plus `PI_SPI_ROUTE_IDENTITY_KEY` (clé HMAC stable d'identité, minimum 32 octets, à conserver lors des rotations).
 - `PI_SPI_ENVIRONMENT=production`, `PI_SPI_ACTIVATION_STATE=PRODUCTION`, `PI_SPI_CONTRACT_VERSION`, `PI_SPI_API_BUSINESS_SPEC_SHA256`, `PI_SPI_CONTRACT_EFFECTIVE_AT`, et éventuellement `PI_SPI_CONTRACT_EXPIRES_AT`.
 - Les variables de transport sortant déjà définies dans le dossier : `PI_SPI_API_BASE_URL`, `PI_SPI_TOKEN_URL`, `PI_SPI_CLIENT_ID`, `PI_SPI_CLIENT_SECRET`, `PI_SPI_API_KEY`, `PI_SPI_ACCOUNT_NUMBER`, `PI_SPI_PARTICIPANT_ID`, `PI_SPI_CLIENT_CERT_PEM`, `PI_SPI_CLIENT_KEY_PEM`, `PI_SPI_CA_CERT_PEM`, chemins API homologués.
 - `PI_SPI_WEBHOOK_CERTIFICATE_ALLOWLIST_JSON` ne peut associer que le participant configuré pour ce premier runtime; un second participant exige une configuration de transport distincte et validée.
