@@ -141,7 +141,7 @@ export class PiSpiBusinessGateway {
     results.forEach((result, index) => {
       const command = commands[index];
       if (!command) throw new Error("PI_SPI_BATCH_RESULT_INDEX_INVALID");
-      assertPaymentResult(result, this.evidence.participantId, command.endToEndId);
+      assertPaymentResult(result, this.evidence.participantId, command.transactionId);
     });
     return results;
   }
