@@ -79,6 +79,9 @@ CREATE TABLE IF NOT EXISTS construction_invoice_events (
 CREATE INDEX IF NOT EXISTS idx_construction_invoice_events_invoice
   ON construction_invoice_events(tenant_id,organization_id,invoice_id,occurred_at DESC);
 
+CREATE UNIQUE INDEX IF NOT EXISTS uq_payment_intents_organization_id_id
+  ON payment_intents(organization_id,id);
+
 CREATE TABLE IF NOT EXISTS construction_invoice_payment_allocations (
   id uuid PRIMARY KEY,
   tenant_id text NOT NULL,
@@ -96,7 +99,7 @@ CREATE TABLE IF NOT EXISTS construction_invoice_payment_allocations (
   created_at timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY (tenant_id,organization_id,invoice_id)
     REFERENCES construction_invoices(tenant_id,organization_id,id) ON DELETE RESTRICT,
-  FOREIGN KEY (payment_intent_id) REFERENCES payment_intents(id) ON DELETE RESTRICT,
+  FOREIGN KEY (organization_id,payment_intent_id) REFERENCES payment_intents(organization_id,id) ON DELETE RESTRICT,
   UNIQUE (tenant_id,organization_id,id),
   UNIQUE (tenant_id,organization_id,idempotency_key),
   UNIQUE (tenant_id,organization_id,payment_intent_id),
@@ -117,7 +120,7 @@ CREATE TABLE IF NOT EXISTS construction_payment_receipts (
   currency char(3) NOT NULL DEFAULT 'XOF' CHECK (currency='XOF'),
   provider_code text NOT NULL DEFAULT 'tpay_profile' CHECK (provider_code='tpay_profile'),
   provider_reference text NOT NULL CHECK (length(btrim(provider_reference)) BETWEEN 3 AND 200),
-  ledger_transaction_id uuid,
+  ledger_transaction_id uuid NOT NULL,
   receipt_sha256 char(64) NOT NULL CHECK (receipt_sha256 ~ '^[0-9a-f]{64}$'),
   issued_at timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY (tenant_id,organization_id,invoice_id)
