@@ -197,6 +197,7 @@ export async function buildPiSpiWebhookRuntime(
           ? "PI_SPI_WEBHOOK_PAYMENT_ATTEMPT_NOT_FOUND"
           : "PI_SPI_WEBHOOK_PAYMENT_ATTEMPT_AMBIGUOUS");
         const row = result.rows[0];
+        if (!row) throw new Error("PI_SPI_WEBHOOK_PAYMENT_ATTEMPT_NOT_FOUND");
         await tx.query("COMMIT");
         return { organizationId: row.organization_id, participantId: row.participant_id };
       } catch (error) {
