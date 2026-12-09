@@ -23,7 +23,7 @@ CREATE POLICY construction_invoice_sequences_tenant_fence
 
 ALTER TABLE construction_invoice_payment_allocations
   ADD COLUMN IF NOT EXISTS ledger_transaction_id uuid;
-DO $
+DO $fk$
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint WHERE conname='construction_invoice_allocation_ledger_fk'
