@@ -3,10 +3,10 @@ import type { PiSpiPaymentResult } from "./pi-spi-business.js";
 
 export interface PiSpiAttemptDbResult<Row extends Record<string, unknown> = Record<string, unknown>> {
   readonly rows: readonly Row[];
-  readonly rowCount: number;
+  readonly rowCount: number | null;
 }
 export interface PiSpiAttemptDbClient {
-  query<Row extends Record<string, unknown> = Record<string, unknown>>(sql: string, values?: readonly unknown[]): Promise<PiSpiAttemptDbResult<Row>>;
+  query<Row extends Record<string, unknown> = Record<string, unknown>>(sql: string, values?: unknown[]): Promise<PiSpiAttemptDbResult<Row>>;
 }
 export interface PiSpiPaymentAttemptInput {
   readonly organizationId: string;
