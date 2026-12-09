@@ -137,6 +137,7 @@ export async function buildPiSpiWebhookRuntime(
   const webhookSecret = required(env, "PI_SPI_WEBHOOK_SECRET");
   if (Buffer.byteLength(webhookSecret, "utf8") < 32) throw new Error("PI_SPI_WEBHOOK_SECRET_TOO_SHORT");
   const { keys, currentVersion } = parseRouteKeys(env);
+  const identitySecret = required(env, "PI_SPI_ROUTE_IDENTITY_KEY");
   const trustedCertificateParticipants = parseCertificateAllowlist(
     required(env, "PI_SPI_WEBHOOK_CERTIFICATE_ALLOWLIST_JSON"),
     apiConfig.participantId,
@@ -174,7 +175,7 @@ export async function buildPiSpiWebhookRuntime(
   }
 
   const poolQuery = new PiSpiRuntimePoolQuery(pool);
-  const routeRegistry = new PostgresPiSpiWebhookRouteRegistry(poolQuery, keys, currentVersion);
+  const routeRegistry = new PostgresPiSpiWebhookRouteRegistry(poolQuery, keys, currentVersion, identitySecret);
   // This call also proves that the runtime login is a member of the narrowly scoped route-access group.
   await routeRegistry.listOrganizations();
 
@@ -213,7 +214,7 @@ export async function buildPiSpiWebhookRuntime(
     },
     createAttemptStore: () => {
       const tx = new PiSpiRuntimeTransactionClient(pool);
-      const transactionalRoutes = new PostgresPiSpiWebhookRouteRegistry(tx, keys, currentVersion);
+      const transactionalRoutes = new PostgresPiSpiWebhookRouteRegistry(tx, keys, currentVersion, identitySecret);
       return new PostgresPiSpiPaymentAttemptStore(tx, transactionalRoutes);
     },
   }, webhookSecret);
