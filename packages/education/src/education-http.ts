@@ -94,6 +94,12 @@ function route(path:string){
    if(parts.length===7&&parts[3]&&parts[4]==="protection-policies"&&parts[5]&&["verify-insurer","approve","activate"].includes(parts[6]??""))return ["tontine-protection-governance",parts[3],parts[5],parts[6]] as const;
    if(parts.length===5&&parts[3]&&parts[4]==="protection-policies")return ["tontine-protection",parts[3]] as const;
  }
+ if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="invoices"&&parts.length===5)return ["construction-invoice-list",parts[3]] as const;
+ if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="invoices"&&parts.length===6&&parts[5]==="create")return ["construction-invoice-create",parts[3]] as const;
+ if(parts[1]==="construction"&&parts[2]==="invoices"&&parts[3]&&parts[4]==="items"&&parts.length===5)return ["construction-invoice-item-add",parts[3]] as const;
+ if(parts[1]==="construction"&&parts[2]==="invoices"&&parts[3]&&parts[4]==="issue"&&parts.length===5)return ["construction-invoice-issue",parts[3]] as const;
+ if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="invoices"&&parts.length===4)return ["construction-client-invoice-list"] as const;
+ if(parts[1]==="construction"&&parts[2]==="client"&&parts[3]==="invoices"&&parts[4]&&parts.length===5)return ["construction-client-invoice-detail",parts[4]] as const;
  if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="client-access"&&parts.length===5)return ["construction-client-access-grant",parts[3]] as const;
  if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="client-access"&&parts[5]&&parts[6]==="revoke"&&parts.length===7)return ["construction-client-access-revoke",parts[3],parts[5]] as const;
  if(parts[1]==="construction"&&parts[2]==="projects"&&parts[3]&&parts[4]==="client-progress"&&parts.length===5)return ["construction-client-progress-publish",parts[3]] as const;
@@ -133,7 +139,10 @@ function route(path:string){
  return null;
 }
 function permissionFor(kind:string,method="POST",action=""):Permission{
- if(kind==="construction-client-portal"||kind==="construction-client-project")return "btp.client.portal.read";
+ if(kind==="construction-client-portal"||kind==="construction-client-project"||kind==="construction-client-invoice-list"||kind==="construction-client-invoice-detail")return "btp.client.portal.read";
+ if(kind==="construction-invoice-list")return "btp.invoice.read";
+ if(kind==="construction-invoice-issue")return "btp.invoice.approve";
+ if(kind==="construction-invoice-create"||kind==="construction-invoice-item-add")return "btp.invoice.prepare";
  if(kind==="construction-client-request")return "btp.client.request.create";
  if(kind==="construction-client-access-grant"||kind==="construction-client-access-revoke")return "btp.client.access.manage";
  if(kind==="construction-client-progress-publish")return "btp.client.progress.publish";
@@ -816,6 +825,95 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        finally{finalize.release?.();}
        data={intent:{id:intentId,projectId:intent.project_id,status:"uploaded",verification:"pending"}};
      }
+   }else if(["construction-invoice-create","construction-invoice-item-add","construction-invoice-issue","construction-invoice-list","construction-client-invoice-list","construction-client-invoice-detail"].includes(r[0])){
+     const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+     const projectId=r[0]==="construction-invoice-create"||r[0]==="construction-invoice-list"?String(r[1]??""):"";
+     const invoiceId=r[0]==="construction-invoice-item-add"||r[0]==="construction-invoice-issue"||r[0]==="construction-client-invoice-detail"?String(r[1]??""):"";
+     if(projectId&&!uuid.test(projectId))throw new Error("BTP_INVOICE_PROJECT_ID_INVALID");
+     if(invoiceId&&!uuid.test(invoiceId))throw new Error("BTP_INVOICE_ID_INVALID");
+     const client=await deps.syncClient();
+     try{
+       await client.query("BEGIN");
+       await client.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[auth.tenantId,organizationId]);
+       if(r[0]==="construction-client-invoice-list"||r[0]==="construction-client-invoice-detail"){
+         await client.query("SELECT set_config('tpay.subject_id',$1,true)",[auth.principal.userId]);
+         const rows=await client.query(
+           `SELECT i.id,i.project_id,i.invoice_number,i.status,i.currency,i.subtotal_minor::text,i.tax_minor::text,i.total_minor::text,i.paid_minor::text,i.issue_date,i.due_date,i.issued_at,i.terms,p.code AS project_code,p.name AS project_name
+              FROM construction_invoices i
+              JOIN construction_client_project_access a ON a.tenant_id=i.tenant_id AND a.organization_id=i.organization_id AND a.project_id=i.project_id AND a.client_subject_id=$3
+              JOIN construction_projects p ON p.tenant_id=i.tenant_id AND p.organization_id=i.organization_id AND p.id=i.project_id
+             WHERE i.tenant_id=$1 AND i.organization_id=$2 AND a.status='active' AND a.revoked_at IS NULL
+               AND a.valid_from<=clock_timestamp() AND (a.valid_until IS NULL OR a.valid_until>clock_timestamp())
+               AND ($4::uuid IS NULL OR i.id=$4)
+             ORDER BY i.created_at DESC,i.id LIMIT 200`,
+           [auth.tenantId,organizationId,auth.principal.userId,invoiceId||null]
+         );
+         if(r[0]==="construction-client-invoice-detail"&&!rows.rows[0])throw new Error("BTP_CLIENT_INVOICE_NOT_FOUND");
+         if(r[0]==="construction-client-invoice-detail"){
+           const items=await client.query("SELECT position,description,quantity_milli::text,unit_code,unit_price_minor::text,tax_rate_bps,line_subtotal_minor::text,line_tax_minor::text,line_total_minor::text FROM construction_invoice_items WHERE tenant_id=$1 AND organization_id=$2 AND invoice_id=$3 ORDER BY position",[auth.tenantId,organizationId,invoiceId]);
+           const events=await client.query("SELECT event_type,payload,occurred_at FROM construction_invoice_events WHERE tenant_id=$1 AND organization_id=$2 AND invoice_id=$3 ORDER BY occurred_at DESC LIMIT 100",[auth.tenantId,organizationId,invoiceId]);
+           const receipts=await client.query("SELECT receipt_number,amount_minor::text,currency,provider_code,provider_reference,ledger_transaction_id,receipt_sha256,issued_at FROM construction_payment_receipts WHERE tenant_id=$1 AND organization_id=$2 AND invoice_id=$3 ORDER BY issued_at DESC",[auth.tenantId,organizationId,invoiceId]);
+           data={invoice:rows.rows[0],items:items.rows,events:events.rows,receipts:receipts.rows};
+         }else data={items:rows.rows};
+       }else if(r[0]==="construction-invoice-list"){
+         if(method!=="GET")throw new Error("BTP_INVOICE_LIST_METHOD_NOT_ALLOWED");
+         const listed=await client.query("SELECT id,project_id,invoice_number,status,currency,subtotal_minor::text,tax_minor::text,total_minor::text,paid_minor::text,issue_date,due_date,issued_at,created_at FROM construction_invoices WHERE tenant_id=$1 AND organization_id=$2 AND project_id=$3 ORDER BY created_at DESC,id LIMIT 200",[auth.tenantId,organizationId,projectId]);
+         data={items:listed.rows};
+       }else if(r[0]==="construction-invoice-create"){
+         if(method!=="POST")throw new Error("BTP_INVOICE_CREATE_METHOD_NOT_ALLOWED");
+         const payload=body as Record<string,unknown>;
+         const clientSubjectId=String(payload.clientSubjectId??"");
+         const dueDate=payload.dueDate==null?null:String(payload.dueDate);
+         const terms=payload.terms==null?null:String(payload.terms).trim();
+         if(!uuid.test(clientSubjectId)||(dueDate!==null&&!/^\d{4}-\d{2}-\d{2}$/.test(dueDate))||(terms!==null&&terms.length>4000))throw new Error("BTP_INVOICE_DRAFT_INPUT_INVALID");
+         const project=await client.query("SELECT id,code,name,currency FROM construction_projects WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR KEY SHARE",[auth.tenantId,organizationId,projectId]);
+         if(!project.rows[0])throw new Error("CONSTRUCTION_PROJECT_NOT_FOUND");
+         if(String(project.rows[0].currency)!=="XOF")throw new Error("BTP_INVOICE_CURRENCY_UNSUPPORTED");
+         const grant=await client.query("SELECT 1 FROM construction_client_project_access WHERE tenant_id=$1 AND organization_id=$2 AND project_id=$3 AND client_subject_id=$4 AND status='active' AND revoked_at IS NULL AND valid_from<=clock_timestamp() AND (valid_until IS NULL OR valid_until>clock_timestamp()) LIMIT 1",[auth.tenantId,organizationId,projectId,clientSubjectId]);
+         if(!grant.rows[0])throw new Error("BTP_INVOICE_CLIENT_GRANT_REQUIRED");
+         const year=(deps.now??(()=>new Date()))().getUTCFullYear();
+         const sequence=await client.query("INSERT INTO construction_invoice_sequences(tenant_id,organization_id,invoice_year,next_value) VALUES($1,$2,$3,1) ON CONFLICT(tenant_id,organization_id,invoice_year) DO UPDATE SET next_value=construction_invoice_sequences.next_value+1 RETURNING next_value",[auth.tenantId,organizationId,year]);
+         const serial=Number(sequence.rows[0]?.next_value);
+         if(!Number.isSafeInteger(serial)||serial<1)throw new Error("BTP_INVOICE_SEQUENCE_INVALID");
+         const invoiceNumber="BTP-"+year+"-"+String(serial).padStart(6,"0");
+         const invoiceId=randomUUID();
+         const snapshot={clientSubjectId,projectCode:String(project.rows[0].code),projectName:String(project.rows[0].name)};
+         const inserted=await client.query("INSERT INTO construction_invoices(id,tenant_id,organization_id,project_id,invoice_number,client_subject_id,status,currency,due_date,client_snapshot,terms,created_by) VALUES($1,$2,$3,$4,$5,$6,'draft','XOF',$7::date,$8::jsonb,$9,$10) RETURNING id,invoice_number,status,currency,project_id,client_subject_id,due_date,created_at",[invoiceId,auth.tenantId,organizationId,projectId,invoiceNumber,clientSubjectId,dueDate,JSON.stringify(snapshot),terms,auth.principal.userId]);
+         await client.query("INSERT INTO construction_invoice_events(id,tenant_id,organization_id,invoice_id,actor_id,event_type,payload) VALUES($1,$2,$3,$4,$5,'created',$6::jsonb)",[randomUUID(),auth.tenantId,organizationId,invoiceId,auth.principal.userId,JSON.stringify({invoiceNumber,projectId,clientSubjectId})]);
+         data={invoice:inserted.rows[0],replayed:false};
+       }else if(r[0]==="construction-invoice-item-add"){
+         if(method!=="POST")throw new Error("BTP_INVOICE_ITEM_METHOD_NOT_ALLOWED");
+         const payload=body as Record<string,unknown>;
+         const description=String(payload.description??"").trim(),unitCode=String(payload.unitCode??"").toUpperCase();
+         const quantity=String(payload.quantityMilli??""),unitPrice=String(payload.unitPriceMinor??""),taxRate=Number(payload.taxRateBps??0);
+         if(description.length<1||description.length>1000||!/^[A-Z0-9]{1,12}$/.test(unitCode)||!/^\d+$/.test(quantity)||BigInt(quantity)<=0n||!/^[0-9]+$/.test(unitPrice)||!Number.isInteger(taxRate)||taxRate<0||taxRate>10000)throw new Error("BTP_INVOICE_ITEM_INPUT_INVALID");
+         const invoice=await client.query("SELECT id,status FROM construction_invoices WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 FOR UPDATE",[auth.tenantId,organizationId,invoiceId]);
+         if(!invoice.rows[0])throw new Error("BTP_INVOICE_NOT_FOUND");
+         if(String(invoice.rows[0].status)!=="draft")throw new Error("BTP_INVOICE_NOT_DRAFT");
+         const subtotal=(BigInt(quantity)*BigInt(unitPrice)+500n)/1000n;
+         const tax=(subtotal*BigInt(taxRate)+5000n)/10000n;
+         const totals=await client.query("SELECT COALESCE(MAX(position),0)+1 AS next_position FROM construction_invoice_items WHERE tenant_id=$1 AND organization_id=$2 AND invoice_id=$3",[auth.tenantId,organizationId,invoiceId]);
+         const position=Number(totals.rows[0]?.next_position??1);
+         if(position>500)throw new Error("BTP_INVOICE_ITEM_LIMIT");
+         const item=await client.query("INSERT INTO construction_invoice_items(id,tenant_id,organization_id,invoice_id,position,description,quantity_milli,unit_code,unit_price_minor,tax_rate_bps,line_subtotal_minor,line_tax_minor,line_total_minor) VALUES($1,$2,$3,$4,$5,$6,$7::bigint,$8,$9::bigint,$10,$11::bigint,$12::bigint,$13::bigint) RETURNING id,position,description,quantity_milli::text,unit_code,unit_price_minor::text,tax_rate_bps,line_subtotal_minor::text,line_tax_minor::text,line_total_minor::text",[randomUUID(),auth.tenantId,organizationId,invoiceId,position,description,quantity,unitCode,unitPrice,taxRate,subtotal.toString(),tax.toString(),(subtotal+tax).toString()]);
+         const sums=await client.query("SELECT COALESCE(SUM(line_subtotal_minor),0)::text AS subtotal,COALESCE(SUM(line_tax_minor),0)::text AS tax,COALESCE(SUM(line_total_minor),0)::text AS total FROM construction_invoice_items WHERE tenant_id=$1 AND organization_id=$2 AND invoice_id=$3",[auth.tenantId,organizationId,invoiceId]);
+         await client.query("UPDATE construction_invoices SET subtotal_minor=$4::bigint,tax_minor=$5::bigint,total_minor=$6::bigint,version=version+1,updated_at=now() WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='draft'",[auth.tenantId,organizationId,invoiceId,sums.rows[0].subtotal,sums.rows[0].tax,sums.rows[0].total]);
+         await client.query("INSERT INTO construction_invoice_events(id,tenant_id,organization_id,invoice_id,actor_id,event_type,payload) VALUES($1,$2,$3,$4,$5,'item_added',$6::jsonb)",[randomUUID(),auth.tenantId,organizationId,invoiceId,auth.principal.userId,JSON.stringify({itemId:item.rows[0].id,position})]);
+         data={item:item.rows[0],totals:sums.rows[0]};
+       }else if(r[0]==="construction-invoice-issue"){
+         if(method!=="POST")throw new Error("BTP_INVOICE_ISSUE_METHOD_NOT_ALLOWED");
+         const payload=body as Record<string,unknown>;
+         const issueDate=String(payload.issueDate??(deps.now??(()=>new Date()))().toISOString().slice(0,10));
+         const dueDate=String(payload.dueDate??"");
+         if(!/^\d{4}-\d{2}-\d{2}$/.test(issueDate)||!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)||dueDate<issueDate)throw new Error("BTP_INVOICE_DATES_INVALID");
+         const issued=await client.query("UPDATE construction_invoices SET status='issued',issue_date=$4::date,due_date=$5::date,issued_at=clock_timestamp(),issued_by=$6,version=version+1,updated_at=now() WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='draft' AND total_minor>0 RETURNING id,invoice_number,status,total_minor::text,paid_minor::text,currency,issue_date,due_date,issued_at,issued_by",[auth.tenantId,organizationId,invoiceId,issueDate,dueDate,auth.principal.userId]);
+         if(!issued.rows[0])throw new Error("BTP_INVOICE_NOT_ISSUABLE");
+         await client.query("INSERT INTO construction_invoice_events(id,tenant_id,organization_id,invoice_id,actor_id,event_type,payload) VALUES($1,$2,$3,$4,$5,'issued',$6::jsonb)",[randomUUID(),auth.tenantId,organizationId,invoiceId,auth.principal.userId,JSON.stringify({issueDate,dueDate,totalMinor:issued.rows[0].total_minor})]);
+         data={invoice:issued.rows[0]};
+       }
+       await client.query("COMMIT");
+     }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
+     finally{client.release?.();}
    }else if(r[0]==="construction-client-access-grant"||r[0]==="construction-client-access-revoke"){
      if(method!=="POST")throw new Error("BTP_CLIENT_ACCESS_METHOD_NOT_ALLOWED");
      const projectId=String(r[1]??"");
