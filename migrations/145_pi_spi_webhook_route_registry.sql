@@ -18,7 +18,7 @@ END;
 $$;
 
 CREATE TABLE IF NOT EXISTS public.pi_spi_webhook_route_identities (
-  route_identity_hmac char(64) PRIMARY KEY
+  route_identity_hmac text PRIMARY KEY
     CHECK (route_identity_hmac ~ '^[a-f0-9]{64}$'),
   organization_id uuid NOT NULL
     REFERENCES public.organizations(id) ON DELETE RESTRICT,
@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS public.pi_spi_webhook_route_identities (
 CREATE TABLE IF NOT EXISTS public.pi_spi_webhook_route_keys (
   route_key_version text NOT NULL
     CHECK (route_key_version ~ '^[A-Za-z0-9_-]{1,32}$'),
-  route_key_hmac char(64) NOT NULL
+  route_key_hmac text NOT NULL
     CHECK (route_key_hmac ~ '^[a-f0-9]{64}$'),
   route_identity_hmac char(64) NOT NULL
     REFERENCES public.pi_spi_webhook_route_identities(route_identity_hmac) ON DELETE RESTRICT,
@@ -54,7 +54,7 @@ SET search_path = pg_catalog, public
 AS $function$
 DECLARE
   registered_organization uuid;
-  registered_identity char(64);
+  registered_identity text;
 BEGIN
   IF NOT pg_has_role(session_user, 'tpay_pi_spi_route_access', 'MEMBER') THEN
     RAISE EXCEPTION 'PI_SPI_ROUTE_ACCESS_FORBIDDEN' USING ERRCODE = '42501';
