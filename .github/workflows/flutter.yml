@@ -77,7 +77,7 @@ jobs:
           mirror = 'maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }'
 
           def add_mirror(block_name, text):
-              match = re.search(rf"{block_name}\\s*\\{{[\\s\\S]*?repositories\\s*\\{{", text)
+              match = re.search(rf"{block_name}\s*\{{[\s\S]*?repositories\s*\{{", text)
               if match is None:
                   if block_name == "pluginManagement":
                       raise SystemExit("Flutter Android settings has no pluginManagement.repositories block")
@@ -95,12 +95,12 @@ jobs:
                   raise SystemExit(f"Unterminated {block_name}.repositories block")
               block = text[start:cursor-1]
               if "maven-central.storage-download.googleapis.com/maven2" not in block:
-                  central = re.search(r"^([ \\t]*)mavenCentral\\(\\)", block, re.MULTILINE)
+                  central = re.search(r"^([ \t]*)mavenCentral\(\)", block, re.MULTILINE)
                   if central:
                       indent = central.group(1)
-                      block = block[:central.start()] + indent + mirror + "\\n" + block[central.start():]
+                      block = block[:central.start()] + indent + mirror + "\n" + block[central.start():]
                   else:
-                      block += "\\n          " + mirror + "\\n"
+                      block += "\n          " + mirror + "\n"
                   text = text[:start] + block + text[cursor-1:]
               return text
 
