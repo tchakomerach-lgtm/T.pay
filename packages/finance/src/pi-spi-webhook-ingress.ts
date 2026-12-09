@@ -1,6 +1,6 @@
 import { createServer, type Server } from "node:https";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { TLSSocket } from "node:tls";
 import { verifyPiSpiWebhookSignature } from "./pi-spi-http-transport.js";
 import type { PostgresPiSpiWebhookInbox } from "./pi-spi-webhook-inbox.js";
