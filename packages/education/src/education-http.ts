@@ -836,6 +836,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        await client.query("BEGIN");
        await client.query("SELECT set_config('tpay.tenant_id',$1,true),set_config('tpay.organization_id',$2,true)",[auth.tenantId,organizationId]);
        if(r[0]==="construction-client-invoice-list"||r[0]==="construction-client-invoice-detail"){
+         if(method!=="GET")throw new Error("BTP_CLIENT_INVOICE_METHOD_NOT_ALLOWED");
          await client.query("SELECT set_config('tpay.subject_id',$1,true)",[auth.principal.userId]);
          const rows=await client.query(
            `SELECT i.id,i.project_id,i.invoice_number,i.status,i.currency,i.subtotal_minor::text,i.tax_minor::text,i.total_minor::text,i.paid_minor::text,i.issue_date,i.due_date,i.issued_at,i.terms,p.code AS project_code,p.name AS project_name
@@ -844,7 +845,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
               JOIN construction_projects p ON p.tenant_id=i.tenant_id AND p.organization_id=i.organization_id AND p.id=i.project_id
              WHERE i.tenant_id=$1 AND i.organization_id=$2 AND a.status='active' AND a.revoked_at IS NULL
                AND a.valid_from<=clock_timestamp() AND (a.valid_until IS NULL OR a.valid_until>clock_timestamp())
-               AND ($4::uuid IS NULL OR i.id=$4)
+               AND i.status<>'draft' AND ($4::uuid IS NULL OR i.id=$4)
              ORDER BY i.created_at DESC,i.id LIMIT 200`,
            [auth.tenantId,organizationId,auth.principal.userId,invoiceId||null]
          );
@@ -906,7 +907,9 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
          const issueDate=String(payload.issueDate??(deps.now??(()=>new Date()))().toISOString().slice(0,10));
          const dueDate=String(payload.dueDate??"");
          if(!/^\d{4}-\d{2}-\d{2}$/.test(issueDate)||!/^\d{4}-\d{2}-\d{2}$/.test(dueDate)||dueDate<issueDate)throw new Error("BTP_INVOICE_DATES_INVALID");
-         const issued=await client.query("UPDATE construction_invoices SET status='issued',issue_date=$4::date,due_date=$5::date,issued_at=clock_timestamp(),issued_by=$6,version=version+1,updated_at=now() WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='draft' AND total_minor>0 RETURNING id,invoice_number,status,total_minor::text,paid_minor::text,currency,issue_date,due_date,issued_at,issued_by",[auth.tenantId,organizationId,invoiceId,issueDate,dueDate,auth.principal.userId]);
+         const recomputed=await client.query("SELECT COUNT(*)::int AS item_count,COALESCE(SUM(line_subtotal_minor),0)::text AS subtotal,COALESCE(SUM(line_tax_minor),0)::text AS tax,COALESCE(SUM(line_total_minor),0)::text AS total FROM construction_invoice_items WHERE tenant_id=$1 AND organization_id=$2 AND invoice_id=$3",[auth.tenantId,organizationId,invoiceId]);
+         if(Number(recomputed.rows[0]?.item_count??0)<1||BigInt(String(recomputed.rows[0]?.total??"0"))<=0n)throw new Error("BTP_INVOICE_NOT_ISSUABLE");
+         const issued=await client.query("UPDATE construction_invoices SET subtotal_minor=$4::bigint,tax_minor=$5::bigint,total_minor=$6::bigint,status='issued',issue_date=$7::date,due_date=$8::date,issued_at=clock_timestamp(),issued_by=$9,version=version+1,updated_at=now() WHERE tenant_id=$1 AND organization_id=$2 AND id=$3 AND status='draft' RETURNING id,invoice_number,status,subtotal_minor::text,tax_minor::text,total_minor::text,paid_minor::text,currency,issue_date,due_date,issued_at,issued_by",[auth.tenantId,organizationId,invoiceId,recomputed.rows[0].subtotal,recomputed.rows[0].tax,recomputed.rows[0].total,issueDate,dueDate,auth.principal.userId]);
          if(!issued.rows[0])throw new Error("BTP_INVOICE_NOT_ISSUABLE");
          await client.query("INSERT INTO construction_invoice_events(id,tenant_id,organization_id,invoice_id,actor_id,event_type,payload) VALUES($1,$2,$3,$4,$5,'issued',$6::jsonb)",[randomUUID(),auth.tenantId,organizationId,invoiceId,auth.principal.userId,JSON.stringify({issueDate,dueDate,totalMinor:issued.rows[0].total_minor})]);
          data={invoice:issued.rows[0]};
