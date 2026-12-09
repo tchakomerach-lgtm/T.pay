@@ -63,9 +63,10 @@ test("PI-SPI idempotency key cannot be reused with another payload", async () =>
 });
 test("PI-SPI provider confirmation is persisted as evidence and never writes the ledger", async () => {
   const db = new FakeDb([
-    () => ({ rows: [], rowCount: 0 }),
-    () => ({ rows: [row({ status: "provider_confirmed", provider_reference: "E2E-001", end_to_end_id: "E2E-001", provider_status: "confirmed" })], rowCount: 1 }),
-    () => ({ rows: [], rowCount: 0 }),
+    () => ({ rows: [], rowCount: 0 }), // BEGIN
+    () => ({ rows: [], rowCount: 0 }), // tenant context
+    () => ({ rows: [row({ status: "provider_confirmed", provider_reference: "E2E-001", end_to_end_id: "E2E-001", provider_status: "confirmed" })], rowCount: 1 }), // UPDATE ... RETURNING
+    () => ({ rows: [], rowCount: 0 }), // COMMIT
   ]);
   const providerResult: PiSpiPaymentResult = {
     participantId: "bdm-tg", providerReference: "E2E-001", transactionId: "TPAY-001",
