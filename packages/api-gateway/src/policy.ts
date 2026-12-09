@@ -80,7 +80,7 @@ export function resolveRoutePolicy(method:string,route:string):ApiRoutePolicy|nu
  const candidate=API_ROUTE_POLICIES.find(p=>routeMatches(p.route,route)&&p.methods.includes(method.toUpperCase()));
  return candidate??null;
 }
-export function isFinancialRoute(route:string):boolean{return /(^|\/)\b(payments?|wallets?|ledger|credit|loans?|transfers?|cash|withdrawals?|deposits?|tontines?)\b/i.test(route);}
+export function isFinancialRoute(route:string):boolean{return /(^|\/)\b(payments?|wallets?|ledger|credit|loans?|transfers?|cash|withdrawals?|deposits?|tontines?|invoices?)\b/i.test(route);}
 export function authorizeRoute(input:{method:string;route:string;authClass:ApiRoutePolicy["auth"]}):{allowed:boolean;reason:string;policy?:ApiRoutePolicy}{
  const policy=resolveRoutePolicy(input.method,input.route);
  if(!policy){
