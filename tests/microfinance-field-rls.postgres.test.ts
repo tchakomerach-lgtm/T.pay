@@ -7,7 +7,7 @@ import pg from "pg";
 import { applyMigrations } from "../packages/finance/src/postgres-migrations.js";
 
 const databaseUrl = process.env.TPAY_DATABASE_URL;
-const role = "tpay_field_registry_rls_test";
+const role = "tpay_field_registry_rls_" + randomUUID().replaceAll("-", "");
 
 test("field registry RLS hides cross-organization rows and rejects cross-tenant writes", {
   skip: !databaseUrl && "TPAY_DATABASE_URL is not configured",
@@ -21,7 +21,7 @@ test("field registry RLS hides cross-organization rows and rejects cross-tenant 
   let roleCreated = false;
   try {
     await applyMigrations(client, pathToFileURL(join(process.cwd(), "migrations") + "/"));
-    await client.query("DO $role$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname=$$" + role + "$$) THEN CREATE ROLE " + role + " NOLOGIN; END IF; END $role$");
+    await client.query("CREATE ROLE " + role + " NOLOGIN");
     roleCreated = true;
     await client.query("GRANT SELECT, INSERT ON customer_field_profiles TO " + role);
     await client.query("INSERT INTO organizations (id,name,status,created_at) VALUES ($1,'RLS A','active',now()),($2,'RLS B','active',now())", [orgA,orgB]);
