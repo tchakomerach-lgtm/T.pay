@@ -102,7 +102,7 @@ function route(path:string){
 }
 function permissionFor(kind:string,method="POST",action=""):Permission{
  if(kind==="actor")return "org.read";
- if(kind==="field-routes")return "finance.read";
+ if(kind==="field-routes")return "field.read";
  if(kind==="field-visits")return "field.read";
  if(kind==="field-visits-sync")return "finance.initiate";
  if(kind.startsWith("tontine-")&&method==="GET")return "community.tontine.read";
