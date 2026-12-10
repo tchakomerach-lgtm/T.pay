@@ -226,7 +226,53 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      res.statusCode=dedupe.statusCode??200;json(res,res.statusCode,{ok:true,replayed:true,requestId:dedupe.requestId},correlationId);return;
    }
    let data:unknown;
-   if(r[0].startsWith("tontine-")){
+   if(r[0]==="field-routes"||r[0]==="field-visits"||r[0]==="field-visits-sync"){
+     if((r[0]==="field-routes"||r[0]==="field-visits")&&method!=="GET")throw new Error("FIELD_REGISTRY_METHOD_NOT_ALLOWED");
+     if(r[0]==="field-visits-sync"&&method!=="POST")throw new Error("FIELD_REGISTRY_METHOD_NOT_ALLOWED");
+     const client=await deps.syncClient();
+     try{
+       await client.query("BEGIN");
+       await client.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);
+       const repository=new PostgresFieldRegistryRepository(client);
+       if(r[0]==="field-routes"){
+         data=await repository.listRoutes(organizationId);
+       }else if(r[0]==="field-visits"){
+         const query=new URL(rawUrl,"https://tpay.invalid").searchParams;
+         const routeId=query.get("routeId")??undefined;
+         const after=query.get("after")??undefined;
+         const rawLimit=query.get("limit");
+         const limit=rawLimit===null?100:Number(rawLimit);
+         data=await repository.listVisits({organizationId,...(routeId?{routeId}:{}),...(after?{after}:{}),limit});
+       }else{
+         if(!auth.deviceId)throw new Error("FIELD_DEVICE_SESSION_REQUIRED");
+         const binding=await client.query(
+           "SELECT agent_id FROM customer_field_agent_bindings WHERE organization_id=$1 AND actor_id=$2 AND device_id=$3 AND active=true LIMIT 1",
+           [organizationId,auth.principal.userId,auth.deviceId]
+         );
+         const agentId=String(binding.rows[0]?.agent_id??"");
+         if(!agentId)throw new Error("FIELD_AGENT_DEVICE_BINDING_REQUIRED");
+         data=await repository.recordOfflineVisit({
+           organizationId,
+           customerId:String((body as any).customerId??""),
+           ...(typeof (body as any).routeId==="string"?{routeId:(body as any).routeId}:{}),
+           authorizedAgentId:agentId,
+           trustedDeviceId:auth.deviceId,
+           visitStatus:String((body as any).visitStatus??"") as any,
+           eventSequence:Number((body as any).eventSequence),
+           idempotencyKey:idem,
+           eventAt:String((body as any).eventAt??""),
+           ...(typeof (body as any).latitude==="number"?{latitude:(body as any).latitude}:{}),
+           ...(typeof (body as any).longitude==="number"?{longitude:(body as any).longitude}:{}),
+           ...(typeof (body as any).accuracyMeters==="number"?{accuracyMeters:(body as any).accuracyMeters}:{}),
+           correlationId
+         });
+       }
+       await client.query("COMMIT");
+     }catch(error){
+       try{await client.query("ROLLBACK");}catch{}
+       throw error;
+     }finally{client.release?.();}
+   }else if(r[0].startsWith("tontine-")){
      const client=await deps.syncClient();
      const now=(deps.now??(()=>new Date()))().toISOString();
      try{
