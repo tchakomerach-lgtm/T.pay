@@ -128,7 +128,8 @@ async function authenticateFactory(pool:Pool){
         permissions:granted,
         sessionId:validated.sessionId
       },
-      ...(validated.deviceId ? {deviceId:validated.deviceId} : {}),\n      tenantId:actorRow.tenant_id,
+      ...(validated.deviceId ? {deviceId:validated.deviceId} : {}),
+      tenantId:actorRow.tenant_id,
       session:{
         sessionId:validated.sessionId,
         userId:validated.actorId,
