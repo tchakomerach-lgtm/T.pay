@@ -86,7 +86,10 @@ function route(path:string){
    if(parts.length===7&&parts[3]&&parts[4]==="protection-policies"&&parts[5]&&["verify-insurer","approve","activate"].includes(parts[6]??""))return ["tontine-protection-governance",parts[3],parts[5],parts[6]] as const;
    if(parts.length===5&&parts[3]&&parts[4]==="protection-policies")return ["tontine-protection",parts[3]] as const;
  }
- if(parts[1]==="microfinance"&&parts[2]==="field"&&parts.length===4&&parts[3]==="routes")return ["field-routes"] as const;\n if(parts[1]==="microfinance"&&parts[2]==="field"&&parts.length===4&&parts[3]==="visits")return ["field-visits"] as const;\n if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="visits"&&parts[4]==="offline-sync"&&parts.length===5)return ["field-visits-sync"] as const;\n if(parts[1]!=="education")return null;
+ if(parts[1]==="microfinance"&&parts[2]==="field"&&parts.length===4&&parts[3]==="routes")return ["field-routes"] as const;
+ if(parts[1]==="microfinance"&&parts[2]==="field"&&parts.length===4&&parts[3]==="visits")return ["field-visits"] as const;
+ if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="visits"&&parts[4]==="offline-sync"&&parts.length===5)return ["field-visits-sync"] as const;
+ if(parts[1]!=="education")return null;
  if(parts[2]==="actors"&&parts.length===4&&parts[3])return ["actor",parts[3]] as const;
  if(parts[2]==="sync"&&parts[3]==="events"&&parts.length===4)return ["sync"] as const;
  if(parts[2]==="attendance"&&parts.length===3)return ["attendance"] as const;
@@ -98,7 +101,10 @@ function route(path:string){
  return null;
 }
 function permissionFor(kind:string,method="POST",action=""):Permission{
- if(kind==="actor")return "org.read";\n if(kind==="field-routes")return "finance.read";\n if(kind==="field-visits")return "field.read";\n if(kind==="field-visits-sync")return "finance.initiate";
+ if(kind==="actor")return "org.read";
+ if(kind==="field-routes")return "finance.read";
+ if(kind==="field-visits")return "field.read";
+ if(kind==="field-visits-sync")return "finance.initiate";
  if(kind.startsWith("tontine-")&&method==="GET")return "community.tontine.read";
  if(kind==="tontine-groups")return "community.groups.manage";
  if(kind==="tontine-commission")return "community.commission.propose.admin";
