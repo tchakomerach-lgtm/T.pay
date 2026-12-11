@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS customer_field_device_enrollment_requests (
   organization_id uuid NOT NULL REFERENCES organizations(id),
   actor_id uuid NOT NULL,
   agent_id uuid NOT NULL,
-  device_id uuid NOT NULL REFERENCES api_devices(id),
+  device_id uuid NOT NULL,
   device_key_thumbprint char(64) NOT NULL CHECK (device_key_thumbprint ~ '^[0-9a-f]{64}$'),
   status text NOT NULL CHECK (status IN ('pending','approved','rejected','expired','cancelled')),
   requested_at timestamptz NOT NULL DEFAULT now(),
@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS customer_field_device_enrollment_requests (
   binding_id uuid,
   correlation_id uuid NOT NULL,
   UNIQUE (organization_id, id),
+  FOREIGN KEY (organization_id, device_id) REFERENCES api_devices (organization_id, id),
   CHECK (expires_at > requested_at),
   CHECK ((status='pending' AND decided_by IS NULL AND decided_at IS NULL)
       OR (status<>'pending' AND decided_by IS NOT NULL AND decided_at IS NOT NULL))
