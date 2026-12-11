@@ -10,11 +10,15 @@ import { PostgresEducationSyncStore } from "./postgres-sync-fabric.js";
 import { computeSyncPayloadHash } from "./sync-fabric.js";
 import { SchoolRealtimeHub, toSseMessage, type SchoolRealtimeEvent } from "./school-realtime.js";
 import { PostgresSchoolRealtimeStore } from "./postgres-realtime-store.js";
+import { PostgresFieldRegistryRepository } from "../../microfinance/src/field-registry-repository.js";
+import { FieldDeviceEnrollmentService } from "../../microfinance/src/field-device-enrollment.js";
+import { FieldHandoverService } from "../../microfinance/src/field-handover-service.js";
+import { FieldDeviceLifecycleService } from "../../microfinance/src/field-device-lifecycle.js";
 import type { SchoolRealtimeMessage } from "./school-realtime.js";
 import { reconcileAttendance, claimWorkItem, resolveWorkItem, type AttendanceRecord, type WorkItem } from "./school-operations.js";
 import { assignService, transitionService, type ActorRef, type ServiceRequest } from "./actor-services.js";
 
-export interface SchoolAuthContext { principal: Principal; session: OrganizationSession; tenantId: string; }
+export interface SchoolAuthContext { principal: Principal; session: OrganizationSession; tenantId: string; deviceId?: string; }
 export interface SchoolApiDependencies {
   db: ApiDb & { query(sql:string,values?:unknown[]):Promise<{rows:Record<string,unknown>[];rowCount:number|null}> };
   authenticate(request: IncomingMessage): Promise<SchoolAuthContext>;
@@ -85,6 +89,15 @@ function route(path:string){
    if(parts.length===7&&parts[3]&&parts[4]==="protection-policies"&&parts[5]&&["verify-insurer","approve","activate"].includes(parts[6]??""))return ["tontine-protection-governance",parts[3],parts[5],parts[6]] as const;
    if(parts.length===5&&parts[3]&&parts[4]==="protection-policies")return ["tontine-protection",parts[3]] as const;
  }
+ if(parts[1]==="microfinance"&&parts[2]==="field"&&parts.length===4&&parts[3]==="routes")return ["field-routes"] as const;
+ if(parts[1]==="microfinance"&&parts[2]==="field"&&parts.length===4&&parts[3]==="visits")return ["field-visits"] as const;
+ if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="devices"&&parts[4]==="enrollment-requests"&&parts.length===5)return ["field-device-enrollment"] as const;
+ if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="devices"&&parts[4]==="enrollment-requests"&&parts[5]==="pending"&&parts.length===6)return ["field-device-enrollment-queue"] as const;
+ if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="devices"&&parts[4]==="current"&&parts[5]==="revoke"&&parts.length===6)return ["field-device-revoke"] as const;
+ if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="devices"&&parts[4]==="enrollment-requests"&&parts[5]&&parts.length===7&&["approve","reject"].includes(parts[6]??""))return ["field-device-enrollment-decision",parts[5],parts[6]] as const;
+ if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="handovers"&&parts.length===4)return ["field-handover-propose"] as const;
+ if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="handovers"&&parts[4]&&parts[5]==="approve"&&parts.length===6)return ["field-handover-approve",parts[4]] as const;
+ if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="visits"&&parts[4]==="offline-sync"&&parts.length===5)return ["field-visits-sync"] as const;
  if(parts[1]!=="education")return null;
  if(parts[2]==="actors"&&parts.length===4&&parts[3])return ["actor",parts[3]] as const;
  if(parts[2]==="sync"&&parts[3]==="events"&&parts.length===4)return ["sync"] as const;
@@ -98,6 +111,15 @@ function route(path:string){
 }
 function permissionFor(kind:string,method="POST",action=""):Permission{
  if(kind==="actor")return "org.read";
+ if(kind==="field-routes")return "field.read";
+ if(kind==="field-visits")return "field.read";
+ if(kind==="field-visits-sync")return "field.sync";
+ if(kind==="field-device-enrollment")return "field.device.enroll";
+ if(kind==="field-device-enrollment-queue")return "field.device.approve";
+ if(kind==="field-device-enrollment-decision")return "field.device.approve";
+ if(kind==="field-device-revoke")return "field.device.revoke";
+ if(kind==="field-handover-propose")return "field.handover.propose";
+ if(kind==="field-handover-approve")return "field.handover.approve";
  if(kind.startsWith("tontine-")&&method==="GET")return "community.tontine.read";
  if(kind==="tontine-groups")return "community.groups.manage";
  if(kind==="tontine-commission")return "community.commission.propose.admin";
@@ -219,7 +241,95 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      res.statusCode=dedupe.statusCode??200;json(res,res.statusCode,{ok:true,replayed:true,requestId:dedupe.requestId},correlationId);return;
    }
    let data:unknown;
-   if(r[0].startsWith("tontine-")){
+   if(r[0]==="field-routes"||r[0]==="field-visits"||r[0]==="field-visits-sync"||r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"||r[0]==="field-handover-propose"||r[0]==="field-handover-approve"||r[0]==="field-device-revoke"||r[0]==="field-device-enrollment-queue"){
+     if((r[0]==="field-routes"||r[0]==="field-visits")&&method!=="GET")throw new Error("FIELD_REGISTRY_METHOD_NOT_ALLOWED");
+     if((r[0]==="field-device-enrollment-queue"&&method!=="GET")||(r[0]!=="field-routes"&&r[0]!=="field-visits"&&r[0]!=="field-device-enrollment-queue"&&method!=="POST"))throw new Error("FIELD_REGISTRY_METHOD_NOT_ALLOWED");
+     if(r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"||r[0]==="field-handover-propose"||r[0]==="field-handover-approve"||r[0]==="field-device-revoke"||r[0]==="field-device-enrollment-queue"){
+       const transaction={transaction:async<T>(work:(tx:any)=>Promise<T>):Promise<T>=>{
+         const tx=await deps.syncClient();
+         try{await tx.query("BEGIN");await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);const result=await work(tx);await tx.query("COMMIT");return result;}
+         catch(error){try{await tx.query("ROLLBACK");}catch{}throw error;}
+         finally{tx.release?.();}
+       }};
+       if(r[0]==="field-device-enrollment-queue"){
+         data=await transaction.transaction(async(tx:any)=>{
+           const result=await tx.query("SELECT id,actor_id,agent_id,device_id,requested_at,expires_at,status FROM customer_field_device_enrollment_requests WHERE organization_id=$1 AND status=$pending$ AND expires_at>now() ORDER BY requested_at ASC LIMIT 100",[organizationId]);
+           return result.rows;
+         });
+       }else if(r[0]==="field-device-revoke"){
+         if(!auth.deviceId)throw new Error("FIELD_DEVICE_SESSION_REQUIRED");
+         const agentId=await transaction.transaction(async(tx:any)=>{
+           const binding=await tx.query("SELECT agent_id FROM customer_field_agent_bindings WHERE organization_id=$1 AND actor_id=$2 AND device_id=$3 AND active=true LIMIT 1",[organizationId,auth.principal.userId,auth.deviceId]);
+           const value=String(binding.rows[0]?.agent_id??"");
+           if(!value)throw new Error("FIELD_AGENT_DEVICE_BINDING_REQUIRED");
+           return value;
+         });
+         const lifecycle=new FieldDeviceLifecycleService(transaction);
+         data=await lifecycle.revokeBinding({organizationId,actorId:auth.principal.userId,agentId,deviceId:auth.deviceId,reason:String((body as any).reason??""),correlationId});
+       }else if(r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"){
+         const enrollment=new FieldDeviceEnrollmentService(transaction);
+         if(r[0]==="field-device-enrollment"){
+           if(!auth.deviceId)throw new Error("FIELD_DEVICE_SESSION_REQUIRED");
+           data=await enrollment.request({organizationId,actorId:auth.principal.userId,agentId:String((body as any).agentId??""),deviceId:auth.deviceId,deviceKeyThumbprint:String((body as any).deviceKeyThumbprint??""),correlationId});
+         }else if(r[2]==="approve"){
+           data=await enrollment.approve({organizationId,approverId:auth.principal.userId,requestId:String(r[1]),correlationId});
+         }else{
+           data=await enrollment.reject({organizationId,approverId:auth.principal.userId,requestId:String(r[1]),reason:String((body as any).reason??""),correlationId});
+         }
+       }else{
+         const handovers=new FieldHandoverService(transaction);
+         if(r[0]==="field-handover-propose"){
+           data=await handovers.propose({organizationId,sourceAgentId:String((body as any).sourceAgentId??""),targetAgentId:String((body as any).targetAgentId??""),...(typeof (body as any).routeId==="string"?{routeId:(body as any).routeId}:{}),reason:String((body as any).reason??"") as any,proposedBy:auth.principal.userId,expiresAt:String((body as any).expiresAt??""),correlationId,items:Array.isArray((body as any).items)?(body as any).items:[]});
+         }else{
+           data=await handovers.approve({organizationId,handoverId:String(r[1]),approverId:auth.principal.userId,expectedPlanHash:String((body as any).expectedPlanHash??""),correlationId});
+         }
+       }
+     }else{
+     const client=await deps.syncClient();
+     try{
+       await client.query("BEGIN");
+       await client.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);
+       const repository=new PostgresFieldRegistryRepository(client);
+       if(r[0]==="field-routes"){
+         data=await repository.listRoutes(organizationId);
+       }else if(r[0]==="field-visits"){
+         const query=new URL(rawUrl,"https://tpay.invalid").searchParams;
+         const routeId=query.get("routeId")??undefined;
+         const after=query.get("after")??undefined;
+         const rawLimit=query.get("limit");
+         const limit=rawLimit===null?100:Number(rawLimit);
+         data=await repository.listVisits({organizationId,...(routeId?{routeId}:{}),...(after?{after}:{}),limit});
+       }else{
+         if(!auth.deviceId)throw new Error("FIELD_DEVICE_SESSION_REQUIRED");
+         const binding=await client.query(
+           "SELECT agent_id FROM customer_field_agent_bindings WHERE organization_id=$1 AND actor_id=$2 AND device_id=$3 AND active=true LIMIT 1",
+           [organizationId,auth.principal.userId,auth.deviceId]
+         );
+         const agentId=String(binding.rows[0]?.agent_id??"");
+         if(!agentId)throw new Error("FIELD_AGENT_DEVICE_BINDING_REQUIRED");
+         data=await repository.recordOfflineVisit({
+           organizationId,
+           customerId:String((body as any).customerId??""),
+           ...(typeof (body as any).routeId==="string"?{routeId:(body as any).routeId}:{}),
+           authorizedAgentId:agentId,
+           trustedDeviceId:auth.deviceId,
+           visitStatus:String((body as any).visitStatus??"") as any,
+           eventSequence:Number((body as any).eventSequence),
+           idempotencyKey:idem,
+           eventAt:String((body as any).eventAt??""),
+           ...(typeof (body as any).latitude==="number"?{latitude:(body as any).latitude}:{}),
+           ...(typeof (body as any).longitude==="number"?{longitude:(body as any).longitude}:{}),
+           ...(typeof (body as any).accuracyMeters==="number"?{accuracyMeters:(body as any).accuracyMeters}:{}),
+           correlationId
+         });
+       }
+       await client.query("COMMIT");
+     }catch(error){
+       try{await client.query("ROLLBACK");}catch{}
+       throw error;
+     }finally{client.release?.();}
+     }
+   }else if(r[0].startsWith("tontine-")){
      const client=await deps.syncClient();
      const now=(deps.now??(()=>new Date()))().toISOString();
      try{
