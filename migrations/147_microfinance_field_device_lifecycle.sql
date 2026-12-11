@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS customer_field_device_audit (
   actor_id uuid NOT NULL,
   agent_id uuid NOT NULL,
   device_id uuid NOT NULL,
-  event_type text NOT NULL CHECK (event_type IN ('enrollment_requested','enrollment_approved','device_revoked','heartbeat_accepted','sequence_rejected')),
+  event_type text NOT NULL CHECK (event_type IN ('enrollment_requested','enrollment_approved','enrollment_rejected','device_revoked','heartbeat_accepted','sequence_rejected')),
   event_at timestamptz NOT NULL DEFAULT now(),
   correlation_id uuid NOT NULL,
   binding_version integer NOT NULL CHECK (binding_version > 0),
