@@ -30,14 +30,14 @@ export class FieldDeviceEnrollmentService {
 
  async approve(input:{organizationId:string;approverId:string;requestId:string;correlationId:string}):Promise<Record<string,unknown>> {
   validUuid(input.organizationId,"organization_id");validUuid(input.approverId,"approver_id");validUuid(input.requestId,"request_id");validUuid(input.correlationId,"correlation_id");
-  return this.db.transaction(async tx=>{
+  const outcome=await this.db.transaction(async tx=>{
    const q=await tx.query("SELECT * FROM customer_field_device_enrollment_requests WHERE organization_id=$1 AND id=$2 FOR UPDATE",[input.organizationId,input.requestId]);
    const req=q.rows[0];
    if(!req)throw new Error("FIELD_ENROLLMENT_REQUEST_NOT_FOUND");
    if(req.status!=="pending")throw new Error("FIELD_ENROLLMENT_REQUEST_NOT_PENDING");
    if(Date.parse(String(req.expires_at))<=this.now().getTime()){
     await tx.query("UPDATE customer_field_device_enrollment_requests SET status='expired',decided_by=$3,decided_at=$4::timestamptz,decision_reason='approval_window_expired' WHERE organization_id=$1 AND id=$2",[input.organizationId,input.requestId,input.approverId,this.now().toISOString()]);
-    throw new Error("FIELD_ENROLLMENT_REQUEST_EXPIRED");
+    return {expired:true as const};
    }
    if(req.actor_id===input.approverId)throw new Error("FIELD_DEVICE_MAKER_CHECKER_REQUIRED");
    await tx.query("SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))",[input.organizationId,String(req.device_id)]);
@@ -63,6 +63,8 @@ export class FieldDeviceEnrollmentService {
     [auditId,input.organizationId,input.approverId,req.agent_id,req.device_id,now,input.correlationId,JSON.stringify(metadata),previousHash,eventHash]);
    return {requestId:input.requestId,bindingId,agentId:req.agent_id,deviceId:req.device_id,status:"approved",bindingVersion:1};
   });
+  if("expired" in outcome)throw new Error("FIELD_ENROLLMENT_REQUEST_EXPIRED");
+  return outcome;
  }
 
  async reject(input:{organizationId:string;approverId:string;requestId:string;reason:string}):Promise<{requestId:string;status:"rejected"}> {
