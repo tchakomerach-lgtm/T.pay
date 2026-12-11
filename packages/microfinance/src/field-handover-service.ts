@@ -26,7 +26,7 @@ export class FieldHandoverService {
    const customers=[...input.items].sort((a,b)=>a.customerId.localeCompare(b.customerId));
    for(const item of customers){
     const assignment=await tx.query(
-     "SELECT id FROM customer_field_assignments WHERE organization_id=$1 AND customer_id=$2 AND agent_id=$3 AND assignment_role='primary' AND status='active' AND ($4::uuid IS NULL OR route_id=$4) FOR UPDATE",
+     "SELECT id FROM customer_field_assignments WHERE organization_id=$1 AND customer_id=$2 AND agent_id=$3 AND assignment_role='primary' AND status='active' AND valid_from<=now() AND (valid_until IS NULL OR valid_until>=now()) AND ($4::uuid IS NULL OR route_id=$4) FOR UPDATE",
      [input.organizationId,item.customerId,input.sourceAgentId,input.routeId??null]);
     if(!assignment.rows.length)throw new Error("FIELD_HANDOVER_SOURCE_ASSIGNMENT_CHANGED");
    }
@@ -77,7 +77,7 @@ export class FieldHandoverService {
    for(const item of items.rows){
     const itemHash=hash([input.organizationId,input.handoverId,item.customer_id,item.previous_agent_id,item.next_agent_id,Number(item.distance_km)].join("|"));
     if(itemHash!==item.item_plan_hash)throw new Error("FIELD_HANDOVER_ITEM_HASH_MISMATCH");
-    const current=await tx.query("SELECT id,route_id FROM customer_field_assignments WHERE organization_id=$1 AND customer_id=$2 AND agent_id=$3 AND assignment_role='primary' AND status='active' AND ($4::uuid IS NULL OR route_id=$4) FOR UPDATE",[input.organizationId,item.customer_id,handover.source_agent_id,handover.route_id??null]);
+    const current=await tx.query("SELECT id,route_id FROM customer_field_assignments WHERE organization_id=$1 AND customer_id=$2 AND agent_id=$3 AND assignment_role='primary' AND status='active' AND valid_from<=now() AND (valid_until IS NULL OR valid_until>=now()) AND ($4::uuid IS NULL OR route_id=$4) FOR UPDATE",[input.organizationId,item.customer_id,handover.source_agent_id,handover.route_id??null]);
     if(!current.rows.length)throw new Error("FIELD_HANDOVER_SOURCE_ASSIGNMENT_CHANGED");
     currentRoutes.set(String(item.customer_id),current.rows[0]!.route_id===null?null:String(current.rows[0]!.route_id));
    }
