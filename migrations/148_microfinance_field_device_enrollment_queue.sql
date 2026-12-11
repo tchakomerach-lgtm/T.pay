@@ -20,6 +20,7 @@ CREATE TABLE IF NOT EXISTS customer_field_device_enrollment_requests (
   CHECK ((status='pending' AND decided_by IS NULL AND decided_at IS NULL)
       OR (status<>'pending' AND decided_by IS NOT NULL AND decided_at IS NOT NULL))
 );
+COMMENT ON COLUMN customer_field_device_enrollment_requests.device_key_thumbprint IS 'Client-reported key thumbprint; not cryptographic device attestation.';
 CREATE UNIQUE INDEX IF NOT EXISTS ux_customer_field_enrollment_one_pending_device
   ON customer_field_device_enrollment_requests (organization_id, device_id) WHERE status='pending';
 CREATE INDEX IF NOT EXISTS idx_customer_field_enrollment_queue
