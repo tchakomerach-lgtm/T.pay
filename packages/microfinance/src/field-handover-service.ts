@@ -9,7 +9,7 @@ const hash=(v:string)=>createHash("sha256").update(v).digest("hex");
 
 export interface HandoverItemInput { customerId:string; distanceKm:number }
 export class FieldHandoverService {
- constructor(private readonly db:HandoverDatabase,private readonly now:()=>Date=new Date){}
+ constructor(private readonly db:HandoverDatabase,private readonly now:()=>Date=()=>new Date()){}
  async propose(input:{organizationId:string;sourceAgentId:string;targetAgentId:string;routeId?:string;reason:"agent_unavailable"|"coverage_gap"|"route_rebalance"|"device_lost";proposedBy:string;expiresAt:string;correlationId:string;items:HandoverItemInput[]}):Promise<Record<string,unknown>>{
   for(const [n,v] of Object.entries({organization_id:input.organizationId,source_agent_id:input.sourceAgentId,target_agent_id:input.targetAgentId,proposed_by:input.proposedBy,correlation_id:input.correlationId}))validUuid(v,n);
   if(input.routeId)validUuid(input.routeId,"route_id");
