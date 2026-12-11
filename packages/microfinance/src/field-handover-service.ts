@@ -38,7 +38,7 @@ export class FieldHandoverService {
    for(const item of customers){
     await tx.query(
      "INSERT INTO customer_field_handover_items (organization_id,handover_id,customer_id,previous_agent_id,next_agent_id,distance_km,item_plan_hash) VALUES ($1,$2,$3,$4,$5,$6,$7)",
-     [input.organizationId,id,item.customerId,input.sourceAgentId,input.targetAgentId,item.distanceKm,hash([input.organizationId,id,item.customerId,input.sourceAgentId,input.targetAgentId,item.distanceKm].join("|"))]);
+     [input.organizationId,id,item.customerId,input.sourceAgentId,input.targetAgentId,Number(item.distanceKm.toFixed(3)),hash([input.organizationId,id,item.customerId,input.sourceAgentId,input.targetAgentId,Number(item.distanceKm.toFixed(3))].join("|"))]);
    }
    await this.appendEvent(tx,{organizationId:input.organizationId,handoverId:id,actorId:input.proposedBy,eventType:"proposed",correlationId:input.correlationId,payload:{sourceAgentId:input.sourceAgentId,targetAgentId:input.targetAgentId,itemCount:customers.length,planHash}});
    return {id,status:"proposed",planHash,itemCount:customers.length,expiresAt:new Date(expires).toISOString()};
@@ -62,11 +62,13 @@ export class FieldHandoverService {
    if(handover.plan_hash!==input.expectedPlanHash)throw new Error("FIELD_HANDOVER_PLAN_CHANGED");
    const items=await tx.query("SELECT customer_id,previous_agent_id,next_agent_id,distance_km,item_plan_hash FROM customer_field_handover_items WHERE organization_id=$1 AND handover_id=$2 ORDER BY customer_id FOR UPDATE",[input.organizationId,input.handoverId]);
    if(!items.rows.length)throw new Error("FIELD_HANDOVER_ITEMS_MISSING");
+   const currentRoutes=new Map<string,string|null>();
    for(const item of items.rows){
     const itemHash=hash([input.organizationId,input.handoverId,item.customer_id,item.previous_agent_id,item.next_agent_id,Number(item.distance_km)].join("|"));
     if(itemHash!==item.item_plan_hash)throw new Error("FIELD_HANDOVER_ITEM_HASH_MISMATCH");
-    const current=await tx.query("SELECT id,route_id FROM customer_field_assignments WHERE organization_id=$1 AND customer_id=$2 AND agent_id=$3 AND assignment_role='primary' AND status='active' FOR UPDATE",[input.organizationId,item.customer_id,handover.source_agent_id]);
+    const current=await tx.query("SELECT id,route_id FROM customer_field_assignments WHERE organization_id=$1 AND customer_id=$2 AND agent_id=$3 AND assignment_role='primary' AND status='active' AND ($4::uuid IS NULL OR route_id=$4) FOR UPDATE",[input.organizationId,item.customer_id,handover.source_agent_id,handover.route_id??null]);
     if(!current.rows.length)throw new Error("FIELD_HANDOVER_SOURCE_ASSIGNMENT_CHANGED");
+    currentRoutes.set(String(item.customer_id),current.rows[0]!.route_id===null?null:String(current.rows[0]!.route_id));
    }
    await tx.query("UPDATE customer_field_handover_cases SET status='approved',approved_by=$3,approved_at=$4::timestamptz WHERE organization_id=$1 AND id=$2",[input.organizationId,input.handoverId,input.approverId,this.now().toISOString()]);
    const appliedAt=this.now().toISOString();
@@ -74,7 +76,7 @@ export class FieldHandoverService {
     await tx.query("UPDATE customer_field_assignments SET status='ended',valid_until=$4::timestamptz WHERE organization_id=$1 AND customer_id=$2 AND agent_id=$3 AND assignment_role='primary' AND status='active'",[input.organizationId,item.customer_id,handover.source_agent_id,appliedAt]);
     await tx.query(
      "INSERT INTO customer_field_assignments (id,organization_id,customer_id,route_id,agent_id,assignment_role,status,valid_from,proposed_by,approved_by,approved_at,plan_hash) VALUES ($1,$2,$3,$4,$5,'primary','active',$6::timestamptz,$7,$8,$6::timestamptz,$9)",
-     [randomUUID(),input.organizationId,item.customer_id,handover.route_id??null,handover.target_agent_id,appliedAt,handover.proposed_by,input.approverId,handover.plan_hash]);
+     [randomUUID(),input.organizationId,item.customer_id,handover.route_id??currentRoutes.get(String(item.customer_id))??null,handover.target_agent_id,appliedAt,handover.proposed_by,input.approverId,handover.plan_hash]);
    }
    await tx.query("UPDATE customer_field_handover_cases SET status='applied',applied_at=$3::timestamptz WHERE organization_id=$1 AND id=$2",[input.organizationId,input.handoverId,appliedAt]);
    await this.appendEvent(tx,{organizationId:input.organizationId,handoverId:input.handoverId,actorId:input.approverId,eventType:"applied",correlationId:input.correlationId,payload:{transferredCustomers:items.rows.length,financialOwnershipTransferred:false,planHash:handover.plan_hash}});
