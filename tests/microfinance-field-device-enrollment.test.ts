@@ -43,7 +43,7 @@ class FakeEnrollmentDb implements EnrollmentDatabase {
   return work(tx);
  }
 }
-const fixture=()=>({organizationId:randomUUID(),actorId:randomUUID(),agentId:randomUUID(),deviceId:randomUUID(),deviceKeyThumbprint:"b".repeat(64),correlationId:randomUUID()});
+const fixture=()=>{const actorId=randomUUID();return {organizationId:randomUUID(),actorId,agentId:actorId,deviceId:randomUUID(),deviceKeyThumbprint:"b".repeat(64),correlationId:randomUUID()};};
 
 test("field device enrollment requires a distinct supervisor and creates a trusted binding only after approval",async()=>{
  const db=new FakeEnrollmentDb(),now=new Date("2026-12-11T12:00:00.000Z"),service=new FieldDeviceEnrollmentService(db,()=>now);
