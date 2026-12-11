@@ -62,6 +62,17 @@ export class FieldHandoverService {
    if(handover.plan_hash!==input.expectedPlanHash)throw new Error("FIELD_HANDOVER_PLAN_CHANGED");
    const items=await tx.query("SELECT customer_id,previous_agent_id,next_agent_id,distance_km,item_plan_hash FROM customer_field_handover_items WHERE organization_id=$1 AND handover_id=$2 ORDER BY customer_id FOR UPDATE",[input.organizationId,input.handoverId]);
    if(!items.rows.length)throw new Error("FIELD_HANDOVER_ITEMS_MISSING");
+   const canonicalItems=items.rows.map(item=>({customerId:String(item.customer_id),distanceKm:Number(Number(item.distance_km).toFixed(3))}));
+   const recomputedPlanHash=hash(JSON.stringify({
+    organizationId:input.organizationId,
+    sourceAgentId:String(handover.source_agent_id),
+    targetAgentId:String(handover.target_agent_id),
+    routeId:handover.route_id??null,
+    reason:String(handover.reason),
+    items:canonicalItems,
+    expiresAt:new Date(String(handover.plan_expires_at)).toISOString()
+   }));
+   if(recomputedPlanHash!==handover.plan_hash)throw new Error("FIELD_HANDOVER_PLAN_HASH_MISMATCH");
    const currentRoutes=new Map<string,string|null>();
    for(const item of items.rows){
     const itemHash=hash([input.organizationId,input.handoverId,item.customer_id,item.previous_agent_id,item.next_agent_id,Number(item.distance_km)].join("|"));
@@ -70,7 +81,9 @@ export class FieldHandoverService {
     if(!current.rows.length)throw new Error("FIELD_HANDOVER_SOURCE_ASSIGNMENT_CHANGED");
     currentRoutes.set(String(item.customer_id),current.rows[0]!.route_id===null?null:String(current.rows[0]!.route_id));
    }
-   await tx.query("UPDATE customer_field_handover_cases SET status='approved',approved_by=$3,approved_at=$4::timestamptz WHERE organization_id=$1 AND id=$2",[input.organizationId,input.handoverId,input.approverId,this.now().toISOString()]);
+   const approvedAt=this.now().toISOString();
+   await tx.query("UPDATE customer_field_handover_cases SET status='approved',approved_by=$3,approved_at=$4::timestamptz WHERE organization_id=$1 AND id=$2",[input.organizationId,input.handoverId,input.approverId,approvedAt]);
+   await this.appendEvent(tx,{organizationId:input.organizationId,handoverId:input.handoverId,actorId:input.approverId,eventType:"approved",correlationId:input.correlationId,payload:{planHash:handover.plan_hash}});
    const appliedAt=this.now().toISOString();
    for(const item of items.rows){
     await tx.query("UPDATE customer_field_assignments SET status='ended',valid_until=$4::timestamptz WHERE organization_id=$1 AND customer_id=$2 AND agent_id=$3 AND assignment_role='primary' AND status='active'",[input.organizationId,item.customer_id,handover.source_agent_id,appliedAt]);
