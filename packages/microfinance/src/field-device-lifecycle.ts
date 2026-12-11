@@ -141,15 +141,16 @@ export class FieldDeviceLifecycleService {
     );
     const previousHash = previous.rows[0]?.event_hash;
     const id = randomUUID();
+    const eventAt = new Date().toISOString();
     const canonical = JSON.stringify({
-      id, ...input, eventAt: new Date().toISOString(), previousEventHash: previousHash ?? null,
+      id, ...input, eventAt, previousEventHash: previousHash ?? null,
     });
     const eventHash = digest(canonical);
     await tx.query(
       `INSERT INTO customer_field_device_audit
-       (id, organization_id, actor_id, agent_id, device_id, event_type, correlation_id,
+       (id, organization_id, actor_id, agent_id, device_id, event_type, event_at, correlation_id,
         binding_version, metadata, previous_event_hash, event_hash)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10,$11)`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7::timestamptz,$8,$9,$10::jsonb,$11,$12)`,
       [id, input.organizationId, input.actorId, input.agentId, input.deviceId,
         input.eventType, input.correlationId, input.bindingVersion, JSON.stringify(input.metadata),
         previousHash ?? null, eventHash],
