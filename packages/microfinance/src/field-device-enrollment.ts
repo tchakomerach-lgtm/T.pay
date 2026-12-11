@@ -23,9 +23,10 @@ export class FieldDeviceEnrollmentService {
 
  async request(input:{organizationId:string;actorId:string;agentId:string;deviceId:string;deviceKeyThumbprint:string;correlationId:string}):Promise<Record<string,unknown>> {
   for(const [k,v] of Object.entries(input)) if(k!=="deviceKeyThumbprint") validUuid(v,k);
+  if(input.actorId!==input.agentId)throw new Error("FIELD_ENROLLMENT_SELF_DEVICE_ONLY");
   if(!THUMBPRINT.test(input.deviceKeyThumbprint))throw new Error("FIELD_ENROLLMENT_THUMBPRINT_INVALID");
   return this.db.transaction(async tx=>{
-   const actor=await tx.query("SELECT actor_id FROM education_actors WHERE organization_id=$1 AND actor_id=$2 AND active=true LIMIT 1",[input.organizationId,input.agentId]);
+   const actor=await tx.query("SELECT actor_id FROM education_actors WHERE organization_id=$1 AND actor_id=$2 AND active=true AND EXISTS (SELECT 1 FROM api_actor_permissions p WHERE p.organization_id=education_actors.organization_id AND p.actor_id=education_actors.actor_id AND p.permission='field.sync') LIMIT 1",[input.organizationId,input.agentId]);
    if(!actor.rows.length)throw new Error("FIELD_ENROLLMENT_AGENT_NOT_ACTIVE_IN_ORGANIZATION");
    const id=randomUUID(), expiresAt=new Date(this.now().getTime()+30*60_000).toISOString();
    const result=await tx.query(
