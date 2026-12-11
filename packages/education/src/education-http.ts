@@ -237,7 +237,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      if(r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"){
        const enrollment=new FieldDeviceEnrollmentService({transaction:async(work)=>{
          const tx=await deps.syncClient();
-         try{await tx.query("BEGIN");await tx.query("SELECT set_config($tpay.organization_id$,$1,true)",[organizationId]);const result=await work(tx);await tx.query("COMMIT");return result;}
+         try{await tx.query("BEGIN");await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);const result=await work(tx);await tx.query("COMMIT");return result;}
          catch(error){try{await tx.query("ROLLBACK");}catch{}throw error;}
          finally{tx.release?.();}
        }});
