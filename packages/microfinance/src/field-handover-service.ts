@@ -21,7 +21,7 @@ export class FieldHandoverService {
   const ids=new Set<string>();
   for(const item of input.items){validUuid(item.customerId,"customer_id");if(ids.has(item.customerId))throw new Error("FIELD_HANDOVER_DUPLICATE_CUSTOMER");ids.add(item.customerId);if(!Number.isFinite(item.distanceKm)||item.distanceKm<0||item.distanceKm>1000)throw new Error("FIELD_HANDOVER_DISTANCE_INVALID");}
   return this.db.transaction(async tx=>{
-   const agents=await tx.query("SELECT actor_id FROM education_actors WHERE organization_id=$1 AND actor_id=ANY($2::uuid[]) AND active=true",[input.organizationId,[input.sourceAgentId,input.targetAgentId]]);
+   const agents=await tx.query("SELECT actor_id FROM education_actors WHERE organization_id=$1 AND actor_id=ANY($2::uuid[]) AND active=true AND EXISTS (SELECT 1 FROM api_actor_permissions p WHERE p.organization_id=education_actors.organization_id AND p.actor_id=education_actors.actor_id AND p.permission='field.sync')",[input.organizationId,[input.sourceAgentId,input.targetAgentId]]);
    if(agents.rows.length!==2)throw new Error("FIELD_HANDOVER_AGENT_NOT_ACTIVE");
    const customers=[...input.items].sort((a,b)=>a.customerId.localeCompare(b.customerId));
    for(const item of customers){
