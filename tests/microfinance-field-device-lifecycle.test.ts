@@ -31,7 +31,7 @@ class FakeDb implements FieldDeviceDatabase {
       }
       if (sql.includes("SELECT event_hash")) return { rows: this.audit.length ? [{ event_hash: this.audit.at(-1)!.event_hash }] : [], rowCount: this.audit.length };
       if (sql.includes("INSERT INTO customer_field_device_audit")) {
-        this.audit.push({ id: values[0], event_type: values[5], previous_event_hash: values[9], event_hash: values[10] });
+        this.audit.push({ id: values[0], event_type: values[5], previous_event_hash: values[10], event_hash: values[11] });
         return { rows: [], rowCount: 1 };
       }
       return { rows: [], rowCount: 0 };
@@ -77,4 +77,17 @@ test("field device rejects malformed identifiers and key thumbprints", async () 
   const input = fixture();
   await assert.rejects(service.approveBinding({ ...input, deviceKeyThumbprint: "not-a-thumbprint" }),
     /FIELD_DEVICE_KEY_THUMBPRINT_INVALID/);
+});
+
+test("device lifecycle migration enforces tenant isolation and append-only audit", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const sql = await readFile(join(process.cwd(), "migrations/147_microfinance_field_device_lifecycle.sql"), "utf8");
+  assert.match(sql, /customer_field_device_audit/);
+  assert.match(sql, /ENABLE ROW LEVEL SECURITY/);
+  assert.match(sql, /FORCE ROW LEVEL SECURITY/);
+  assert.match(sql, /prevent_customer_field_device_audit_mutation/);
+  assert.match(sql, /BEFORE UPDATE OR DELETE/);
+  assert.match(sql, /last_seen_sequence/);
+  assert.match(sql, /revoked_by/);
 });
