@@ -254,7 +254,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
          }else if(r[2]==="approve"){
            data=await enrollment.approve({organizationId,approverId:auth.principal.userId,requestId:String(r[1]),correlationId});
          }else{
-           data=await enrollment.reject({organizationId,approverId:auth.principal.userId,requestId:String(r[1]),reason:String((body as any).reason??"")});
+           data=await enrollment.reject({organizationId,approverId:auth.principal.userId,requestId:String(r[1]),reason:String((body as any).reason??""),correlationId});
          }
        }else{
          const handovers=new FieldHandoverService(transaction);
