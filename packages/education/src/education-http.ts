@@ -12,6 +12,7 @@ import { SchoolRealtimeHub, toSseMessage, type SchoolRealtimeEvent } from "./sch
 import { PostgresSchoolRealtimeStore } from "./postgres-realtime-store.js";
 import { PostgresFieldRegistryRepository } from "../../microfinance/src/field-registry-repository.js";
 import { FieldDeviceEnrollmentService } from "../../microfinance/src/field-device-enrollment.js";
+import { FieldHandoverService } from "../../microfinance/src/field-handover-service.js";
 import type { SchoolRealtimeMessage } from "./school-realtime.js";
 import { reconcileAttendance, claimWorkItem, resolveWorkItem, type AttendanceRecord, type WorkItem } from "./school-operations.js";
 import { assignService, transitionService, type ActorRef, type ServiceRequest } from "./actor-services.js";
@@ -91,6 +92,8 @@ function route(path:string){
  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts.length===4&&parts[3]==="visits")return ["field-visits"] as const;
  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="devices"&&parts[4]==="enrollment-requests"&&parts.length===5)return ["field-device-enrollment"] as const;
  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="devices"&&parts[4]==="enrollment-requests"&&parts[5]&&parts.length===7&&["approve","reject"].includes(parts[6]??""))return ["field-device-enrollment-decision",parts[5],parts[6]] as const;
+ if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="handovers"&&parts.length===4)return ["field-handover-propose"] as const;
+ if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="handovers"&&parts[4]&&parts[5]==="approve"&&parts.length===6)return ["field-handover-approve",parts[4]] as const;
  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="visits"&&parts[4]==="offline-sync"&&parts.length===5)return ["field-visits-sync"] as const;
  if(parts[1]!=="education")return null;
  if(parts[2]==="actors"&&parts.length===4&&parts[3])return ["actor",parts[3]] as const;
@@ -110,6 +113,8 @@ function permissionFor(kind:string,method="POST",action=""):Permission{
  if(kind==="field-visits-sync")return "field.sync";
  if(kind==="field-device-enrollment")return "field.device.enroll";
  if(kind==="field-device-enrollment-decision")return "field.device.approve";
+ if(kind==="field-handover-propose")return "field.handover.propose";
+ if(kind==="field-handover-approve")return "field.handover.approve";
  if(kind.startsWith("tontine-")&&method==="GET")return "community.tontine.read";
  if(kind==="tontine-groups")return "community.groups.manage";
  if(kind==="tontine-commission")return "community.commission.propose.admin";
@@ -231,23 +236,33 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      res.statusCode=dedupe.statusCode??200;json(res,res.statusCode,{ok:true,replayed:true,requestId:dedupe.requestId},correlationId);return;
    }
    let data:unknown;
-   if(r[0]==="field-routes"||r[0]==="field-visits"||r[0]==="field-visits-sync"||r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"){
+   if(r[0]==="field-routes"||r[0]==="field-visits"||r[0]==="field-visits-sync"||r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"||r[0]==="field-handover-propose"||r[0]==="field-handover-approve"){
      if((r[0]==="field-routes"||r[0]==="field-visits")&&method!=="GET")throw new Error("FIELD_REGISTRY_METHOD_NOT_ALLOWED");
      if(r[0]!=="field-routes"&&r[0]!=="field-visits"&&method!=="POST")throw new Error("FIELD_REGISTRY_METHOD_NOT_ALLOWED");
-     if(r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"){
-       const enrollment=new FieldDeviceEnrollmentService({transaction:async(work)=>{
+     if(r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"||r[0]==="field-handover-propose"||r[0]==="field-handover-approve"){
+       const transaction={transaction:async<T>(work:(tx:any)=>Promise<T>):Promise<T>=>{
          const tx=await deps.syncClient();
          try{await tx.query("BEGIN");await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);const result=await work(tx);await tx.query("COMMIT");return result;}
          catch(error){try{await tx.query("ROLLBACK");}catch{}throw error;}
          finally{tx.release?.();}
-       }});
-       if(r[0]==="field-device-enrollment"){
-         if(!auth.deviceId)throw new Error("FIELD_DEVICE_SESSION_REQUIRED");
-         data=await enrollment.request({organizationId,actorId:auth.principal.userId,agentId:String((body as any).agentId??""),deviceId:auth.deviceId,deviceKeyThumbprint:String((body as any).deviceKeyThumbprint??""),correlationId});
-       }else if(r[2]==="approve"){
-         data=await enrollment.approve({organizationId,approverId:auth.principal.userId,requestId:String(r[1]),correlationId});
+       }};
+       if(r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"){
+         const enrollment=new FieldDeviceEnrollmentService(transaction);
+         if(r[0]==="field-device-enrollment"){
+           if(!auth.deviceId)throw new Error("FIELD_DEVICE_SESSION_REQUIRED");
+           data=await enrollment.request({organizationId,actorId:auth.principal.userId,agentId:String((body as any).agentId??""),deviceId:auth.deviceId,deviceKeyThumbprint:String((body as any).deviceKeyThumbprint??""),correlationId});
+         }else if(r[2]==="approve"){
+           data=await enrollment.approve({organizationId,approverId:auth.principal.userId,requestId:String(r[1]),correlationId});
+         }else{
+           data=await enrollment.reject({organizationId,approverId:auth.principal.userId,requestId:String(r[1]),reason:String((body as any).reason??"")});
+         }
        }else{
-         data=await enrollment.reject({organizationId,approverId:auth.principal.userId,requestId:String(r[1]),reason:String((body as any).reason??"")});
+         const handovers=new FieldHandoverService(transaction);
+         if(r[0]==="field-handover-propose"){
+           data=await handovers.propose({organizationId,sourceAgentId:String((body as any).sourceAgentId??""),targetAgentId:String((body as any).targetAgentId??""),...(typeof (body as any).routeId==="string"?{routeId:(body as any).routeId}:{}),reason:String((body as any).reason??"") as any,proposedBy:auth.principal.userId,expiresAt:String((body as any).expiresAt??""),correlationId,items:Array.isArray((body as any).items)?(body as any).items:[]});
+         }else{
+           data=await handovers.approve({organizationId,handoverId:String(r[1]),approverId:auth.principal.userId,expectedPlanHash:String((body as any).expectedPlanHash??""),correlationId});
+         }
        }
      }else{
      const client=await deps.syncClient();
