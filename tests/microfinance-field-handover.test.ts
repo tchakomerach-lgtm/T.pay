@@ -10,7 +10,7 @@ class FakeHandoverDb implements HandoverDatabase {
  events:Record<string,unknown>[]=[];
  async transaction<T>(work:(tx:HandoverTransaction)=>Promise<T>):Promise<T>{
   const tx:HandoverTransaction={query:async(sql,values=[]):Promise<HandoverQueryResult>=>{
-   if(sql.includes("SELECT actor_id FROM education_actors"))return {rows:[{actor_id:values[1][0]},{actor_id:values[1][1]}],rowCount:2};
+   if(sql.includes("SELECT actor_id FROM education_actors")){const agentIds=values[1] as string[];return {rows:[{actor_id:agentIds[0]},{actor_id:agentIds[1]}],rowCount:2};}
    if(sql.includes("SELECT id FROM customer_field_assignments"))return {rows:[{id:randomUUID()}],rowCount:1};
    if(sql.includes("INSERT INTO customer_field_handover_cases")){
     this.handover={id:values[0],organization_id:values[1],source_agent_id:values[2],target_agent_id:values[3],route_id:values[4],status:"proposed",reason:values[5],plan_hash:values[6],plan_expires_at:values[7],proposed_by:values[8]};
