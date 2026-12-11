@@ -233,7 +233,23 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    let data:unknown;
    if(r[0]==="field-routes"||r[0]==="field-visits"||r[0]==="field-visits-sync"||r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"){
      if((r[0]==="field-routes"||r[0]==="field-visits")&&method!=="GET")throw new Error("FIELD_REGISTRY_METHOD_NOT_ALLOWED");
-     if(r[0]==="field-visits-sync"&&method!=="POST")throw new Error("FIELD_REGISTRY_METHOD_NOT_ALLOWED");
+     if(r[0]!=="field-routes"&&r[0]!=="field-visits"&&method!=="POST")throw new Error("FIELD_REGISTRY_METHOD_NOT_ALLOWED");
+     if(r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"){
+       const enrollment=new FieldDeviceEnrollmentService({transaction:async(work)=>{
+         const tx=await deps.syncClient();
+         try{await tx.query("BEGIN");await tx.query("SELECT set_config($tpay.organization_id$,$1,true)",[organizationId]);const result=await work(tx);await tx.query("COMMIT");return result;}
+         catch(error){try{await tx.query("ROLLBACK");}catch{}throw error;}
+         finally{tx.release?.();}
+       }});
+       if(r[0]==="field-device-enrollment"){
+         if(!auth.deviceId)throw new Error("FIELD_DEVICE_SESSION_REQUIRED");
+         data=await enrollment.request({organizationId,actorId:auth.principal.userId,agentId:String((body as any).agentId??""),deviceId:auth.deviceId,deviceKeyThumbprint:String((body as any).deviceKeyThumbprint??""),correlationId});
+       }else if(r[2]==="approve"){
+         data=await enrollment.approve({organizationId,approverId:auth.principal.userId,requestId:String(r[1]),correlationId});
+       }else{
+         data=await enrollment.reject({organizationId,approverId:auth.principal.userId,requestId:String(r[1]),reason:String((body as any).reason??"")});
+       }
+     }else{
      const client=await deps.syncClient();
      try{
        await client.query("BEGIN");
@@ -277,6 +293,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        try{await client.query("ROLLBACK");}catch{}
        throw error;
      }finally{client.release?.();}
+     }
    }else if(r[0].startsWith("tontine-")){
      const client=await deps.syncClient();
      const now=(deps.now??(()=>new Date()))().toISOString();
