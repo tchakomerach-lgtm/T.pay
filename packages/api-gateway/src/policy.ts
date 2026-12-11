@@ -33,6 +33,8 @@ export const API_ROUTE_POLICIES:readonly ApiRoutePolicy[]=[
  {route:"/v1/microfinance/field/devices/enrollment-requests",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/microfinance/field/devices/enrollment-requests/:requestId/approve",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/microfinance/field/devices/enrollment-requests/:requestId/reject",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/microfinance/field/handovers",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/microfinance/field/handovers/:handoverId/approve",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/education/actors/:actorId",methods:["GET"],auth:"member",financial:false},
  {route:"/v1/education/sync/events",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/education/attendance",methods:["POST"],auth:"member",financial:false},
