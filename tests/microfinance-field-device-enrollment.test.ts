@@ -15,7 +15,7 @@ class FakeEnrollmentDb implements EnrollmentDatabase {
     return {rows:[{id:values[0],status:"pending",expires_at:values[6]}],rowCount:1};
    }
    if(sql.includes("SELECT * FROM customer_field_device_enrollment_requests"))return {rows:this.requestRow?[{...this.requestRow}]:[],rowCount:this.requestRow?1:0};
-   if(sql.includes("SELECT actor_id,status FROM customer_field_device_enrollment_requests"))return {rows:this.requestRow?[{actor_id:this.requestRow.actor_id,status:this.requestRow.status}]:[],rowCount:this.requestRow?1:0};
+   if(sql.includes("SELECT actor_id,agent_id,device_id,status FROM customer_field_device_enrollment_requests"))return {rows:this.requestRow?[{actor_id:this.requestRow.actor_id,status:this.requestRow.status}]:[],rowCount:this.requestRow?1:0};
    if(sql.includes("UPDATE customer_field_device_enrollment_requests SET status='expired'")){
     if(this.requestRow)this.requestRow={...this.requestRow,status:"expired",decided_by:values[2],decided_at:values[3]};
     return {rows:[],rowCount:1};
@@ -35,7 +35,7 @@ class FakeEnrollmentDb implements EnrollmentDatabase {
    }
    if(sql.includes("SELECT event_hash"))return {rows:this.audit.length?[{event_hash:this.audit.at(-1)!.event_hash}]:[],rowCount:this.audit.length};
    if(sql.includes("INSERT INTO customer_field_device_audit")){
-    this.audit.push({event_type:"enrollment_approved",event_hash:values[9]});
+    this.audit.push({event_type:sql.includes("'enrollment_approved'")?"enrollment_approved":values[5],event_hash:values.at(-1)});
     return {rows:[],rowCount:1};
    }
    return {rows:[],rowCount:0};
@@ -54,7 +54,7 @@ test("field device enrollment requires a distinct supervisor and creates a trust
  const approved=await service.approve({organizationId:input.organizationId,approverId:randomUUID(),requestId:String(request.id),correlationId:randomUUID()});
  assert.equal(approved.status,"approved");
  assert.equal(db.binding?.active,true);
- assert.equal(db.audit.length,1);
+ assert.deepEqual(db.audit.map(e=>e.event_type),["enrollment_requested","enrollment_approved"]);
 });
 
 test("expired field device enrollment is persisted as expired and cannot be approved",async()=>{
