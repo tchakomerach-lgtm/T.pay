@@ -60,6 +60,8 @@ export class FieldHandoverService {
     return {expired:true as const};
    }
    if(handover.plan_hash!==input.expectedPlanHash)throw new Error("FIELD_HANDOVER_PLAN_CHANGED");
+   const target=await tx.query("SELECT actor_id FROM education_actors WHERE organization_id=$1 AND actor_id=$2 AND active=true AND EXISTS (SELECT 1 FROM api_actor_permissions p WHERE p.organization_id=education_actors.organization_id AND p.actor_id=education_actors.actor_id AND p.permission='field.sync') LIMIT 1",[input.organizationId,handover.target_agent_id]);
+   if(!target.rows.length)throw new Error("FIELD_HANDOVER_TARGET_AGENT_NO_LONGER_AUTHORIZED");
    const items=await tx.query("SELECT customer_id,previous_agent_id,next_agent_id,distance_km,item_plan_hash FROM customer_field_handover_items WHERE organization_id=$1 AND handover_id=$2 ORDER BY customer_id FOR UPDATE",[input.organizationId,input.handoverId]);
    if(!items.rows.length)throw new Error("FIELD_HANDOVER_ITEMS_MISSING");
    const canonicalItems=items.rows.map(item=>({customerId:String(item.customer_id),distanceKm:Number(Number(item.distance_km).toFixed(3))}));
