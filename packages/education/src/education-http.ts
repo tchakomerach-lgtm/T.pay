@@ -13,6 +13,7 @@ import { PostgresSchoolRealtimeStore } from "./postgres-realtime-store.js";
 import { PostgresFieldRegistryRepository } from "../../microfinance/src/field-registry-repository.js";
 import { FieldDeviceEnrollmentService } from "../../microfinance/src/field-device-enrollment.js";
 import { FieldHandoverService } from "../../microfinance/src/field-handover-service.js";
+import { FieldDeviceLifecycleService } from "../../microfinance/src/field-device-lifecycle.js";
 import type { SchoolRealtimeMessage } from "./school-realtime.js";
 import { reconcileAttendance, claimWorkItem, resolveWorkItem, type AttendanceRecord, type WorkItem } from "./school-operations.js";
 import { assignService, transitionService, type ActorRef, type ServiceRequest } from "./actor-services.js";
@@ -91,6 +92,7 @@ function route(path:string){
  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts.length===4&&parts[3]==="routes")return ["field-routes"] as const;
  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts.length===4&&parts[3]==="visits")return ["field-visits"] as const;
  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="devices"&&parts[4]==="enrollment-requests"&&parts.length===5)return ["field-device-enrollment"] as const;
+ if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="devices"&&parts[4]==="current"&&parts[5]==="revoke"&&parts.length===6)return ["field-device-revoke"] as const;
  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="devices"&&parts[4]==="enrollment-requests"&&parts[5]&&parts.length===7&&["approve","reject"].includes(parts[6]??""))return ["field-device-enrollment-decision",parts[5],parts[6]] as const;
  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="handovers"&&parts.length===4)return ["field-handover-propose"] as const;
  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="handovers"&&parts[4]&&parts[5]==="approve"&&parts.length===6)return ["field-handover-approve",parts[4]] as const;
@@ -113,6 +115,7 @@ function permissionFor(kind:string,method="POST",action=""):Permission{
  if(kind==="field-visits-sync")return "field.sync";
  if(kind==="field-device-enrollment")return "field.device.enroll";
  if(kind==="field-device-enrollment-decision")return "field.device.approve";
+ if(kind==="field-device-revoke")return "field.device.revoke";
  if(kind==="field-handover-propose")return "field.handover.propose";
  if(kind==="field-handover-approve")return "field.handover.approve";
  if(kind.startsWith("tontine-")&&method==="GET")return "community.tontine.read";
@@ -236,17 +239,27 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      res.statusCode=dedupe.statusCode??200;json(res,res.statusCode,{ok:true,replayed:true,requestId:dedupe.requestId},correlationId);return;
    }
    let data:unknown;
-   if(r[0]==="field-routes"||r[0]==="field-visits"||r[0]==="field-visits-sync"||r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"||r[0]==="field-handover-propose"||r[0]==="field-handover-approve"){
+   if(r[0]==="field-routes"||r[0]==="field-visits"||r[0]==="field-visits-sync"||r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"||r[0]==="field-handover-propose"||r[0]==="field-handover-approve"||r[0]==="field-device-revoke"){
      if((r[0]==="field-routes"||r[0]==="field-visits")&&method!=="GET")throw new Error("FIELD_REGISTRY_METHOD_NOT_ALLOWED");
      if(r[0]!=="field-routes"&&r[0]!=="field-visits"&&method!=="POST")throw new Error("FIELD_REGISTRY_METHOD_NOT_ALLOWED");
-     if(r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"||r[0]==="field-handover-propose"||r[0]==="field-handover-approve"){
+     if(r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"||r[0]==="field-handover-propose"||r[0]==="field-handover-approve"||r[0]==="field-device-revoke"){
        const transaction={transaction:async<T>(work:(tx:any)=>Promise<T>):Promise<T>=>{
          const tx=await deps.syncClient();
          try{await tx.query("BEGIN");await tx.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);const result=await work(tx);await tx.query("COMMIT");return result;}
          catch(error){try{await tx.query("ROLLBACK");}catch{}throw error;}
          finally{tx.release?.();}
        }};
-       if(r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"){
+       if(r[0]==="field-device-revoke"){
+         if(!auth.deviceId)throw new Error("FIELD_DEVICE_SESSION_REQUIRED");
+         const agentId=await transaction.transaction(async(tx:any)=>{
+           const binding=await tx.query("SELECT agent_id FROM customer_field_agent_bindings WHERE organization_id=$1 AND actor_id=$2 AND device_id=$3 AND active=true LIMIT 1",[organizationId,auth.principal.userId,auth.deviceId]);
+           const value=String(binding.rows[0]?.agent_id??"");
+           if(!value)throw new Error("FIELD_AGENT_DEVICE_BINDING_REQUIRED");
+           return value;
+         });
+         const lifecycle=new FieldDeviceLifecycleService(transaction);
+         data=await lifecycle.revokeBinding({organizationId,actorId:auth.principal.userId,agentId,deviceId:auth.deviceId,reason:String((body as any).reason??""),correlationId});
+       }else if(r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"){
          const enrollment=new FieldDeviceEnrollmentService(transaction);
          if(r[0]==="field-device-enrollment"){
            if(!auth.deviceId)throw new Error("FIELD_DEVICE_SESSION_REQUIRED");
