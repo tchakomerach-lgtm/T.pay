@@ -9,9 +9,9 @@ const validUuid=(value:string,name:string)=>{if(!UUID.test(value))throw new Erro
 const hash=(value:string)=>createHash("sha256").update(value).digest("hex");
 
 
-async function appendEnrollmentAudit(tx:EnrollmentTransaction,input:{organizationId:string;actorId:string;agentId:string;deviceId:string;eventType:"enrollment_requested"|"enrollment_rejected";correlationId:string;metadata:Record<string,unknown>}):Promise<void>{
+async function appendEnrollmentAudit(tx:EnrollmentTransaction,input:{organizationId:string;actorId:string;agentId:string;deviceId:string;eventType:"enrollment_requested"|"enrollment_rejected";correlationId:string;eventAt:string;metadata:Record<string,unknown>}):Promise<void>{
  const previous=await tx.query("SELECT event_hash FROM customer_field_device_audit WHERE organization_id=$1 AND device_id=$2 ORDER BY event_at DESC,id DESC LIMIT 1",[input.organizationId,input.deviceId]);
- const previousHash=previous.rows[0]?.event_hash??null,id=randomUUID(),eventAt=new Date().toISOString();
+ const previousHash=previous.rows[0]?.event_hash??null,id=randomUUID(),eventAt=input.eventAt;
  const canonical=JSON.stringify({id,organizationId:input.organizationId,actorId:input.actorId,agentId:input.agentId,deviceId:input.deviceId,eventType:input.eventType,eventAt,correlationId:input.correlationId,bindingVersion:1,metadata:input.metadata,previousEventHash:previousHash});
  const eventHash=hash(canonical);
  await tx.query("INSERT INTO customer_field_device_audit (id,organization_id,actor_id,agent_id,device_id,event_type,event_at,correlation_id,binding_version,metadata,previous_event_hash,event_hash) VALUES ($1,$2,$3,$4,$5,$6,$7::timestamptz,$8,1,$9::jsonb,$10,$11)",
@@ -34,7 +34,7 @@ export class FieldDeviceEnrollmentService {
      VALUES ($1,$2,$3,$4,$5,$6,'pending',$7::timestamptz,$8)
      RETURNING id,status,requested_at,expires_at`,
     [id,input.organizationId,input.actorId,input.agentId,input.deviceId,input.deviceKeyThumbprint,expiresAt,input.correlationId]);
-   await appendEnrollmentAudit(tx,{organizationId:input.organizationId,actorId:input.actorId,agentId:input.agentId,deviceId:input.deviceId,eventType:"enrollment_requested",correlationId:input.correlationId,metadata:{requestId:id,keyThumbprint:input.deviceKeyThumbprint}});
+   await appendEnrollmentAudit(tx,{organizationId:input.organizationId,actorId:input.actorId,agentId:input.agentId,deviceId:input.deviceId,eventType:"enrollment_requested",correlationId:input.correlationId,eventAt:this.now().toISOString(),metadata:{requestId:id,keyThumbprint:input.deviceKeyThumbprint}});
    return result.rows[0]!;
   });
  }
@@ -78,8 +78,8 @@ export class FieldDeviceEnrollmentService {
   return outcome;
  }
 
- async reject(input:{organizationId:string;approverId:string;requestId:string;reason:string}):Promise<{requestId:string;status:"rejected"}> {
-  for(const [k,v] of Object.entries({organization_id:input.organizationId,approver_id:input.approverId,request_id:input.requestId}))validUuid(v,k);
+ async reject(input:{organizationId:string;approverId:string;requestId:string;reason:string;correlationId:string}):Promise<{requestId:string;status:"rejected"}> {
+  for(const [k,v] of Object.entries({organization_id:input.organizationId,approver_id:input.approverId,request_id:input.requestId,correlation_id:input.correlationId}))validUuid(v,k);
   if(input.reason.trim().length<8||input.reason.length>500)throw new Error("FIELD_ENROLLMENT_REASON_INVALID");
   return this.db.transaction(async tx=>{
    const q=await tx.query("SELECT actor_id,agent_id,device_id,status FROM customer_field_device_enrollment_requests WHERE organization_id=$1 AND id=$2 FOR UPDATE",[input.organizationId,input.requestId]);
@@ -87,7 +87,7 @@ export class FieldDeviceEnrollmentService {
    if(row.status!=="pending")throw new Error("FIELD_ENROLLMENT_REQUEST_NOT_PENDING");
    if(row.actor_id===input.approverId)throw new Error("FIELD_DEVICE_MAKER_CHECKER_REQUIRED");
    await tx.query("UPDATE customer_field_device_enrollment_requests SET status='rejected',decided_by=$3,decided_at=now(),decision_reason=$4 WHERE organization_id=$1 AND id=$2",[input.organizationId,input.requestId,input.approverId,input.reason.trim()]);
-   await appendEnrollmentAudit(tx,{organizationId:input.organizationId,actorId:input.approverId,agentId:String(row.agent_id),deviceId:String(row.device_id),eventType:"enrollment_rejected",correlationId:randomUUID(),metadata:{requestId:input.requestId,reason:input.reason.trim()}});
+   await appendEnrollmentAudit(tx,{organizationId:input.organizationId,actorId:input.approverId,agentId:String(row.agent_id),deviceId:String(row.device_id),eventType:"enrollment_rejected",correlationId:input.correlationId,eventAt:this.now().toISOString(),metadata:{requestId:input.requestId,reason:input.reason.trim()}});
    return {requestId:input.requestId,status:"rejected"};
   });
  }
