@@ -81,4 +81,5 @@ test("field device enrollment migration is tenant-scoped and requires explicit a
  assert.match(sql,/ENABLE ROW LEVEL SECURITY/);
  assert.match(sql,/FORCE ROW LEVEL SECURITY/);
  assert.match(sql,/ux_customer_field_enrollment_one_pending_device/);
+ assert.match(sql,/FOREIGN KEY \(organization_id, device_id\) REFERENCES api_devices \(organization_id, id\)/);
 });
