@@ -48,7 +48,7 @@ test("field handover requires maker-checker and atomically transfers operational
  assert.equal(result.financialOwnershipTransferred,false);
  assert.equal(db.assignments.length,1);
  assert.equal(db.assignments[0]?.agent_id,x.targetAgentId);
- assert.deepEqual(db.events.map(e=>e.event_type),["proposed","applied"]);
+ assert.deepEqual(db.events.map(e=>e.event_type),["proposed","approved","applied"]);
 });
 test("field handover rejects invalid or duplicate customers and short expiry windows",async()=>{
  const service=new FieldHandoverService(new FakeHandoverDb()),x=fixture();
