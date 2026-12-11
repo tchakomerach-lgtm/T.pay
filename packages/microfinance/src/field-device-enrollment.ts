@@ -19,7 +19,7 @@ async function appendEnrollmentAudit(tx:EnrollmentTransaction,input:{organizatio
 }
 
 export class FieldDeviceEnrollmentService {
- constructor(private readonly db:EnrollmentDatabase, private readonly now:()=>Date=new Date) {}
+ constructor(private readonly db:EnrollmentDatabase, private readonly now:()=>Date=()=>new Date()) {}
 
  async request(input:{organizationId:string;actorId:string;agentId:string;deviceId:string;deviceKeyThumbprint:string;correlationId:string}):Promise<Record<string,unknown>> {
   for(const [k,v] of Object.entries(input)) if(k!=="deviceKeyThumbprint") validUuid(v,k);
