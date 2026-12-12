@@ -35,7 +35,6 @@ const TYPES=new Set<MicrofinanceFieldEventType>([
 ]);
 const FORBIDDEN=/(^|_)(name|phone|email|address|birth|identity|document|password|secret|token|balance|amount|account_number)(_|$)/i;
 const uuid=(v:string,n:string)=>{if(!UUID.test(v))throw new Error("MF_REALTIME_INVALID_"+n.toUpperCase());};
-const canonical=(v:unknown)=>JSON.stringify(v,Object.keys(v as object).sort());
 const hash=(v:string)=>createHash("sha256").update(v,"utf8").digest("hex");
 
 function validate(input:AppendMicrofinanceFieldEvent):void {
