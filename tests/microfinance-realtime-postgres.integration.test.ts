@@ -16,7 +16,7 @@ test("MF realtime migration is rerunnable, tenant-isolated and append-only",{
  await client.connect();
  const orgA=randomUUID(),orgB=randomUUID(),eventA=randomUUID(),eventB=randomUUID();
  const aggregateA=randomUUID(),aggregateB=randomUUID(),correlation=randomUUID();
- let roleCreated=false,seeded=false;
+ let roleCreated=false;
  try{
   const migrations=pathToFileURL(join(process.cwd(),"migrations")+"/");
   await applyMigrations(client,migrations);
@@ -24,7 +24,7 @@ test("MF realtime migration is rerunnable, tenant-isolated and append-only",{
   await client.query("CREATE ROLE "+role+" NOLOGIN");
   roleCreated=true;
   await client.query("GRANT SELECT,INSERT,UPDATE,DELETE ON microfinance_field_events TO "+role);
-  await client.query("INSERT INTO organizations(id,name,status,created_at) VALUES($1,'MF realtime A','active',now()),($2,'MF realtime B','active',now())",[orgA,orgB]);
+  await client.query("BEGIN");\n  await client.query("INSERT INTO organizations(id,name,status,created_at) VALUES($1,'MF realtime A','active',now()),($2,'MF realtime B','active',now())",[orgA,orgB]);
   await client.query(`INSERT INTO microfinance_field_events
    (id,organization_id,stream_sequence,event_type,aggregate_id,idempotency_key,correlation_id,
     occurred_at,payload,payload_hash)
