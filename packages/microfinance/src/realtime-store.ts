@@ -35,6 +35,11 @@ const TYPES=new Set<MicrofinanceFieldEventType>([
 ]);
 const FORBIDDEN=/(^|_)(name|phone|email|address|birth|identity|document|password|secret|token|balance|amount|account_number)(_|$)/i;
 const uuid=(v:string,n:string)=>{if(!UUID.test(v))throw new Error("MF_REALTIME_INVALID_"+n.toUpperCase());};
+const stable=(value:unknown):unknown=>{
+ if(Array.isArray(value))return value.map(stable);
+ if(value&&typeof value==="object")return Object.fromEntries(Object.entries(value).sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,stable(v)]));
+ return value;
+};
 const hash=(v:string)=>createHash("sha256").update(v,"utf8").digest("hex");
 
 function validate(input:AppendMicrofinanceFieldEvent):void {
@@ -46,7 +51,7 @@ function validate(input:AppendMicrofinanceFieldEvent):void {
  if(json.length>8192)throw new Error("MF_REALTIME_PAYLOAD_TOO_LARGE");
  const inspect=(v:unknown):void=>{
    if(v&&typeof v==="object"&&!Array.isArray(v))for(const [k,x] of Object.entries(v)){
-     if(FORBIDDEN.test(k))throw new Error("MF_REALTIME_SENSITIVE_PAYLOAD_FIELD");
+     const normalizedKey=k.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();\n     if(FORBIDDEN.test(normalizedKey))throw new Error("MF_REALTIME_SENSITIVE_PAYLOAD_FIELD");
      inspect(x);
    } else if(Array.isArray(v))v.forEach(inspect);
    else if(typeof v==="string"&&v.length>512)throw new Error("MF_REALTIME_PAYLOAD_VALUE_TOO_LONG");
@@ -68,7 +73,7 @@ export class PostgresMicrofinanceRealtimeStore {
       occurred_at AS "occurredAt",payload,payload_hash AS "payloadHash"
       FROM microfinance_field_events WHERE organization_id=$1 AND idempotency_key=$2 FOR UPDATE`,
     [input.organizationId,input.idempotencyKey]);
-   const payload=JSON.stringify(input.payload),payloadHash=hash(payload);
+   const payload=JSON.stringify(stable(input.payload)),payloadHash=hash(payload);
    if(existing.rows[0]){
      if(existing.rows[0].payloadHash!==payloadHash||existing.rows[0].eventType!==input.eventType||
         existing.rows[0].aggregateId!==input.aggregateId)throw new Error("MF_REALTIME_IDEMPOTENCY_CONFLICT");
