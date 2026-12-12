@@ -128,6 +128,12 @@ export class PostgresMicrofinanceRealtimeStore {
    if(!workerId||workerId.length>128||!Number.isFinite(Date.parse(now))||!Number.isInteger(leaseSeconds)||leaseSeconds<1||
       !Number.isInteger(maxAttempts)||maxAttempts<1)throw new Error("MF_REALTIME_CLAIM_INVALID");
    return this.db.transaction(async tx=>{
+     await tx.query(
+       `UPDATE microfinance_field_events SET dispatch_state='DEAD',claimed_by=NULL,claimed_at=NULL,
+          last_error_code='MAX_ATTEMPTS_EXCEEDED'
+        WHERE organization_id=$1 AND dispatch_state='CLAIMED' AND attempts >= $2
+          AND claimed_at < $3::timestamptz-($4::int * interval '1 second')`,
+       [organizationId,maxAttempts,now,leaseSeconds]);
      const r=await tx.query<MicrofinanceFieldEvent>(
       `WITH candidate AS (
         SELECT id FROM microfinance_field_events
