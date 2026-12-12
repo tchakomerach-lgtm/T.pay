@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { PostgresMicrofinanceRealtimeStore } from "../packages/microfinance/src/realtime-store.js";
+import { PostgresMicrofinanceRealtimeStore, type MicrofinanceRealtimeTx } from "../packages/microfinance/src/realtime-store.js";
 
 class FakeTx {
  rows:Record<string,unknown>[]=[];
@@ -21,7 +21,7 @@ class FakeTx {
    return {rows:[],rowCount:0};
  }
 }
-class FakeDb extends FakeTx { async transaction<T>(work:(tx:FakeTx)=>Promise<T>):Promise<T>{return work(this);} }
+class FakeDb extends FakeTx { async transaction<T>(work:(tx:MicrofinanceRealtimeTx)=>Promise<T>):Promise<T>{return work(this);} }
 const event=(overrides:Record<string,unknown>={})=>({
  organizationId:randomUUID(),eventType:"field.visit.recorded" as const,aggregateId:randomUUID(),
  idempotencyKey:"visit.event.0001",correlationId:randomUUID(),occurredAt:"2026-12-12T10:00:00.000Z",
