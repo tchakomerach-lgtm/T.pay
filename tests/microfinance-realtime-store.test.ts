@@ -7,7 +7,7 @@ class FakeTx {
  rows:Record<string,unknown>[]=[];
  sequence=0n;
  async query<T=Record<string,unknown>>(sql:string,values:unknown[]=[]):Promise<{rows:T[];rowCount:number|null}>{
-   if(sql.includes("SELECT id,organization_id AS"))return {rows:this.rows.filter(r=>r.idempotencyKey===values[1]).map(r=>r as T),rowCount:this.rows.length};
+   if(sql.includes("idempotency_key=$2"))return {rows:this.rows.filter(r=>r.idempotencyKey===values[1]).map(r=>r as T),rowCount:this.rows.length};
    if(sql.includes("INSERT INTO microfinance_field_stream_cursors"))return {rows:[],rowCount:1};
    if(sql.includes("SELECT last_sequence::text"))return {rows:[{lastSequence:this.sequence.toString()}] as T[],rowCount:1};
    if(sql.includes("INSERT INTO microfinance_field_events")){
