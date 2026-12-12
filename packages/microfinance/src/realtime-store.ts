@@ -62,6 +62,7 @@ export class PostgresMicrofinanceRealtimeStore {
  // This method deliberately does not begin/commit a nested transaction.
  async appendInTransaction(tx:MicrofinanceRealtimeTx,input:AppendMicrofinanceFieldEvent):Promise<MicrofinanceFieldEvent>{
    validate(input);
+   await tx.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [input.organizationId+":"+input.idempotencyKey]);
    const existing=await tx.query<MicrofinanceFieldEvent>(
     `SELECT id,organization_id AS "organizationId",stream_sequence::text AS "streamSequence",
       event_type AS "eventType",aggregate_id AS "aggregateId",correlation_id AS "correlationId",
@@ -148,15 +149,15 @@ export class PostgresMicrofinanceRealtimeStore {
    return this.db.transaction(async tx=>{
      const r=await tx.query(
       `UPDATE microfinance_field_events SET
-        dispatch_state=CASE WHEN $4='SENT' THEN 'SENT' WHEN $4='DEAD' OR attempts >= $8 THEN 'DEAD' ELSE 'PENDING' END,
+        dispatch_state=CASE WHEN $4='SENT' THEN 'SENT' WHEN $4='DEAD' OR attempts >= $7 THEN 'DEAD' ELSE 'PENDING' END,
         sent_at=CASE WHEN $4='SENT' THEN $5::timestamptz ELSE sent_at END,
-        available_at=CASE WHEN $4='RETRY' AND attempts < $8
+        available_at=CASE WHEN $4='RETRY' AND attempts < $7
           THEN $5::timestamptz + (LEAST(300, power(2,LEAST(attempts,8))) * interval '1 second')
           ELSE available_at END,
         last_error_code=CASE WHEN $4='SENT' THEN NULL ELSE $6 END,
         claimed_by=NULL,claimed_at=NULL
        WHERE id=$1 AND organization_id=$2 AND claimed_by=$3 AND dispatch_state='CLAIMED'`,
-      [input.eventId,input.organizationId,input.workerId,input.outcome,input.now,input.errorCode??null,null,input.maxAttempts??12]);
+      [input.eventId,input.organizationId,input.workerId,input.outcome,input.now,input.errorCode??null,input.maxAttempts??12]);
      return (r.rowCount??0)===1;
    });
  }
