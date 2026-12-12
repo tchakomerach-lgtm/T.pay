@@ -66,6 +66,9 @@ $migration$;
 CREATE OR REPLACE FUNCTION prevent_microfinance_field_event_mutation()
 RETURNS trigger LANGUAGE plpgsql AS $function$
 BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'MICROFINANCE_FIELD_EVENT_APPEND_ONLY';
+  END IF;
   IF NEW.id IS DISTINCT FROM OLD.id
     OR NEW.organization_id IS DISTINCT FROM OLD.organization_id
     OR NEW.stream_sequence IS DISTINCT FROM OLD.stream_sequence
@@ -84,5 +87,5 @@ END
 $function$;
 DROP TRIGGER IF EXISTS trg_mf_field_events_immutable ON microfinance_field_events;
 CREATE TRIGGER trg_mf_field_events_immutable
-  BEFORE UPDATE ON microfinance_field_events
+  BEFORE UPDATE OR DELETE ON microfinance_field_events
   FOR EACH ROW EXECUTE FUNCTION prevent_microfinance_field_event_mutation();
