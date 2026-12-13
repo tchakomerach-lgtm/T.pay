@@ -999,10 +999,10 @@ test("MF-REALTIME-003 live PostgreSQL enforces outbox leases, retry, dead-letter
     const finalAttempt = await store.claimNext(organizationId, "worker-dead", now, 30, 1);
     assert.equal(finalAttempt?.id, deadEvent.id);
     assert.equal(await store.claimNext(organizationId, "worker-dead-reaper", new Date(Date.parse(now) + 31_000).toISOString(), 30, 1), undefined);
-    const dead = await client.query(
+    const dead = await db.transaction(tx => tx.query(
       "SELECT dispatch_state,last_error_code,attempts FROM microfinance_field_events WHERE organization_id=$1 AND id=$2",
       [organizationId, deadEvent.id]
-    );
+    ));
     assert.equal(dead.rows[0]?.dispatch_state, "DEAD");
     assert.equal(dead.rows[0]?.last_error_code, "MAX_ATTEMPTS_EXCEEDED");
     assert.equal(dead.rows[0]?.attempts, 1);
@@ -1024,8 +1024,12 @@ test("MF-REALTIME-003 live PostgreSQL enforces outbox leases, retry, dead-letter
     });
     assert.equal(isolated, 0);
   } finally {
-    await client.query("DELETE FROM microfinance_field_events WHERE organization_id=$1", [organizationId]).catch(() => undefined);
-    await client.query("DELETE FROM microfinance_field_stream_cursors WHERE organization_id=$1", [organizationId]).catch(() => undefined);
+    await client.query("ALTER TABLE microfinance_field_events DISABLE TRIGGER trg_mf_field_events_immutable").catch(() => undefined);
+    await db.transaction(async tx => {
+      await tx.query("DELETE FROM microfinance_field_events WHERE organization_id=$1", [organizationId]);
+      await tx.query("DELETE FROM microfinance_field_stream_cursors WHERE organization_id=$1", [organizationId]);
+    }).catch(() => undefined);
+    await client.query("ALTER TABLE microfinance_field_events ENABLE TRIGGER trg_mf_field_events_immutable").catch(() => undefined);
     await client.query("DELETE FROM organizations WHERE id IN ($1,$2)", [organizationId, otherOrganizationId]).catch(() => undefined);
     await client.end();
   }
