@@ -8,6 +8,7 @@ on:
     branches:
       - main
       - feat/community-tontine-protection-ct042
+      - feat/microfinance-realtime-001
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 permissions:
