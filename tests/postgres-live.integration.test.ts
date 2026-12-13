@@ -469,9 +469,9 @@ test("L6.2 live PostgreSQL atomically claims offline envelope and advances devic
     assert.equal(binding?.lastAcceptedSequence, 0);
     assert.equal(binding?.organizationId, organizationId);
 
-    assert.equal(await store.claimAndAdvance(envelopeId, organizationId, deviceId, 1), true);
-    assert.equal(await store.claimAndAdvance(envelopeId, organizationId, deviceId, 1), false);
-    assert.equal(await store.claimAndAdvance(randomUUID(), organizationId, deviceId, 3), false);
+    assert.equal(await store.claimAndAdvance(envelopeId, organizationId, deviceId, keyId, 1), true);
+    assert.equal(await store.claimAndAdvance(envelopeId, organizationId, deviceId, keyId, 1), false);
+    assert.equal(await store.claimAndAdvance(randomUUID(), organizationId, deviceId, keyId, 3), false);
 
     const state = await client.query(
       "SELECT last_accepted_sequence FROM field_devices WHERE organization_id=$1 AND device_id=$2",
@@ -489,7 +489,7 @@ test("L6.2 live PostgreSQL atomically claims offline envelope and advances devic
       [organizationId, deviceId, now]
     );
     assert.equal(await store.get(organizationId, deviceId, keyId), undefined);
-    assert.equal(await store.claimAndAdvance(randomUUID(), organizationId, deviceId, 2), false);
+    assert.equal(await store.claimAndAdvance(randomUUID(), organizationId, deviceId, keyId, 2), false);
   } finally {
     await client.query("DELETE FROM field_offline_replay_claims WHERE organization_id=$1", [organizationId]);
     await client.query("DELETE FROM field_device_keys WHERE organization_id=$1", [organizationId]);
@@ -524,8 +524,8 @@ test("L6.2 live PostgreSQL prevents two envelopes from consuming the same device
     const a = new PostgresFieldOfflineClaimStore(workerA);
     const b = new PostgresFieldOfflineClaimStore(workerB);
     const results = await Promise.all([
-      a.claimAndAdvance(randomUUID(), organizationId, deviceId, 1),
-      b.claimAndAdvance(randomUUID(), organizationId, deviceId, 1)
+      a.claimAndAdvance(randomUUID(), organizationId, deviceId, "key-" + randomUUID(), 1),
+      b.claimAndAdvance(randomUUID(), organizationId, deviceId, "key-" + randomUUID(), 1)
     ]);
     assert.deepEqual(results.sort(), [false, true]);
 
