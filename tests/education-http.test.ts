@@ -123,7 +123,7 @@ test("MF-REALTIME-004 SSE authenticates field scope and replays from the server-
    if(part.done)break;
    wire+=new TextDecoder().decode(part.value);
   }
-  assert.match(wire,/id: 1\\nevent: event/);
+  assert.match(wire,/id: 1\nevent: event/);
   await reader.cancel();
  }finally{
   server.closeAllConnections();
