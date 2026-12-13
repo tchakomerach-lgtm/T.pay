@@ -12,8 +12,23 @@ class FakeTx {
    if(sql.includes("SELECT last_sequence::text"))return {rows:[{lastSequence:this.sequence.toString()}] as T[],rowCount:1};
    if(sql.includes("INSERT INTO microfinance_field_events")){
      this.sequence=BigInt(values[2] as string);
-     const r={id:values[0],organizationId:values[1],streamSequence:values[2],eventType:values[3],aggregateId:values[4],idempotencyKey:values[5],correlationId:values[6],occurredAt:values[7],payload:JSON.parse(values[8] as string),payloadHash:values[9]};
+     const r={id:values[0],organizationId:values[1],streamSequence:values[2],eventType:values[3],aggregateId:values[4],idempotencyKey:values[5],correlationId:values[6],occurredAt:values[7],payload:JSON.parse(values[8] as string),payloadHash:values[9],dispatch_state:"PENDING",attempts:0,available_at:values[7],claimed_by:null,claimed_at:null};
      this.rows.push(r);return {rows:[r as T],rowCount:1};
+   }
+   if(sql.includes("WITH candidate AS")){
+     const r=this.rows.find(x=>x.organizationId===values[0]&&["PENDING","CLAIMED"].includes(String(x.dispatch_state))&&Date.parse(String(x.available_at))<=Date.parse(String(values[1]))&&(x.dispatch_state==="PENDING"||!x.claimed_at||Date.parse(String(x.claimed_at))<Date.parse(String(values[1]))-Number(values[3])*1000)&&Number(x.attempts)<Number(values[4]));
+     if(!r)return {rows:[],rowCount:0};
+     r.dispatch_state="CLAIMED";r.claimed_by=values[2];r.claimed_at=values[1];r.attempts=Number(r.attempts)+1;
+     return {rows:[r as T],rowCount:1};
+   }
+   if(sql.includes("dispatch_state=CASE")){
+     const r=this.rows.find(x=>x.id===values[0]&&x.organizationId===values[1]&&x.claimed_by===values[2]&&x.dispatch_state==="CLAIMED");
+     if(!r)return {rows:[],rowCount:0};
+     const outcome=String(values[3]);
+     r.dispatch_state=outcome==="SENT"?"SENT":outcome==="DEAD"||Number(r.attempts)>=Number(values[6])?"DEAD":"PENDING";
+     if(outcome==="RETRY"&&r.dispatch_state==="PENDING")r.available_at=new Date(Date.parse(String(values[4]))+Math.min(300,Math.pow(2,Math.min(Number(r.attempts),8)))*1000).toISOString();
+     r.claimed_by=null;r.claimed_at=null;
+     return {rows:[],rowCount:1};
    }
    if(sql.includes("UPDATE microfinance_field_stream_cursors"))return {rows:[],rowCount:1};
    if(sql.includes("SELECT min(stream_sequence)"))return {rows:[{oldest:this.rows[0]?.streamSequence??null,latest:this.rows.at(-1)?.streamSequence??null}] as T[],rowCount:1};
@@ -49,4 +64,22 @@ test("MF realtime replay is scoped and bounded",async()=>{
  const replay=await store.replay(input.organizationId,0n,50);
  assert.equal(replay.state,"OK");if(replay.state==="OK")assert.equal(replay.events.length,1);
  await assert.rejects(store.replay(input.organizationId,-1n),/MF_REALTIME_CURSOR_INVALID/);
+});
+
+
+test("MF realtime dispatcher claims are exclusive, retry with backoff and settle only for the owner",async()=>{
+ const db=new FakeDb(),store=new PostgresMicrofinanceRealtimeStore(db),input=event();
+ const persisted=await store.appendInTransaction(db,input);
+ const now="2026-12-12T10:00:00.000Z";
+ const first=await store.claimNext(input.organizationId,"worker-a",now,30,4);
+ assert.equal(first?.id,persisted.id);
+ assert.equal(await store.claimNext(input.organizationId,"worker-b",now,30,4),undefined);
+ assert.equal(await store.settleClaim({eventId:persisted.id,organizationId:input.organizationId,workerId:"worker-b",outcome:"SENT",now}),false);
+ assert.equal(await store.settleClaim({eventId:persisted.id,organizationId:input.organizationId,workerId:"worker-a",outcome:"RETRY",now}),true);
+ assert.equal(await store.claimNext(input.organizationId,"worker-b",new Date(Date.parse(now)+1000).toISOString(),30,4),undefined);
+ const retried=await store.claimNext(input.organizationId,"worker-b",new Date(Date.parse(now)+3000).toISOString(),30,4);
+ assert.equal(retried?.id,persisted.id);
+ assert.equal(await store.settleClaim({eventId:persisted.id,organizationId:input.organizationId,workerId:"worker-b",outcome:"SENT",now:new Date(Date.parse(now)+3000).toISOString()}),true);
+ assert.equal(db.rows[0]?.dispatch_state,"SENT");
+ assert.equal(await store.claimNext(input.organizationId,"worker-c",new Date(Date.parse(now)+6000).toISOString(),30,4),undefined);
 });
