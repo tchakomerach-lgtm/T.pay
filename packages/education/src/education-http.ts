@@ -307,7 +307,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
          );
          const agentId=String(binding.rows[0]?.agent_id??"");
          if(!agentId)throw new Error("FIELD_AGENT_DEVICE_BINDING_REQUIRED");
-         data=await repository.recordOfflineVisit({
+         data=await repository.recordOfflineVisitInTransaction(client,{
            organizationId,
            customerId:String((body as any).customerId??""),
            ...(typeof (body as any).routeId==="string"?{routeId:(body as any).routeId}:{}),
