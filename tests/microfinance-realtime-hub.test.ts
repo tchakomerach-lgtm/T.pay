@@ -69,6 +69,6 @@ test("hub rejects duplicate subscriber IDs and invalid queue limits",()=>{
 
 test("SSE serializer uses the monotone stream sequence as Last-Event-ID",()=>{
   const wire=toMicrofinanceSseMessage({kind:"event",event:event("org-a","42")});
-  assert.match(wire,/^id: 42\\nevent: event\\ndata: /);
-  assert.match(wire,/\\n\\n$/);
+  assert.match(wire,/^id: 42\nevent: event\ndata: /);
+  assert.match(wire,/\n\n$/);
 });
