@@ -93,7 +93,8 @@ function route(path:string){
    if(parts.length===7&&parts[3]&&parts[4]==="protection-policies"&&parts[5]&&["verify-insurer","approve","activate"].includes(parts[6]??""))return ["tontine-protection-governance",parts[3],parts[5],parts[6]] as const;
    if(parts.length===5&&parts[3]&&parts[4]==="protection-policies")return ["tontine-protection",parts[3]] as const;
  }
- if(parts[1]==="microfinance"&&parts[2]==="field"&&parts.length===4&&parts[3]==="routes")return ["field-routes"] as const;
+ if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="events"&&parts[4]==="stream"&&parts.length===5)return ["field-stream"] as const;
+  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts.length===4&&parts[3]==="routes")return ["field-routes"] as const;
  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts.length===4&&parts[3]==="visits")return ["field-visits"] as const;
  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="devices"&&parts[4]==="enrollment-requests"&&parts.length===5)return ["field-device-enrollment"] as const;
  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="devices"&&parts[4]==="enrollment-requests"&&parts[5]==="pending"&&parts.length===6)return ["field-device-enrollment-queue"] as const;
@@ -115,7 +116,8 @@ function route(path:string){
 }
 function permissionFor(kind:string,method="POST",action=""):Permission{
  if(kind==="actor")return "org.read";
- if(kind==="field-routes")return "field.read";
+ if(kind==="field-stream")return "field.read";
+  if(kind==="field-routes")return "field.read";
  if(kind==="field-visits")return "field.read";
  if(kind==="field-visits-sync")return "field.sync";
  if(kind==="field-device-enrollment")return "field.device.enroll";
