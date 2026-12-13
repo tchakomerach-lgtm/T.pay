@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { PostgresMicrofinanceRealtimeStore } from "./realtime-store.js";
 
 export interface FieldDeviceQueryResult { rows: Record<string, unknown>[]; rowCount: number | null }
 export interface FieldDeviceTransaction {
@@ -30,7 +31,10 @@ const digest = (v: string) => createHash("sha256").update(v).digest("hex");
  * The database adapter must provide a real PostgreSQL transaction.
  */
 export class FieldDeviceLifecycleService {
-  constructor(private readonly db: FieldDeviceDatabase) {}
+  private readonly realtime: PostgresMicrofinanceRealtimeStore;
+  constructor(private readonly db: FieldDeviceDatabase) {
+    this.realtime = new PostgresMicrofinanceRealtimeStore(db as unknown as import("./realtime-store.js").MicrofinanceRealtimeDatabase);
+  }
 
   async approveBinding(input: ApproveFieldDeviceInput): Promise<Record<string, unknown>> {
     for (const [field, value] of Object.entries({
@@ -91,6 +95,12 @@ export class FieldDeviceLifecycleService {
         organizationId: input.organizationId, actorId: input.actorId, agentId: input.agentId,
         deviceId: input.deviceId, eventType: "device_revoked", correlationId: input.correlationId,
         bindingVersion: version, metadata: { bindingId: result.rows[0]!.binding_id, reason: input.reason.trim() },
+      });
+      await this.realtime.appendInTransaction(tx as unknown as import("./realtime-store.js").MicrofinanceRealtimeTx, {
+        organizationId: input.organizationId, eventType: "field.device.revoked",
+        aggregateId: input.deviceId, idempotencyKey: "device.revoked." + version,
+        correlationId: input.correlationId, occurredAt: new Date().toISOString(),
+        payload: { bindingId: String(result.rows[0]!.binding_id), agentId: input.agentId, bindingVersion: version },
       });
       return result.rows[0]!;
     });
