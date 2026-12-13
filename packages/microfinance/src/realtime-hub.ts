@@ -51,7 +51,7 @@ export class MicrofinanceRealtimeHub {
         } catch {
           // A broken transport must not prevent fanout to other subscribers.
         } finally {
-          subscriber.close();
+          try { subscriber.close(); } catch { /* Transport cleanup is best effort. */ }
           this.subscribers.delete(id);
           this.queues.delete(id);
         }
@@ -61,7 +61,7 @@ export class MicrofinanceRealtimeHub {
       try {
         subscriber.send({ kind: "event", event });
       } catch {
-        subscriber.close();
+        try { subscriber.close(); } catch { /* Transport cleanup is best effort. */ }
         this.subscribers.delete(id);
         this.queues.delete(id);
       }
