@@ -6,6 +6,8 @@ import { FieldDeviceLifecycleService, type FieldDeviceDatabase, type FieldDevice
 class FakeDb implements FieldDeviceDatabase {
   binding: Record<string, unknown> | undefined;
   audit: Record<string, unknown>[] = [];
+  outbox: Record<string, unknown>[] = [];
+  streamSequence = 0n;
   async transaction<T>(work: (tx: FieldDeviceTransaction) => Promise<T>): Promise<T> {
     const tx: FieldDeviceTransaction = { query: async (sql, values = []): Promise<FieldDeviceQueryResult> => {
       if (sql.includes("INSERT INTO customer_field_agent_bindings")) {
@@ -30,6 +32,18 @@ class FakeDb implements FieldDeviceDatabase {
         return { rows: this.binding ? [{ active: this.binding.active, last_seen_sequence: this.binding.last_seen_sequence }] : [], rowCount: this.binding ? 1 : 0 };
       }
       if (sql.includes("SELECT event_hash")) return { rows: this.audit.length ? [{ event_hash: this.audit.at(-1)!.event_hash }] : [], rowCount: this.audit.length };
+      if (sql.includes("INSERT INTO microfinance_field_stream_cursors")) return { rows: [], rowCount: 1 };
+      if (sql.includes("SELECT last_sequence::text")) return { rows: [{ lastSequence: this.streamSequence.toString() }], rowCount: 1 };
+      if (sql.includes("INSERT INTO microfinance_field_events")) {
+        this.streamSequence = BigInt(String(values[2]));
+        const event = { id: values[0], organization_id: values[1], stream_sequence: values[2], event_type: values[3],
+          aggregate_id: values[4], correlation_id: values[6], occurred_at: values[7], payload: JSON.parse(String(values[8])), payload_hash: values[9] };
+        this.outbox.push(event);
+        return { rows: [{ id: event.id, organizationId: event.organization_id, streamSequence: String(event.stream_sequence),
+          eventType: event.event_type, aggregateId: event.aggregate_id, correlationId: event.correlation_id,
+          occurredAt: event.occurred_at, payload: event.payload, payloadHash: event.payload_hash }], rowCount: 1 };
+      }
+      if (sql.includes("UPDATE microfinance_field_stream_cursors")) return { rows: [], rowCount: 1 };
       if (sql.includes("INSERT INTO customer_field_device_audit")) {
         this.audit.push({ id: values[0], event_type: values[5], previous_event_hash: values[10], event_hash: values[11] });
         return { rows: [], rowCount: 1 };
@@ -70,6 +84,8 @@ test("field device heartbeat is monotonic and revocation immediately blocks furt
   await assert.rejects(service.acceptHeartbeat({ ...heartbeat, sequence: 5 }), /FIELD_DEVICE_BINDING_REVOKED_OR_MISSING/);
   assert.equal(db.binding?.active, false);
   assert.deepEqual(db.audit.map((e) => e.event_type), ["enrollment_approved", "heartbeat_accepted", "device_revoked"]);
+  assert.deepEqual(db.outbox.map((e) => e.event_type), ["field.device.revoked"]);
+  assert.equal((db.outbox[0]?.payload as Record<string, unknown>).bindingVersion, 2);
 });
 
 test("field device rejects malformed identifiers and key thumbprints", async () => {
