@@ -204,26 +204,6 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
     const wakeMicrofinanceRealtime=(organizationId:string)=>{
       if(organizationId)activeOrganizations.set(organizationId,Date.now()+6*60_000);
     };
-    const workerTimer=setInterval(async()=>{
-      if(workerBusy)return;
-      workerBusy=true;
-      try{
-        for(const [organizationId,keepUntil] of activeOrganizations){
-          try{
-            const result=await dispatcher.dispatchBatch(organizationId);
-            if(result.processed>0)activeOrganizations.set(organizationId,Date.now()+6*60_000);
-            else if(Date.now()>=keepUntil)activeOrganizations.delete(organizationId);
-          }catch{
-            if(Date.now()>=keepUntil)activeOrganizations.delete(organizationId);
-          }
-        }
-      }finally{workerBusy=false;}
-    },1_000);
-    workerTimer.unref?.();
-    const stopRealtimeWorker=async()=>{
-      clearInterval(workerTimer);
-      while(workerBusy)await new Promise<void>(resolve=>setTimeout(resolve,25));
-    };
     const server=createSchoolApiServer({
       db:pool,
       authenticate,
@@ -260,6 +240,26 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
         return server;
       }
     });
+    const workerTimer=setInterval(async()=>{
+      if(workerBusy)return;
+      workerBusy=true;
+      try{
+        for(const [organizationId,keepUntil] of activeOrganizations){
+          try{
+            const result=await dispatcher.dispatchBatch(organizationId);
+            if(result.processed>0)activeOrganizations.set(organizationId,Date.now()+6*60_000);
+            else if(Date.now()>=keepUntil)activeOrganizations.delete(organizationId);
+          }catch{
+            if(Date.now()>=keepUntil)activeOrganizations.delete(organizationId);
+          }
+        }
+      }finally{workerBusy=false;}
+    },1_000);
+    workerTimer.unref?.();
+    const stopRealtimeWorker=async()=>{
+      clearInterval(workerTimer);
+      while(workerBusy)await new Promise<void>(resolve=>setTimeout(resolve,25));
+    };
     return {server,pool,stopRealtimeWorker};
   }catch(error){
     await pool.end();
