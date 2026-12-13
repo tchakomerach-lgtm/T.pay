@@ -25,20 +25,25 @@ test("L6 accepts a valid signed envelope exactly once", async()=>{
   const device:DeviceBinding={deviceId:"dev-001",organizationId:"org-001",keyId:"key-001",publicKeyPem,status:"active",maxOfflineSeconds:3600,lastAcceptedSequence:0};
   const claimed=new Set<string>();
   let sequence=0;
-  const replayStore={claim:async(id:string)=>{if(claimed.has(id))return false;claimed.add(id);return true;}};
-  const deviceStore={get:async()=>device,advanceSequence:async(_o:string,_d:string,s:number)=>{if(s<=sequence)return false;sequence=s;return true;}};
-  assert.equal(await acceptOfflineEnvelope(e,"org-001",replayStore,deviceStore,Date.parse(e.issuedAt)+10_000),"accepted");
-  await assert.rejects(()=>acceptOfflineEnvelope(e,"org-001",replayStore,deviceStore,Date.parse(e.issuedAt)+20_000),/OFFLINE_ENVELOPE_REPLAY/);
+  const store={
+    get:async()=>({...device,lastAcceptedSequence:sequence}),
+    claimAndAdvance:async(id:string,_org:string,_device:string,_key:string,next:number)=>{
+      if(claimed.has(id)||next!==sequence+1)return false;
+      claimed.add(id);sequence=next;return true;
+    }
+  };
+  assert.equal(await acceptOfflineEnvelope(e,"org-001",store,Date.parse(e.issuedAt)+10_000),"accepted");
+  await assert.rejects(()=>acceptOfflineEnvelope(e,"org-001",store,Date.parse(e.issuedAt)+20_000),/OFFLINE_SEQUENCE_REWIND/);
 });
 test("L6 rejects cross-organization, revoked-device, gap and tampered envelopes", async()=>{
   const e=makeEnvelope(keys.privateKey);
   const device:DeviceBinding={deviceId:"dev-001",organizationId:"org-001",keyId:"key-001",publicKeyPem,status:"active",maxOfflineSeconds:3600,lastAcceptedSequence:0};
-  const stores={claim:async()=>true,get:async()=>device,advanceSequence:async()=>true};
-  await assert.rejects(()=>acceptOfflineEnvelope(e,"org-002",stores,stores),/OFFLINE_ORGANIZATION_MISMATCH/);
-  await assert.rejects(()=>acceptOfflineEnvelope({...e,ciphertextB64:Buffer.from("tampered").toString("base64")},"org-001",stores,stores),/OFFLINE_SIGNATURE_INVALID/);
-  await assert.rejects(()=>acceptOfflineEnvelope(makeEnvelope(keys.privateKey,{sequence:2}),"org-001",stores,stores),/OFFLINE_SEQUENCE_GAP/);
+  const store={get:async()=>device,claimAndAdvance:async()=>true};
+  await assert.rejects(()=>acceptOfflineEnvelope(e,"org-002",store),/OFFLINE_ORGANIZATION_MISMATCH/);
+  await assert.rejects(()=>acceptOfflineEnvelope({...e,ciphertextB64:Buffer.from("tampered").toString("base64")},"org-001",store),/OFFLINE_SIGNATURE_INVALID/);
+  await assert.rejects(()=>acceptOfflineEnvelope(makeEnvelope(keys.privateKey,{sequence:2}),"org-001",store),/OFFLINE_SEQUENCE_GAP/);
   const revoked={...device,status:"revoked" as const};
-  await assert.rejects(()=>acceptOfflineEnvelope(e,"org-001",stores,{...stores,get:async()=>revoked}),/OFFLINE_DEVICE_REVOKED_OR_UNKNOWN/);
+  await assert.rejects(()=>acceptOfflineEnvelope(e,"org-001",{...store,get:async()=>revoked}),/OFFLINE_DEVICE_REVOKED_OR_UNKNOWN/);
 });
 test("L6 enforces freshness and device offline lifetime",async()=>{
   const e=makeEnvelope(keys.privateKey);
