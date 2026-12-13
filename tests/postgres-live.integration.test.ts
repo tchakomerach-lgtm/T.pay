@@ -515,17 +515,22 @@ test("L6.2 live PostgreSQL prevents two envelopes from consuming the same device
       "INSERT INTO organizations (id,name,status,created_at) VALUES ($1,$2,'active',$3)",
       [organizationId, "L6.2 concurrency org", now]
     );
+    const keyId = "key-" + randomUUID();
     await setup.query(
       "INSERT INTO field_devices (organization_id,device_id,status,max_offline_seconds,last_accepted_sequence,created_at) VALUES ($1,$2,'active',3600,0,$3)",
       [organizationId, deviceId, now]
+    );
+    await setup.query(
+      "INSERT INTO field_device_keys (organization_id,device_id,key_id,public_key_pem,status,created_at) VALUES ($1,$2,$3,$4,'active',$5)",
+      [organizationId, deviceId, keyId, "-----BEGIN PUBLIC KEY-----\\nTEST\\n-----END PUBLIC KEY-----", now]
     );
 
     const { PostgresFieldOfflineClaimStore } = await import("../packages/finance/src/postgres-field-offline.js");
     const a = new PostgresFieldOfflineClaimStore(workerA);
     const b = new PostgresFieldOfflineClaimStore(workerB);
     const results = await Promise.all([
-      a.claimAndAdvance(randomUUID(), organizationId, deviceId, "key-" + randomUUID(), 1),
-      b.claimAndAdvance(randomUUID(), organizationId, deviceId, "key-" + randomUUID(), 1)
+      a.claimAndAdvance(randomUUID(), organizationId, deviceId, keyId, 1),
+      b.claimAndAdvance(randomUUID(), organizationId, deviceId, keyId, 1)
     ]);
     assert.deepEqual(results.sort(), [false, true]);
 
