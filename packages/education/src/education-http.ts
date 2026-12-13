@@ -30,6 +30,7 @@ export interface SchoolApiDependencies {
   realtimeStore?: Pick<PostgresSchoolRealtimeStore,"replay"|"append">;
   microfinanceRealtime?: MicrofinanceRealtimeHub;
   microfinanceRealtimeStore?: Pick<PostgresMicrofinanceRealtimeStore,"replay">;
+  wakeMicrofinanceRealtime?: (organizationId:string)=>void;
   corsOrigins?: readonly string[];
 }
 const CORRELATION_ID=/^[A-Za-z0-9._:-]{1,128}$/;
@@ -435,28 +436,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
        throw error;
      }finally{client.release?.();}
      }
-     if(method==="POST"&&deps.microfinanceRealtime){
-       // Fanout occurs only after the business transaction commits. If this
-       // process-local publish fails, the durable outbox remains replayable.
-       const publisherClient=await deps.syncClient();
-       try{
-         await publisherClient.query("BEGIN");
-         await publisherClient.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);
-         const committed=await publisherClient.query(
-           `SELECT id,organization_id AS "organizationId",stream_sequence::text AS "streamSequence",
-              event_type AS "eventType",aggregate_id AS "aggregateId",correlation_id AS "correlationId",
-              occurred_at AS "occurredAt",payload,payload_hash AS "payloadHash"
-            FROM microfinance_field_events
-            WHERE organization_id=$1 AND correlation_id=$2
-            ORDER BY stream_sequence ASC`,
-           [organizationId,correlationId]
-         );
-         await publisherClient.query("COMMIT");
-         for(const row of committed.rows)deps.microfinanceRealtime.publish(row as unknown as MicrofinanceFieldEvent);
-       }catch{
-         try{await publisherClient.query("ROLLBACK");}catch{}
-       }finally{publisherClient.release?.();}
-     }
+     if(method==="POST")deps.wakeMicrofinanceRealtime?.(organizationId);
    }else if(r[0].startsWith("tontine-")){
      const client=await deps.syncClient();
      const now=(deps.now??(()=>new Date()))().toISOString();
