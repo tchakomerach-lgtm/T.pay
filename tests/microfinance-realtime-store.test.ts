@@ -83,3 +83,14 @@ test("MF realtime dispatcher claims are exclusive, retry with backoff and settle
  assert.equal(db.rows[0]?.dispatch_state,"SENT");
  assert.equal(await store.claimNext(input.organizationId,"worker-c",new Date(Date.parse(now)+6000).toISOString(),30,4),undefined);
 });
+
+test("MF realtime replay rejects a cursor ahead of the durable stream head",async()=>{
+ const db=new FakeDb(),store=new PostgresMicrofinanceRealtimeStore(db),input=event();
+ await store.appendInTransaction(db,input);
+ const future=await store.replay(input.organizationId,2n,50);
+ assert.equal(future.state,"CURSOR_EXPIRED");
+ if(future.state==="CURSOR_EXPIRED"){
+   assert.equal(future.oldestSequence,"1");
+   assert.equal(future.latestSequence,"1");
+ }
+});
