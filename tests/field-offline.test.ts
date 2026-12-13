@@ -35,6 +35,15 @@ test("L6 accepts a valid signed envelope exactly once", async()=>{
   assert.equal(await acceptOfflineEnvelope(e,"org-001",store,Date.parse(e.issuedAt)+10_000),"accepted");
   await assert.rejects(()=>acceptOfflineEnvelope(e,"org-001",store,Date.parse(e.issuedAt)+20_000),/OFFLINE_SEQUENCE_REWIND/);
 });
+test("L6 refuses acceptance when the atomic PostgreSQL claim does not commit",async()=>{
+  const e=makeEnvelope(keys.privateKey);
+  const device:DeviceBinding={deviceId:"dev-001",organizationId:"org-001",keyId:"key-001",publicKeyPem,status:"active",maxOfflineSeconds:3600,lastAcceptedSequence:0};
+  const store={get:async()=>device,claimAndAdvance:async()=>false};
+  await assert.rejects(
+    ()=>acceptOfflineEnvelope(e,"org-001",store,Date.parse(e.issuedAt)+10_000),
+    /OFFLINE_REPLAY_OR_SEQUENCE_CONFLICT/
+  );
+});
 test("L6 rejects cross-organization, revoked-device, gap and tampered envelopes", async()=>{
   const e=makeEnvelope(keys.privateKey);
   const device:DeviceBinding={deviceId:"dev-001",organizationId:"org-001",keyId:"key-001",publicKeyPem,status:"active",maxOfflineSeconds:3600,lastAcceptedSequence:0};
