@@ -16,6 +16,7 @@ class FakeDb implements FieldRegistryDatabase {
     this.insideTransaction = true;
     const tx: FieldRegistryDb = { query: async (sql, values = []): Promise<FieldRegistryQueryResult> => {
       assert.equal(this.insideTransaction, true);
+      if (sql.includes("pg_advisory_xact_lock")) return { rows: [], rowCount: 1 };
       if (sql.includes("SELECT binding_id FROM customer_field_agent_bindings")) {
         return { rows: this.activeBinding ? [{ binding_id: randomUUID() }] : [], rowCount: this.activeBinding ? 1 : 0 };
       }
