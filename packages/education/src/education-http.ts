@@ -14,6 +14,8 @@ import { PostgresFieldRegistryRepository } from "../../microfinance/src/field-re
 import { FieldDeviceEnrollmentService } from "../../microfinance/src/field-device-enrollment.js";
 import { FieldHandoverService } from "../../microfinance/src/field-handover-service.js";
 import { FieldDeviceLifecycleService } from "../../microfinance/src/field-device-lifecycle.js";
+import type { MicrofinanceFieldEvent, PostgresMicrofinanceRealtimeStore } from "../../microfinance/src/realtime-store.js";
+import { MicrofinanceRealtimeHub, toMicrofinanceSseMessage, type MicrofinanceRealtimeMessage } from "../../microfinance/src/realtime-hub.js";
 import type { SchoolRealtimeMessage } from "./school-realtime.js";
 import { reconcileAttendance, claimWorkItem, resolveWorkItem, type AttendanceRecord, type WorkItem } from "./school-operations.js";
 import { assignService, transitionService, type ActorRef, type ServiceRequest } from "./actor-services.js";
@@ -26,6 +28,8 @@ export interface SchoolApiDependencies {
   now?: () => Date;
   realtime?: SchoolRealtimeHub;
   realtimeStore?: Pick<PostgresSchoolRealtimeStore,"replay"|"append">;
+  microfinanceRealtime?: MicrofinanceRealtimeHub;
+  microfinanceRealtimeStore?: Pick<PostgresMicrofinanceRealtimeStore,"replay">;
   corsOrigins?: readonly string[];
 }
 const CORRELATION_ID=/^[A-Za-z0-9._:-]{1,128}$/;
@@ -171,6 +175,106 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    const organizationId=auth.principal.organizationId; if(!auth.tenantId)throw new Error("TENANT_CONTEXT_REQUIRED");
    if(!organizationId)throw new Error("ORGANIZATION_CONTEXT_REQUIRED");
    assertAuthorized(auth.principal,{organizationId,requestedPermission:permissionFor(r[0],method,r[3]??"")});
+   if(r[0]==="field-stream"){
+    if(method!=="GET")throw new Error("MF_REALTIME_METHOD_NOT_ALLOWED");
+    if(!deps.microfinanceRealtime||!deps.microfinanceRealtimeStore)throw new Error("MF_REALTIME_NOT_CONFIGURED");
+    const lastEventId=String(req.headers["last-event-id"]??"").trim();
+    let replayCursor=0n;
+    if(lastEventId){
+      try{replayCursor=BigInt(lastEventId);}catch{throw new Error("MF_REALTIME_CURSOR_INVALID");}
+      if(replayCursor<0n)throw new Error("MF_REALTIME_CURSOR_INVALID");
+    }
+    const subscriberId=correlationId;
+    res.statusCode=200;
+    res.setHeader("content-type","text/event-stream; charset=utf-8");
+    res.setHeader("cache-control","no-cache, no-transform");
+    res.setHeader("x-content-type-options","nosniff");
+    res.setHeader("x-frame-options","DENY");
+    res.setHeader("cross-origin-resource-policy","same-origin");
+    res.setHeader("x-accel-buffering","no");
+    res.setHeader("connection","keep-alive");
+    res.flushHeaders?.();
+    res.write(": connected\\n\\n");
+    let replaying=true;
+    let closed=false;
+    let lastSentSequence=replayCursor;
+    const buffered:MicrofinanceFieldEvent[]=[];
+    let unsubscribe=()=>{};
+    let heartbeat:ReturnType<typeof setInterval>;
+    const close=()=>{
+      if(closed)return;
+      closed=true;
+      if(heartbeat)clearInterval(heartbeat);
+      unsubscribe();
+      if(!res.writableEnded)res.end();
+    };
+    const sendNow=(message:MicrofinanceRealtimeMessage)=>{
+      if(closed||res.writableEnded)return;
+      if(message.kind==="event"){
+        const sequence=BigInt(message.event.streamSequence);
+        if(sequence<=lastSentSequence)return;
+        lastSentSequence=sequence;
+      }
+      const accepted=res.write(toMicrofinanceSseMessage(message));
+      if(accepted)deps.microfinanceRealtime?.ack(subscriberId);
+      else res.once("drain",()=>deps.microfinanceRealtime?.ack(subscriberId));
+    };
+    unsubscribe=deps.microfinanceRealtime.subscribe({
+      id:subscriberId,
+      organizationId,
+      send:message=>{
+        if(replaying){
+          if(message.kind==="event")buffered.push(message.event);
+          else sendNow(message);
+        }else sendNow(message);
+      },
+      close
+    });
+    heartbeat=setInterval(async()=>{
+      if(closed||res.writableEnded)return;
+      try{
+        const refreshed=await deps.authenticate(req);
+        assertSessionActive(refreshed.session);
+        assertSessionOrganization(refreshed.session,refreshed.principal.organizationId??"");
+        if(refreshed.principal.userId!==auth.principal.userId||
+           refreshed.principal.organizationId!==organizationId||
+           refreshed.tenantId!==auth.tenantId){
+          close();return;
+        }
+        assertAuthorized(refreshed.principal,{organizationId,requestedPermission:"field.read"});
+        res.write(": keep-alive\\n\\n");
+      }catch{close();}
+    },20_000);
+    heartbeat.unref?.();
+    res.on("close",()=>{
+      if(closed)return;
+      closed=true;
+      clearInterval(heartbeat);
+      unsubscribe();
+    });
+    try{
+      let cursor=replayCursor;
+      for(;;){
+        const replay=await deps.microfinanceRealtimeStore.replay(organizationId,cursor,500);
+        if(replay.state==="CURSOR_EXPIRED"){
+          sendNow({kind:"resync_required",reason:"CURSOR_EXPIRED",lastEventId:lastEventId||null});
+          close();return;
+        }
+        for(const event of replay.events)sendNow({kind:"event",event});
+        if(replay.events.length<500)break;
+        const last=replay.events[replay.events.length-1];
+        if(!last)break;
+        cursor=BigInt(last.streamSequence);
+      }
+      replaying=false;
+      buffered.sort((a,b)=>BigInt(a.streamSequence)<BigInt(b.streamSequence)?-1:BigInt(a.streamSequence)>BigInt(b.streamSequence)?1:0);
+      for(const event of buffered)sendNow({kind:"event",event});
+      buffered.length=0;
+    }catch{
+      close();return;
+    }
+    return;
+   }
    if(r[0]==="stream"){
     if(method!=="GET")throw new Error("REALTIME_METHOD_NOT_ALLOWED");
     if(!deps.realtime)throw new Error("REALTIME_NOT_CONFIGURED");
