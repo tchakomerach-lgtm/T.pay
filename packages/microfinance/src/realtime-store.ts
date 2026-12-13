@@ -51,7 +51,8 @@ function validate(input:AppendMicrofinanceFieldEvent):void {
  if(json.length>8192)throw new Error("MF_REALTIME_PAYLOAD_TOO_LARGE");
  const inspect=(v:unknown):void=>{
    if(v&&typeof v==="object"&&!Array.isArray(v))for(const [k,x] of Object.entries(v)){
-     const normalizedKey=k.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();\n     if(FORBIDDEN.test(normalizedKey))throw new Error("MF_REALTIME_SENSITIVE_PAYLOAD_FIELD");
+     const normalizedKey=k.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
+     if(FORBIDDEN.test(normalizedKey))throw new Error("MF_REALTIME_SENSITIVE_PAYLOAD_FIELD");
      inspect(x);
    } else if(Array.isArray(v))v.forEach(inspect);
    else if(typeof v==="string"&&v.length>512)throw new Error("MF_REALTIME_PAYLOAD_VALUE_TOO_LONG");
