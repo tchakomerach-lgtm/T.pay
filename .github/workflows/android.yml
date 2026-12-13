@@ -4,7 +4,7 @@ on:
     branches:
       - main
   pull_request:
-    branches: [main, feat/community-tontine-protection-ct042]
+    branches: [main, feat/community-tontine-protection-ct042, feat/microfinance-realtime-001]
   workflow_dispatch:
 permissions:
   contents: read
