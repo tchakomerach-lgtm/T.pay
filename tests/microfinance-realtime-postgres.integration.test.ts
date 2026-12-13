@@ -16,7 +16,7 @@ test("MF realtime migration is rerunnable, tenant-isolated and append-only",{
  await client.connect();
  const orgA=randomUUID(),orgB=randomUUID(),eventA=randomUUID(),eventB=randomUUID();
  const aggregateA=randomUUID(),aggregateB=randomUUID(),correlation=randomUUID();
- let roleCreated=false;
+ let roleCreated=false,seeded=false;
  try{
   const migrations=pathToFileURL(join(process.cwd(),"migrations")+"/");
   await applyMigrations(client,migrations);
@@ -33,11 +33,11 @@ test("MF realtime migration is rerunnable, tenant-isolated and append-only",{
          ($5,$6,1,'field.visit.recorded',$7,'mf-event-key-b-0001',$4,now(),'{"status":"completed"}',repeat('b',64))`,
    [eventA,orgA,aggregateA,correlation,eventB,orgB,aggregateB]);
   seeded=true;
-  await client.query("BEGIN");
   await client.query("SET LOCAL ROLE "+role);
   await client.query("SELECT set_config('tpay.organization_id',$1,true)",[orgA]);
   const visible=await client.query("SELECT id FROM microfinance_field_events ORDER BY id");
   assert.deepEqual(visible.rows.map(x=>x.id),[eventA]);
+  await client.query("SAVEPOINT cross_tenant_insert");
   await assert.rejects(
    client.query(`INSERT INTO microfinance_field_events
     (id,organization_id,stream_sequence,event_type,aggregate_id,idempotency_key,correlation_id,
@@ -46,7 +46,10 @@ test("MF realtime migration is rerunnable, tenant-isolated and append-only",{
     [randomUUID(),orgB,randomUUID(),correlation]),
    {code:"42501"}
   );
+  await client.query("ROLLBACK TO SAVEPOINT cross_tenant_insert");
+  await client.query("SAVEPOINT immutable_delete");
   await assert.rejects(client.query("DELETE FROM microfinance_field_events WHERE id=$1",[eventA]),/MICROFINANCE_FIELD_EVENT_APPEND_ONLY/);
+  await client.query("ROLLBACK TO SAVEPOINT immutable_delete");
   await client.query("ROLLBACK");
  }finally{
   try{await client.query("ROLLBACK")}catch{}
