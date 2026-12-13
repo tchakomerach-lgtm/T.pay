@@ -98,7 +98,7 @@ export class FieldDeviceLifecycleService {
       });
       await this.realtime.appendInTransaction(tx as unknown as import("./realtime-store.js").MicrofinanceRealtimeTx, {
         organizationId: input.organizationId, eventType: "field.device.revoked",
-        aggregateId: input.deviceId, idempotencyKey: "device.revoked." + version,
+        aggregateId: input.deviceId, idempotencyKey: "device.revoked." + String(result.rows[0]!.binding_id) + "." + version,
         correlationId: input.correlationId, occurredAt: new Date().toISOString(),
         payload: { bindingId: String(result.rows[0]!.binding_id), agentId: input.agentId, bindingVersion: version },
       });
