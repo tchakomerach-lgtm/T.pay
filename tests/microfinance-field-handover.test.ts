@@ -51,7 +51,7 @@ test("field handover requires maker-checker and atomically transfers operational
  assert.deepEqual(db.events.map(e=>e.event_type),["proposed","approved","applied"]);
 });
 test("field handover rejects invalid or duplicate customers and short expiry windows",async()=>{
- const service=new FieldHandoverService(new FakeHandoverDb()),x=fixture();
+ const service=new FieldHandoverService(new FakeHandoverDb(),()=>new Date("2026-12-11T12:00:00.000Z")),x=fixture();
  const base={organizationId:x.organizationId,sourceAgentId:x.sourceAgentId,targetAgentId:x.targetAgentId,reason:"coverage_gap" as const,proposedBy:x.proposedBy,expiresAt:"2026-12-11T12:00:30.000Z",correlationId:x.correlationId,items:[{customerId:x.customerId,distanceKm:1}]};
  await assert.rejects(service.propose(base),/FIELD_HANDOVER_EXPIRY_INVALID/);
  await assert.rejects(service.propose({...base,expiresAt:"2026-12-11T13:00:00.000Z",items:[{customerId:x.customerId,distanceKm:1},{customerId:x.customerId,distanceKm:2}]}),/FIELD_HANDOVER_DUPLICATE_CUSTOMER/);
