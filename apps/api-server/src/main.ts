@@ -76,7 +76,7 @@ export class PooledTransactionClient implements PostgresTransactionClient{
 
 class PooledMicrofinanceRealtimeDatabase implements MicrofinanceRealtimeDatabase {
   constructor(private readonly pool:Pool){}
-  async query<T=Record<string,unknown>>():Promise<{rows:T[];rowCount:number|null}>{
+  async query<T=Record<string,unknown>>(_sql:string,_values?:unknown[]):Promise<{rows:T[];rowCount:number|null}>{
     throw new Error("MF_REALTIME_TRANSACTION_REQUIRED");
   }
   async transaction<T>(work:(tx:MicrofinanceRealtimeTx)=>Promise<T>,organizationId?:string):Promise<T>{
@@ -87,7 +87,7 @@ class PooledMicrofinanceRealtimeDatabase implements MicrofinanceRealtimeDatabase
       await client.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);
       const tx:MicrofinanceRealtimeTx={
         query:async<R=Record<string,unknown>>(sql:string,values?:unknown[])=>{
-          const result=await client.query<R extends QueryResultRow?R:QueryResultRow>(sql,values);
+          const result=await client.query(sql,values);
           return {rows:result.rows as R[],rowCount:result.rowCount};
         }
       };
