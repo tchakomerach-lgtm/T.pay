@@ -22,6 +22,7 @@ export interface AtomicOfflineClaimStore extends OfflineReplayStore, DeviceBindi
     envelopeId: string,
     organizationId: string,
     deviceId: string,
+    keyId: string,
     sequence: number
   ): Promise<boolean>;
 }
@@ -92,7 +93,7 @@ export async function acceptOfflineEnvelope(
   if (e.sequence <= device.lastAcceptedSequence) throw new Error("OFFLINE_SEQUENCE_REWIND");
   if (e.sequence > device.lastAcceptedSequence + 1) throw new Error("OFFLINE_SEQUENCE_GAP");
   if ("claimAndAdvance" in replayStore && typeof replayStore.claimAndAdvance === "function") {
-    if (!(await replayStore.claimAndAdvance(e.envelopeId,e.organizationId,e.deviceId,e.sequence))) {
+    if (!(await replayStore.claimAndAdvance(e.envelopeId,e.organizationId,e.deviceId,e.keyId,e.sequence))) {
       throw new Error("OFFLINE_REPLAY_OR_SEQUENCE_CONFLICT");
     }
     return "accepted";
