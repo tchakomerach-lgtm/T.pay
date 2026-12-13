@@ -133,6 +133,7 @@ export class PostgresFieldOfflineClaimStore implements AtomicOfflineClaimStore {
       await this.client.query("ROLLBACK");
       throw error;
     }
-  }}
+  }
+}
 
 export type { OfflineReplayStore, DeviceBindingStore };
