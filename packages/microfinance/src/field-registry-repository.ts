@@ -87,7 +87,7 @@ function validateVisit(input: OfflineFieldVisit): void {
  */
 export class PostgresFieldRegistryRepository {
   private readonly realtime: PostgresMicrofinanceRealtimeStore;
-  constructor(private readonly db: FieldRegistryDatabase) {
+  constructor(private readonly db: FieldRegistryDb) {
     this.realtime = new PostgresMicrofinanceRealtimeStore(db as unknown as import('./realtime-store.js').MicrofinanceRealtimeDatabase);
   }
 
@@ -114,18 +114,23 @@ export class PostgresFieldRegistryRepository {
   }
 
   async recordOfflineVisit(input: OfflineFieldVisit): Promise<FieldVisitWriteResult> {
+    const database = this.db as FieldRegistryDb & Partial<FieldRegistryDatabase>;
+    if (typeof database.transaction !== "function") throw new Error("FIELD_REGISTRY_TRANSACTION_REQUIRED");
+    return database.transaction((tx) => this.recordOfflineVisitInTransaction(tx, input));
+  }
+
+  async recordOfflineVisitInTransaction(tx: FieldRegistryDb, input: OfflineFieldVisit): Promise<FieldVisitWriteResult> {
     validateVisit(input);
     const evidenceHash = sha256(canonicalVisit(input));
-    return this.db.transaction(async (tx) => {
-      const binding = await tx.query(`SELECT binding_id FROM customer_field_agent_bindings
+    const binding = await tx.query(`SELECT binding_id FROM customer_field_agent_bindings
         WHERE organization_id=$1 AND agent_id=$2 AND device_id=$3 AND active=true FOR UPDATE`,
         [input.organizationId, input.authorizedAgentId, input.trustedDeviceId]);
-      if (!binding.rows.length) throw new Error("FIELD_VISIT_DEVICE_REVOKED_OR_UNBOUND");
-      const lookup = () => tx.query("SELECT id, idempotency_key, evidence_hash FROM customer_field_visit_events WHERE organization_id=$1 AND (idempotency_key=$2 OR (device_id=$3 AND event_sequence=$4)) LIMIT 1 FOR UPDATE",
+    if (!binding.rows.length) throw new Error("FIELD_VISIT_DEVICE_REVOKED_OR_UNBOUND");
+    const lookup = () => tx.query("SELECT id, idempotency_key, evidence_hash FROM customer_field_visit_events WHERE organization_id=$1 AND (idempotency_key=$2 OR (device_id=$3 AND event_sequence=$4)) LIMIT 1 FOR UPDATE",
         [input.organizationId, input.idempotencyKey, input.trustedDeviceId, input.eventSequence]);
-      const prior = await lookup();
-      if (prior.rows.length) return this.resolveReplay(prior.rows[0]!, input.idempotencyKey, evidenceHash);
-      const inserted = await tx.query(`INSERT INTO customer_field_visit_events
+    const prior = await lookup();
+    if (prior.rows.length) return this.resolveReplay(prior.rows[0]!, input.idempotencyKey, evidenceHash);
+    const inserted = await tx.query(`INSERT INTO customer_field_visit_events
         (id,organization_id,customer_id,route_id,agent_id,device_id,visit_status,event_sequence,idempotency_key,event_at,latitude,longitude,accuracy_meters,evidence_hash,correlation_id)
         SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10::timestamptz,$11,$12,$13,$14,$15
         WHERE EXISTS (SELECT 1 FROM customer_field_assignments a WHERE a.organization_id=$2 AND a.customer_id=$3 AND a.agent_id=$5
@@ -133,20 +138,19 @@ export class PostgresFieldRegistryRepository {
           AND (a.valid_until IS NULL OR a.valid_until>=$10::timestamptz))
         ON CONFLICT DO NOTHING RETURNING id,organization_id,customer_id,route_id,agent_id,device_id,visit_status,event_sequence,event_at,latitude,longitude,accuracy_meters,correlation_id,evidence_hash`,
         [randomUUID(),input.organizationId,input.customerId,input.routeId??null,input.authorizedAgentId,input.trustedDeviceId,input.visitStatus,input.eventSequence,input.idempotencyKey,new Date(input.eventAt).toISOString(),input.latitude??null,input.longitude??null,input.accuracyMeters??null,evidenceHash,input.correlationId]);
-      if (inserted.rows.length) {
-        const visit = inserted.rows[0]!;
-        await this.realtime.appendInTransaction(tx as unknown as import('./realtime-store.js').MicrofinanceRealtimeTx, {
+    if (inserted.rows.length) {
+      const visit = inserted.rows[0]!;
+      await this.realtime.appendInTransaction(tx as unknown as import('./realtime-store.js').MicrofinanceRealtimeTx, {
           organizationId: input.organizationId, eventType: "field.visit.recorded", aggregateId: String(visit.id),
           idempotencyKey: "visit." + sha256(input.organizationId + ":" + input.idempotencyKey),
           correlationId: input.correlationId, occurredAt: new Date(input.eventAt).toISOString(),
           payload: { visitId: String(visit.id), status: input.visitStatus, eventSequence: input.eventSequence, ...(input.routeId ? { routeId: input.routeId } : {}) },
-        });
-        return { outcome: "accepted", event: visit };
+      });
+      return { outcome: "accepted", event: visit };
       }
-      const raced = await lookup();
-      if (raced.rows.length) return this.resolveReplay(raced.rows[0]!, input.idempotencyKey, evidenceHash);
-      throw new Error("FIELD_VISIT_ASSIGNMENT_NOT_VALID_AT_EVENT_TIME");
-    });
+    const raced = await lookup();
+    if (raced.rows.length) return this.resolveReplay(raced.rows[0]!, input.idempotencyKey, evidenceHash);
+    throw new Error("FIELD_VISIT_ASSIGNMENT_NOT_VALID_AT_EVENT_TIME");
   }
   private resolveReplay(row: Record<string, unknown>, key: string, evidenceHash: string): FieldVisitWriteResult {
     if (row.idempotency_key !== key || row.evidence_hash !== evidenceHash) {
