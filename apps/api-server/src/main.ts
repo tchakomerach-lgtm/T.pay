@@ -11,6 +11,7 @@ import { PostgresSchoolRealtimeStore } from "../../../packages/education/src/pos
 import { SchoolRealtimeHub } from "../../../packages/education/src/school-realtime.js";
 import { PostgresMicrofinanceRealtimeStore, type MicrofinanceRealtimeDatabase, type MicrofinanceRealtimeTx } from "../../../packages/microfinance/src/realtime-store.js";
 import { MicrofinanceRealtimeHub } from "../../../packages/microfinance/src/realtime-hub.js";
+import { MicrofinanceRealtimeDispatcher } from "../../../packages/microfinance/src/realtime-dispatcher.js";
 import type { Permission } from "../../../packages/security/src/policy.js";
 
 const REQUIRED_ENV=["TPAY_DATABASE_URL","TPAY_TLS_KEY_FILE","TPAY_TLS_CERT_FILE"] as const;
@@ -177,7 +178,7 @@ async function authenticateFactory(pool:Pool){
  * Provision TPAY_DATABASE_URL as a least-privilege runtime credential.
  * Apply schema changes separately with TPAY_MIGRATION_DATABASE_URL via npm run db:migrate.
  */
-export async function buildProductionApiServer(config:RuntimeConfig):Promise<{server:Server;pool:Pool}>{
+export async function buildProductionApiServer(config:RuntimeConfig):Promise<{server:Server;pool:Pool;stopRealtimeWorker:()=>Promise<void>}>{
   const tlsKey=await readFile(config.tlsKeyFile);
   const tlsCert=await readFile(config.tlsCertFile);
   const localInsecureDb=process.env.TPAY_ALLOW_INSECURE_LOCAL_DB==="true" && process.env.TPAY_ALLOW_LOCAL_TEST_SEED==="true";
@@ -193,6 +194,36 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
     const realtime=new SchoolRealtimeHub(Number(process.env.TPAY_REALTIME_QUEUE_LIMIT??"100"));
     const microfinanceRealtime=new MicrofinanceRealtimeHub(Number(process.env.TPAY_REALTIME_QUEUE_LIMIT??"100"));
     const microfinanceRealtimeStore=new PostgresMicrofinanceRealtimeStore(new PooledMicrofinanceRealtimeDatabase(pool));
+    const dispatcher=new MicrofinanceRealtimeDispatcher(
+      microfinanceRealtimeStore,
+      {publish:async(event)=>{microfinanceRealtime.publish(event);return "SENT";}},
+      {workerId:"api-realtime-"+process.pid,leaseSeconds:30,maxAttempts:12,batchSize:50}
+    );
+    const activeOrganizations=new Map<string,number>();
+    let workerBusy=false;
+    const wakeMicrofinanceRealtime=(organizationId:string)=>{
+      if(organizationId)activeOrganizations.set(organizationId,Date.now()+6*60_000);
+    };
+    const workerTimer=setInterval(async()=>{
+      if(workerBusy)return;
+      workerBusy=true;
+      try{
+        for(const [organizationId,keepUntil] of activeOrganizations){
+          try{
+            const result=await dispatcher.dispatchBatch(organizationId);
+            if(result.processed>0)activeOrganizations.set(organizationId,Date.now()+6*60_000);
+            else if(Date.now()>=keepUntil)activeOrganizations.delete(organizationId);
+          }catch{
+            if(Date.now()>=keepUntil)activeOrganizations.delete(organizationId);
+          }
+        }
+      }finally{workerBusy=false;}
+    },1_000);
+    workerTimer.unref?.();
+    const stopRealtimeWorker=async()=>{
+      clearInterval(workerTimer);
+      while(workerBusy)await new Promise<void>(resolve=>setTimeout(resolve,25));
+    };
     const server=createSchoolApiServer({
       db:pool,
       authenticate,
@@ -200,6 +231,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
       realtime,
       microfinanceRealtime,
       microfinanceRealtimeStore,
+      wakeMicrofinanceRealtime,
       corsOrigins:config.webOrigins,
       realtimeStore:{
         append:async(event)=>{
@@ -228,7 +260,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
         return server;
       }
     });
-    return {server,pool};
+    return {server,pool,stopRealtimeWorker};
   }catch(error){
     await pool.end();
     throw error;
@@ -237,9 +269,10 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
 
 export async function startProductionApi():Promise<void>{
   const config=readRuntimeConfig();
-  const {server,pool}=await buildProductionApiServer(config);
+  const {server,pool,stopRealtimeWorker}=await buildProductionApiServer(config);
   const shutdown=async(signal:string)=>{
-    server.close();
+    await stopRealtimeWorker();
+    await new Promise<void>(resolve=>server.close(()=>resolve()));
     await pool.end();
     process.exit(signal==="SIGINT"?130:143);
   };
