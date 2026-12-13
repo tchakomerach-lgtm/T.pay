@@ -48,6 +48,8 @@ export class MicrofinanceRealtimeHub {
       if (depth > this.maxQueue) {
         try {
           subscriber.send({ kind: "resync_required", reason: "QUEUE_OVERFLOW", lastEventId: event.streamSequence });
+        } catch {
+          // A broken transport must not prevent fanout to other subscribers.
         } finally {
           subscriber.close();
           this.subscribers.delete(id);
