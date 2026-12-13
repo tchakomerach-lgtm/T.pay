@@ -196,7 +196,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
     res.setHeader("x-accel-buffering","no");
     res.setHeader("connection","keep-alive");
     res.flushHeaders?.();
-    res.write(": connected\\n\\n");
+    res.write(": connected\n\n");
     let replaying=true;
     let closed=false;
     let lastSentSequence=replayCursor;
