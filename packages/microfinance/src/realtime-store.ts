@@ -114,7 +114,9 @@ export class PostgresMicrofinanceRealtimeStore {
       `SELECT min(stream_sequence)::text AS oldest,max(stream_sequence)::text AS latest
        FROM microfinance_field_events WHERE organization_id=$1`,[organizationId]);
      const oldest=bounds.rows[0]?.oldest??null,latest=bounds.rows[0]?.latest??null;
-     if(oldest!==null&&afterSequence<BigInt(oldest)-1n)
+     const latestSequence=latest===null?null:BigInt(latest);
+     if((oldest!==null&&afterSequence<BigInt(oldest)-1n)||
+        (latestSequence===null?afterSequence>0n:afterSequence>latestSequence))
        return {state:"CURSOR_EXPIRED",events:[],oldestSequence:oldest,latestSequence:latest};
      const rows=await tx.query<MicrofinanceFieldEvent>(
       `SELECT id,organization_id AS "organizationId",stream_sequence::text AS "streamSequence",
