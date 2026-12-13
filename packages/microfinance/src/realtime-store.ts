@@ -8,7 +8,7 @@ export interface MicrofinanceRealtimeTx {
   query<T=Record<string,unknown>>(sql:string,values?:unknown[]):Promise<MicrofinanceRealtimeQueryResult<T>>;
 }
 export interface MicrofinanceRealtimeDatabase extends MicrofinanceRealtimeTx {
-  transaction<T>(work:(tx:MicrofinanceRealtimeTx)=>Promise<T>):Promise<T>;
+  transaction<T>(work:(tx:MicrofinanceRealtimeTx)=>Promise<T>,organizationId?:string):Promise<T>;
 }
 export type MicrofinanceFieldEventType =
   | "field.visit.recorded" | "field.device.revoked" | "field.handover.applied"
@@ -123,7 +123,7 @@ export class PostgresMicrofinanceRealtimeStore {
        FROM microfinance_field_events WHERE organization_id=$1 AND stream_sequence>$2
        ORDER BY stream_sequence LIMIT $3`,[organizationId,afterSequence.toString(),limit]);
      return {state:"OK",events:rows.rows,oldestSequence:oldest,latestSequence:latest};
-   });
+   },organizationId);
  }
 
  async claimNext(organizationId:string,workerId:string,now:string,leaseSeconds=30,maxAttempts=12):Promise<MicrofinanceFieldEvent|undefined>{
@@ -153,7 +153,7 @@ export class PostgresMicrofinanceRealtimeStore {
          e.occurred_at AS "occurredAt",e.payload,e.payload_hash AS "payloadHash"`,
       [organizationId,now,workerId,leaseSeconds,maxAttempts]);
      return r.rows[0];
-   });
+   },organizationId);
  }
 
  async settleClaim(input:{eventId:string;organizationId:string;workerId:string;outcome:"SENT"|"RETRY"|"DEAD";now:string;errorCode?:string;maxAttempts?:number}):Promise<boolean>{
@@ -172,6 +172,6 @@ export class PostgresMicrofinanceRealtimeStore {
        WHERE id=$1 AND organization_id=$2 AND claimed_by=$3 AND dispatch_state='CLAIMED'`,
       [input.eventId,input.organizationId,input.workerId,input.outcome,input.now,input.errorCode??null,input.maxAttempts??12]);
      return (r.rowCount??0)===1;
-   });
+   },input.organizationId);
  }
 }
