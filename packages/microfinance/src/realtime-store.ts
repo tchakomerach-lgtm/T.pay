@@ -107,7 +107,9 @@ export class PostgresMicrofinanceRealtimeStore {
    if(afterSequence<0n)throw new Error("MF_REALTIME_CURSOR_INVALID");
    if(!Number.isInteger(limit)||limit<1||limit>500)throw new Error("MF_REALTIME_LIMIT_INVALID");
    return this.db.transaction(async tx=>{
-     await tx.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+     // Events are append-only in MF-REALTIME-001; inserts can advance latest but cannot
+     // invalidate the oldest cursor bound between these reads. Avoid SET TRANSACTION here:
+     // tenant-aware transaction factories may already have executed SET LOCAL before callback.
      const bounds=await tx.query<{oldest:string|null;latest:string|null}>(
       `SELECT min(stream_sequence)::text AS oldest,max(stream_sequence)::text AS latest
        FROM microfinance_field_events WHERE organization_id=$1`,[organizationId]);
