@@ -8,6 +8,7 @@ import { applyMigrations } from "../packages/finance/src/postgres-migrations.js"
 import { PostgresDurableTontineSettlementRepository } from "../packages/finance/src/postgres-settlement-uow.js";
 import { executeDurableTontineSettlement } from "../packages/microfinance/src/tontine-settlement-uow.js";
 import { PostgresCommunityTontineMfSettlementRepository } from "../packages/microfinance/src/community-tontine-mf-settlement-repository.js";
+import { PostgresMicrofinanceRealtimeStore, type MicrofinanceRealtimeTx } from "../packages/microfinance/src/realtime-store.js";
 
 const databaseUrl = process.env.TPAY_DATABASE_URL;
 
@@ -917,6 +918,115 @@ test("Community Tontine partner settlement is payout-bound, maker-checker protec
     await client.query("DELETE FROM tontine_memberships WHERE id=$1",[membershipId]).catch(()=>undefined);
     await client.query("DELETE FROM tontine_groups WHERE id IN ($1,$2)",[groupId,otherGroupId]).catch(()=>undefined);
     await client.query("DELETE FROM organizations WHERE id IN ($1,$2)",[organizationId,otherOrganizationId]).catch(()=>undefined);
+    await client.end();
+  }
+});
+
+
+test("MF-REALTIME-003 live PostgreSQL enforces outbox leases, retry, dead-letter and tenant isolation", { skip: !databaseUrl && "TPAY_DATABASE_URL is not configured" }, async () => {
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  const organizationId = randomUUID();
+  const otherOrganizationId = randomUUID();
+  const aggregateId = randomUUID();
+  const correlationId = randomUUID();
+  const now = "2026-12-13T08:00:00.000Z";
+  const db = {
+    query: (sql: string, values?: unknown[]) => client.query(sql, values),
+    transaction: async <T>(work: (tx: MicrofinanceRealtimeTx) => Promise<T>): Promise<T> => {
+      await client.query("BEGIN");
+      try {
+        await client.query("SELECT set_config('tpay.organization_id',$1,true)", [organizationId]);
+        const result = await work(client as unknown as MicrofinanceRealtimeTx);
+        await client.query("COMMIT");
+        return result;
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      }
+    }
+  };
+  const store = new PostgresMicrofinanceRealtimeStore(db as any);
+  const append = async (key: string, eventAggregateId = aggregateId) => db.transaction(tx => store.appendInTransaction(tx, {
+    organizationId,
+    eventType: "field.visit.recorded",
+    aggregateId: eventAggregateId,
+    idempotencyKey: key,
+    correlationId,
+    occurredAt: now,
+    payload: { visitId: eventAggregateId, status: "completed" }
+  }));
+  try {
+    await applyMigrations(client, pathToFileURL(join(process.cwd(), "migrations") + "/"));
+    await client.query(
+      "INSERT INTO organizations (id,name,status,created_at) VALUES ($1,$2,'active',now()),($3,$4,'active',now())",
+      [organizationId, "MF realtime live", otherOrganizationId, "MF realtime isolation"]
+    );
+
+    const retryEvent = await append("mf-live-retry-" + randomUUID());
+    const firstClaim = await store.claimNext(organizationId, "worker-a", now, 30, 4);
+    assert.equal(firstClaim?.id, retryEvent.id);
+    assert.equal(await store.claimNext(organizationId, "worker-b", now, 30, 4), undefined);
+    assert.equal(await store.settleClaim({
+      eventId: retryEvent.id, organizationId, workerId: "worker-b", outcome: "SENT", now
+    }), false);
+    assert.equal(await store.settleClaim({
+      eventId: retryEvent.id, organizationId, workerId: "worker-a", outcome: "RETRY", now
+    }), true);
+    assert.equal(await store.claimNext(organizationId, "worker-b", new Date(Date.parse(now) + 1000).toISOString(), 30, 4), undefined);
+    const retryClaim = await store.claimNext(organizationId, "worker-b", new Date(Date.parse(now) + 3000).toISOString(), 30, 4);
+    assert.equal(retryClaim?.id, retryEvent.id);
+    assert.equal(await store.settleClaim({
+      eventId: retryEvent.id, organizationId, workerId: "worker-b", outcome: "SENT",
+      now: new Date(Date.parse(now) + 3000).toISOString()
+    }), true);
+
+    const reclaimEvent = await append("mf-live-reclaim-" + randomUUID(), randomUUID());
+    const abandoned = await store.claimNext(organizationId, "worker-crashed", now, 30, 4);
+    assert.equal(abandoned?.id, reclaimEvent.id);
+    const reclaimed = await store.claimNext(organizationId, "worker-recovery", new Date(Date.parse(now) + 31_000).toISOString(), 30, 4);
+    assert.equal(reclaimed?.id, reclaimEvent.id);
+    assert.equal(await store.settleClaim({
+      eventId: reclaimEvent.id, organizationId, workerId: "worker-crashed", outcome: "SENT",
+      now: new Date(Date.parse(now) + 31_000).toISOString()
+    }), false);
+    assert.equal(await store.settleClaim({
+      eventId: reclaimEvent.id, organizationId, workerId: "worker-recovery", outcome: "SENT",
+      now: new Date(Date.parse(now) + 31_000).toISOString()
+    }), true);
+
+    const deadEvent = await append("mf-live-dead-" + randomUUID(), randomUUID());
+    const finalAttempt = await store.claimNext(organizationId, "worker-dead", now, 30, 1);
+    assert.equal(finalAttempt?.id, deadEvent.id);
+    assert.equal(await store.claimNext(organizationId, "worker-dead-reaper", new Date(Date.parse(now) + 31_000).toISOString(), 30, 1), undefined);
+    const dead = await client.query(
+      "SELECT dispatch_state,last_error_code,attempts FROM microfinance_field_events WHERE organization_id=$1 AND id=$2",
+      [organizationId, deadEvent.id]
+    );
+    assert.equal(dead.rows[0]?.dispatch_state, "DEAD");
+    assert.equal(dead.rows[0]?.last_error_code, "MAX_ATTEMPTS_EXCEEDED");
+    assert.equal(dead.rows[0]?.attempts, 1);
+
+    const replay = await store.replay(organizationId, 0n, 20);
+    assert.equal(replay.state, "OK");
+    if (replay.state === "OK") {
+      assert.equal(replay.events.length, 3);
+      assert.deepEqual(replay.events.map(event => event.streamSequence), ["1", "2", "3"]);
+    }
+
+    const isolated = await db.transaction(async tx => {
+      await tx.query("SELECT set_config('tpay.organization_id',$1,true)", [organizationId]);
+      const result = await tx.query(
+        "SELECT id FROM microfinance_field_events WHERE organization_id=$1",
+        [otherOrganizationId]
+      );
+      return result.rows.length;
+    });
+    assert.equal(isolated, 0);
+  } finally {
+    await client.query("DELETE FROM microfinance_field_events WHERE organization_id=$1", [organizationId]).catch(() => undefined);
+    await client.query("DELETE FROM microfinance_field_stream_cursors WHERE organization_id=$1", [organizationId]).catch(() => undefined);
+    await client.query("DELETE FROM organizations WHERE id IN ($1,$2)", [organizationId, otherOrganizationId]).catch(() => undefined);
     await client.end();
   }
 });
