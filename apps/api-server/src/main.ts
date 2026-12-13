@@ -9,6 +9,8 @@ import { createSchoolApiServer } from "../../../packages/education/src/education
 import type { PostgresTransactionClient } from "../../../packages/education/src/postgres-sync-fabric.js";
 import { PostgresSchoolRealtimeStore } from "../../../packages/education/src/postgres-realtime-store.js";
 import { SchoolRealtimeHub } from "../../../packages/education/src/school-realtime.js";
+import { PostgresMicrofinanceRealtimeStore, type MicrofinanceRealtimeDatabase, type MicrofinanceRealtimeTx } from "../../../packages/microfinance/src/realtime-store.js";
+import { MicrofinanceRealtimeHub } from "../../../packages/microfinance/src/realtime-hub.js";
 import type { Permission } from "../../../packages/security/src/policy.js";
 
 const REQUIRED_ENV=["TPAY_DATABASE_URL","TPAY_TLS_KEY_FILE","TPAY_TLS_CERT_FILE"] as const;
@@ -69,6 +71,34 @@ export class PooledTransactionClient implements PostgresTransactionClient{
     }
   }
   release():void{this.client?.release();this.client=undefined;}
+}
+
+
+class PooledMicrofinanceRealtimeDatabase implements MicrofinanceRealtimeDatabase {
+  constructor(private readonly pool:Pool){}
+  async query<T=Record<string,unknown>>():Promise<{rows:T[];rowCount:number|null}>{
+    throw new Error("MF_REALTIME_TRANSACTION_REQUIRED");
+  }
+  async transaction<T>(work:(tx:MicrofinanceRealtimeTx)=>Promise<T>,organizationId?:string):Promise<T>{
+    if(!organizationId)throw new Error("MF_REALTIME_ORGANIZATION_SCOPE_REQUIRED");
+    const client=await this.pool.connect();
+    try{
+      await client.query("BEGIN");
+      await client.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);
+      const tx:MicrofinanceRealtimeTx={
+        query:async<R=Record<string,unknown>>(sql:string,values?:unknown[])=>{
+          const result=await client.query<R extends QueryResultRow?R:QueryResultRow>(sql,values);
+          return {rows:result.rows as R[],rowCount:result.rowCount};
+        }
+      };
+      const result=await work(tx);
+      await client.query("COMMIT");
+      return result;
+    }catch(error){
+      try{await client.query("ROLLBACK");}catch{}
+      throw error;
+    }finally{client.release();}
+  }
 }
 
 async function authenticateFactory(pool:Pool){
@@ -161,11 +191,15 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
     await pool.query("SELECT 1");
     const authenticate=await authenticateFactory(pool);
     const realtime=new SchoolRealtimeHub(Number(process.env.TPAY_REALTIME_QUEUE_LIMIT??"100"));
+    const microfinanceRealtime=new MicrofinanceRealtimeHub(Number(process.env.TPAY_REALTIME_QUEUE_LIMIT??"100"));
+    const microfinanceRealtimeStore=new PostgresMicrofinanceRealtimeStore(new PooledMicrofinanceRealtimeDatabase(pool));
     const server=createSchoolApiServer({
       db:pool,
       authenticate,
       syncClient:()=>new PooledTransactionClient(pool),
       realtime,
+      microfinanceRealtime,
+      microfinanceRealtimeStore,
       corsOrigins:config.webOrigins,
       realtimeStore:{
         append:async(event)=>{
