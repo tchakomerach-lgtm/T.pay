@@ -553,6 +553,68 @@ test("L6.2 live PostgreSQL prevents two envelopes from consuming the same device
   }
 });
 
+test("L6.2 live PostgreSQL serializes offline acceptance with signing-key revocation", { skip: !databaseUrl && "TPAY_DATABASE_URL is not configured" }, async () => {
+  const admin = new pg.Client({ connectionString: databaseUrl });
+  const worker = new pg.Client({ connectionString: databaseUrl });
+  await admin.connect();
+  await worker.connect();
+  const organizationId = randomUUID();
+  const deviceId = "device-" + randomUUID();
+  const keyId = "key-" + randomUUID();
+  const envelopeId = randomUUID();
+  const now = new Date().toISOString();
+  try {
+    await applyMigrations(admin, pathToFileURL(join(process.cwd(), "migrations") + "/"));
+    await admin.query(
+      "INSERT INTO organizations (id,name,status,created_at) VALUES ($1,$2,'active',$3)",
+      [organizationId, "L6.2 key-revocation race", now]
+    );
+    await admin.query(
+      "INSERT INTO field_devices (organization_id,device_id,status,max_offline_seconds,last_accepted_sequence,created_at) VALUES ($1,$2,'active',3600,0,$3)",
+      [organizationId, deviceId, now]
+    );
+    await admin.query(
+      "INSERT INTO field_device_keys (organization_id,device_id,key_id,public_key_pem,status,created_at) VALUES ($1,$2,$3,$4,'active',$5)",
+      [organizationId, deviceId, keyId, "-----BEGIN PUBLIC KEY-----\\nTEST\\n-----END PUBLIC KEY-----", now]
+    );
+
+    // Hold the authoritative device + key rows while the competing acceptance
+    // starts. Revocation commits first; acceptance must then observe it.
+    await admin.query("BEGIN");
+    await admin.query(
+      "SELECT d.device_id FROM field_devices d JOIN field_device_keys k USING (organization_id,device_id) WHERE d.organization_id=$1 AND d.device_id=$2 AND k.key_id=$3 FOR UPDATE OF d,k",
+      [organizationId, deviceId, keyId]
+    );
+    const { PostgresFieldOfflineClaimStore } = await import("../packages/finance/src/postgres-field-offline.js");
+    const pendingAcceptance = new PostgresFieldOfflineClaimStore(worker)
+      .claimAndAdvance(envelopeId, organizationId, deviceId, keyId, 1);
+    await admin.query(
+      "UPDATE field_device_keys SET status='revoked',revoked_at=$4::timestamptz WHERE organization_id=$1 AND device_id=$2 AND key_id=$3",
+      [organizationId, deviceId, keyId, now]
+    );
+    await admin.query("COMMIT");
+
+    assert.equal(await pendingAcceptance, false);
+    const state = await admin.query(
+      "SELECT last_accepted_sequence FROM field_devices WHERE organization_id=$1 AND device_id=$2",
+      [organizationId, deviceId]
+    );
+    const claims = await admin.query(
+      "SELECT count(*)::int AS count FROM field_offline_replay_claims WHERE organization_id=$1 AND device_id=$2",
+      [organizationId, deviceId]
+    );
+    assert.equal(state.rows[0]?.last_accepted_sequence, "0");
+    assert.equal(claims.rows[0]?.count, 0);
+  } finally {
+    await admin.query("ROLLBACK").catch(() => undefined);
+    await admin.query("DELETE FROM field_offline_replay_claims WHERE organization_id=$1", [organizationId]);
+    await admin.query("DELETE FROM field_device_keys WHERE organization_id=$1", [organizationId]);
+    await admin.query("DELETE FROM field_devices WHERE organization_id=$1", [organizationId]);
+    await admin.query("DELETE FROM organizations WHERE id=$1", [organizationId]);
+    await Promise.all([admin.end(), worker.end()]);
+  }
+});
+
 test("L7 live PostgreSQL enforces organization-scoped payout idempotency and approval ownership", { skip: !databaseUrl && "TPAY_DATABASE_URL is not configured" }, async () => {
   const client = new pg.Client({ connectionString: databaseUrl }); await client.connect();
   const a=randomUUID(), b=randomUUID(), payout=randomUUID(), now="2026-10-04T00:30:00.000Z";
