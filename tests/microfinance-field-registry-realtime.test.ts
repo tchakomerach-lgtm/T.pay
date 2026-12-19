@@ -9,6 +9,7 @@ class FakeDb implements FieldRegistryDatabase {
   insideTransaction = false;
   visit: Record<string, unknown> | undefined;
   outbox: Record<string, unknown>[] = [];
+  notifications: Array<{ channel: string; payload: string }> = [];
   sequence = 0n;
   async query(): Promise<FieldRegistryQueryResult> { throw new Error("FIELD_REGISTRY_QUERY_OUTSIDE_TRANSACTION"); }
   async transaction<T>(work: (tx: FieldRegistryDb) => Promise<T>): Promise<T> {
@@ -41,6 +42,10 @@ class FakeDb implements FieldRegistryDatabase {
           occurredAt: event.occurred_at, payload: event.payload, payloadHash: event.payload_hash }], rowCount: 1 };
       }
       if (sql.includes("UPDATE microfinance_field_stream_cursors")) return { rows: [], rowCount: 1 };
+      if (sql.includes("SELECT pg_notify")) {
+        this.notifications.push({ channel: String(values[0]), payload: String(values[1]) });
+        return { rows: [{ pg_notify: "" }], rowCount: 1 };
+      }
       throw new Error("UNEXPECTED_SQL:" + sql);
     }};
     try { return await work(tx); }
@@ -62,6 +67,10 @@ test("offline visit and realtime outbox append share one transaction", async () 
   assert.equal(db.outbox.length, 1);
   assert.equal(db.outbox[0]?.event_type, "field.visit.recorded");
   assert.equal(db.outbox[0]?.aggregate_id, db.visit?.id);
+  assert.deepEqual(db.notifications, [{
+    channel: "tpay_microfinance_field_events",
+    payload: JSON.stringify({ organizationId: input.organizationId, streamSequence: "1" }),
+  }]);
 });
 
 test("revoked or unbound device cannot sync a field visit", async () => {
