@@ -119,7 +119,7 @@ function startMicrofinanceNotificationListener(
         client=await pool.connect();
         await client.query("LISTEN tpay_microfinance_field_events");
         const replayQueues=new Map<string,Promise<void>>();
-        const onNotification=(message:{channel:string;payload?:string})=>{
+        const onNotification=(message:{channel:string;payload?:string|undefined})=>{
           if(message.channel!=="tpay_microfinance_field_events"||!message.payload)return;
           try{
             const value=JSON.parse(message.payload) as {organizationId?:string;streamSequence?:string};
