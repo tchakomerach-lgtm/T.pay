@@ -18,18 +18,19 @@ Persist three security boundaries in PostgreSQL:
 
 The authoritative acceptance operation is a single database transaction:
 
-**claim envelope + verify active device/sequence precondition + advance sequence → COMMIT**
+**lock active device + signing-key rows + claim envelope + advance sequence → COMMIT**
 
 If any part fails, the complete claim is rolled back.
 
 ### Invariants
 
 - organization A cannot read or advance organization B's device state;
-- revoked devices and revoked keys cannot be accepted;
+- revoked devices and revoked keys cannot be accepted; acceptance locks both authoritative rows (`FOR UPDATE`) so concurrent revocation serializes before or after the claim;
 - one device sequence can belong to at most one envelope;
 - one envelope ID can be claimed at most once;
 - a sequence can advance only from `n` to `n+1`;
 - failed sequence advancement cannot leave a replay claim behind;
+- offline acceptance exposes no non-transactional fallback: the replay claim and sequence advancement must use the same database transaction as active device/key checks;
 - device offline lifetime is enforced server-side;
 - replay/sequence state is durable and authoritative;
 - receipt evidence remains evidence only and cannot post financial state;

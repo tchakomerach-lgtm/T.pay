@@ -17,14 +17,17 @@ export interface DeviceBindingStore {
   advanceSequence(organizationId: string, deviceId: string, sequence: number): Promise<boolean>;
 }
 
-export interface AtomicOfflineClaimStore extends OfflineReplayStore, DeviceBindingStore {
+export interface AtomicOfflineClaimStore {
+  get(organizationId: string, deviceId: string, keyId: string): Promise<DeviceBinding | undefined>;
   claimAndAdvance(
     envelopeId: string,
     organizationId: string,
     deviceId: string,
+    keyId: string,
     sequence: number
   ): Promise<boolean>;
 }
+
 export interface OfflineQueue {
   enqueue(envelope: OfflineEnvelope): Promise<void>;
   peek(limit: number): Promise<readonly OfflineEnvelope[]>;
@@ -80,27 +83,25 @@ export function assertOfflineEnvelopeFresh(
   }
 }
 export async function acceptOfflineEnvelope(
-  e: OfflineEnvelope, expectedOrganizationId: string, replayStore: OfflineReplayStore, deviceStore: DeviceBindingStore, now=Date.now()
+  e: OfflineEnvelope, expectedOrganizationId: string, store: AtomicOfflineClaimStore, now=Date.now()
 ): Promise<OfflineEnvelopeStatus> {
   assertOfflineEnvelopeShape(e);
   if (e.organizationId !== expectedOrganizationId) throw new Error("OFFLINE_ORGANIZATION_MISMATCH");
-  const device=await deviceStore.get(e.organizationId,e.deviceId,e.keyId);
+  const device=await store.get(e.organizationId,e.deviceId,e.keyId);
   if (!device || device.status !== "active") throw new Error("OFFLINE_DEVICE_REVOKED_OR_UNKNOWN");
   if (device.organizationId !== e.organizationId) throw new Error("OFFLINE_DEVICE_ORGANIZATION_MISMATCH");
   assertOfflineEnvelopeFresh(e,now,120_000,device.maxOfflineSeconds);
   if (!verifyOfflineEnvelopeSignature(e,device.publicKeyPem)) throw new Error("OFFLINE_SIGNATURE_INVALID");
   if (e.sequence <= device.lastAcceptedSequence) throw new Error("OFFLINE_SEQUENCE_REWIND");
   if (e.sequence > device.lastAcceptedSequence + 1) throw new Error("OFFLINE_SEQUENCE_GAP");
-  if ("claimAndAdvance" in replayStore && typeof replayStore.claimAndAdvance === "function") {
-    if (!(await replayStore.claimAndAdvance(e.envelopeId,e.organizationId,e.deviceId,e.sequence))) {
-      throw new Error("OFFLINE_REPLAY_OR_SEQUENCE_CONFLICT");
-    }
-    return "accepted";
+  // There is deliberately no non-transactional fallback: replay claim and
+  // sequence advancement must commit atomically with active device/key checks.
+  if (!(await store.claimAndAdvance(e.envelopeId,e.organizationId,e.deviceId,e.keyId,e.sequence))) {
+    throw new Error("OFFLINE_REPLAY_OR_SEQUENCE_CONFLICT");
   }
-  if (!(await replayStore.claim(e.envelopeId,e.organizationId,e.deviceId,e.sequence))) throw new Error("OFFLINE_ENVELOPE_REPLAY");
-  if (!(await deviceStore.advanceSequence(e.organizationId,e.deviceId,e.sequence))) throw new Error("OFFLINE_SEQUENCE_CONFLICT");
   return "accepted";
 }
+
 export function classifySyncConflict(e: OfflineEnvelope, device: DeviceBinding|undefined, seenEnvelope: boolean, now=Date.now()): SyncConflict|undefined {
   if (seenEnvelope) return {envelopeId:e.envelopeId,kind:"duplicate",recoverable:true};
   if (!device || device.status!=="active") return {envelopeId:e.envelopeId,kind:"revoked_device",recoverable:false};

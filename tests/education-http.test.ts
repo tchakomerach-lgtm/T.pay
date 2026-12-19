@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createSchoolApiServer } from "../packages/education/src/education-http.js";
+import { MicrofinanceRealtimeHub } from "../packages/microfinance/src/realtime-hub.js";
 
 function auth(){
  return {principal:{userId:"teacher-1",organizationId:"org-1",permissions:["member.manage","org.read"] as const,sessionId:"s1"},tenantId:"tenant-1",session:{sessionId:"s1",userId:"teacher-1",organizationId:"org-1",createdAt:0,expiresAt:Date.now()+60000,assurance:"standard" as const}};
@@ -80,4 +81,71 @@ test("P049 fortress request envelope rejects oversized URL/header and emits hard
   assert.equal(sse.headers.get("cross-origin-resource-policy"),"same-origin");
   sse.body?.cancel();
  }finally{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));}
+});
+
+
+test("MF-REALTIME-004 SSE authenticates field scope and replays from the server-derived organization",async()=>{
+ const scopedAuth=()=>({...auth(),principal:{...auth().principal,permissions:["field.read"] as const}});
+ const event={
+  id:"event-1",organizationId:"org-1",streamSequence:"1",eventType:"field.visit.recorded",
+  aggregateId:"aggregate-1",correlationId:"correlation-1",occurredAt:"2026-12-13T00:00:00.000Z",
+  payload:{visitId:"visit-1"},payloadHash:"a".repeat(64)
+ };
+ const hub=new MicrofinanceRealtimeHub();
+ let replayOrganization="";
+ let replayCursor=-1n;
+ const server=createSchoolApiServer({
+  db:db() as any,
+  authenticate:async()=>scopedAuth(),
+  syncClient:()=>({query:async()=>({rows:[],rowCount:0})}) as any,
+  microfinanceRealtime:hub,
+  microfinanceRealtimeStore:{
+   replay:async(organizationId:string,afterSequence:bigint)=>{
+    replayOrganization=organizationId;replayCursor=afterSequence;
+    return {state:"OK",events:[event],oldestSequence:"1",latestSequence:"1"};
+   }
+  } as any
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve));
+ const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/microfinance/field/events/stream?organizationId=org-attacker`,{
+   headers:{"last-event-id":"0","accept":"text/event-stream"}
+  });
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get("content-type"),"text/event-stream; charset=utf-8");
+  assert.equal(replayOrganization,"org-1");
+  assert.equal(replayCursor,0n);
+  const reader=response.body!.getReader();
+  let wire="";
+  for(let i=0;i<4&&!wire.includes("id: 1");i++){
+   const part=await reader.read();
+   if(part.done)break;
+   wire+=new TextDecoder().decode(part.value);
+  }
+  assert.match(wire,/id: 1\nevent: event/);
+  await reader.cancel();
+ }finally{
+  server.closeAllConnections();
+  await new Promise<void>(resolve=>server.close(()=>resolve()));
+ }
+});
+
+test("MF-REALTIME-004 SSE refuses users without field.read permission",async()=>{
+ const server=createSchoolApiServer({
+  db:db() as any,
+  authenticate:async()=>auth(),
+  syncClient:()=>({query:async()=>({rows:[],rowCount:0})}) as any,
+  microfinanceRealtime:new MicrofinanceRealtimeHub(),
+  microfinanceRealtimeStore:{replay:async()=>({state:"OK",events:[],oldestSequence:null,latestSequence:null})} as any
+ });
+ await new Promise<void>(resolve=>server.listen(0,resolve));
+ const port=(server.address() as any).port;
+ try{
+  const response=await fetch(`http://127.0.0.1:${port}/v1/microfinance/field/events/stream`);
+  assert.equal(response.status,403);
+ }finally{
+  server.closeAllConnections();
+  await new Promise<void>(resolve=>server.close(()=>resolve()));
+ }
 });
