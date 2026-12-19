@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { PostgresMicrofinanceRealtimeStore } from "./realtime-store.js";
 
 export interface HandoverQueryResult { rows: Record<string, unknown>[]; rowCount: number | null }
 export interface HandoverTransaction { query(sql:string,values?:unknown[]):Promise<HandoverQueryResult> }
@@ -9,7 +10,10 @@ const hash=(v:string)=>createHash("sha256").update(v).digest("hex");
 
 export interface HandoverItemInput { customerId:string; distanceKm:number }
 export class FieldHandoverService {
- constructor(private readonly db:HandoverDatabase,private readonly now:()=>Date=()=>new Date()){}
+ private readonly realtime:PostgresMicrofinanceRealtimeStore;
+ constructor(private readonly db:HandoverDatabase,private readonly now:()=>Date=()=>new Date()){
+  this.realtime=new PostgresMicrofinanceRealtimeStore(db as unknown as import("./realtime-store.js").MicrofinanceRealtimeDatabase);
+ }
  async propose(input:{organizationId:string;sourceAgentId:string;targetAgentId:string;routeId?:string;reason:"agent_unavailable"|"coverage_gap"|"route_rebalance"|"device_lost";proposedBy:string;expiresAt:string;correlationId:string;items:HandoverItemInput[]}):Promise<Record<string,unknown>>{
   for(const [n,v] of Object.entries({organization_id:input.organizationId,source_agent_id:input.sourceAgentId,target_agent_id:input.targetAgentId,proposed_by:input.proposedBy,correlation_id:input.correlationId}))validUuid(v,n);
   if(input.routeId)validUuid(input.routeId,"route_id");
@@ -95,6 +99,11 @@ export class FieldHandoverService {
    }
    await tx.query("UPDATE customer_field_handover_cases SET status='applied',applied_at=$3::timestamptz WHERE organization_id=$1 AND id=$2",[input.organizationId,input.handoverId,appliedAt]);
    await this.appendEvent(tx,{organizationId:input.organizationId,handoverId:input.handoverId,actorId:input.approverId,eventType:"applied",correlationId:input.correlationId,payload:{transferredCustomers:items.rows.length,financialOwnershipTransferred:false,planHash:handover.plan_hash}});
+   await this.realtime.appendInTransaction(tx as unknown as import("./realtime-store.js").MicrofinanceRealtimeTx,{
+    organizationId:input.organizationId,eventType:"field.handover.applied",aggregateId:input.handoverId,
+    idempotencyKey:"handover.applied."+input.handoverId,correlationId:input.correlationId,occurredAt:appliedAt,
+    payload:{handoverId:input.handoverId,transferredCustomers:items.rows.length,financialOwnershipTransferred:false,planHash:String(handover.plan_hash)}
+   });
    return {id:input.handoverId,status:"applied",approvedBy:input.approverId,appliedAt,transferredCustomers:items.rows.length,financialOwnershipTransferred:false};
   });
   if("expired" in outcome)throw new Error("FIELD_HANDOVER_EXPIRED");

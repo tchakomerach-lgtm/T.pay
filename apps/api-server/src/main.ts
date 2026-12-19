@@ -9,6 +9,9 @@ import { createSchoolApiServer } from "../../../packages/education/src/education
 import type { PostgresTransactionClient } from "../../../packages/education/src/postgres-sync-fabric.js";
 import { PostgresSchoolRealtimeStore } from "../../../packages/education/src/postgres-realtime-store.js";
 import { SchoolRealtimeHub } from "../../../packages/education/src/school-realtime.js";
+import { PostgresMicrofinanceRealtimeStore, type MicrofinanceRealtimeDatabase, type MicrofinanceRealtimeTx } from "../../../packages/microfinance/src/realtime-store.js";
+import { MicrofinanceRealtimeHub } from "../../../packages/microfinance/src/realtime-hub.js";
+import { MicrofinanceRealtimeDispatcher } from "../../../packages/microfinance/src/realtime-dispatcher.js";
 import type { Permission } from "../../../packages/security/src/policy.js";
 
 const REQUIRED_ENV=["TPAY_DATABASE_URL","TPAY_TLS_KEY_FILE","TPAY_TLS_CERT_FILE"] as const;
@@ -69,6 +72,81 @@ export class PooledTransactionClient implements PostgresTransactionClient{
     }
   }
   release():void{this.client?.release();this.client=undefined;}
+}
+
+
+class PooledMicrofinanceRealtimeDatabase implements MicrofinanceRealtimeDatabase {
+  constructor(private readonly pool:Pool){}
+  async query<T=Record<string,unknown>>(_sql:string,_values?:unknown[]):Promise<{rows:T[];rowCount:number|null}>{
+    throw new Error("MF_REALTIME_TRANSACTION_REQUIRED");
+  }
+  async transaction<T>(work:(tx:MicrofinanceRealtimeTx)=>Promise<T>,organizationId?:string):Promise<T>{
+    if(!organizationId)throw new Error("MF_REALTIME_ORGANIZATION_SCOPE_REQUIRED");
+    const client=await this.pool.connect();
+    try{
+      await client.query("BEGIN");
+      await client.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);
+      const tx:MicrofinanceRealtimeTx={
+        query:async<R=Record<string,unknown>>(sql:string,values?:unknown[])=>{
+          const result=await client.query(sql,values);
+          return {rows:result.rows as R[],rowCount:result.rowCount};
+        }
+      };
+      const result=await work(tx);
+      await client.query("COMMIT");
+      return result;
+    }catch(error){
+      try{await client.query("ROLLBACK");}catch{}
+      throw error;
+    }finally{client.release();}
+  }
+}
+
+
+function startMicrofinanceNotificationListener(
+  pool:Pool,
+  store:PostgresMicrofinanceRealtimeStore,
+  hub:MicrofinanceRealtimeHub,
+  wake:(organizationId:string)=>void
+):{stop:()=>Promise<void>}{
+  let stopping=false;
+  let resolveStop!:()=>void;
+  const stopSignal=new Promise<void>(resolve=>{resolveStop=resolve;});
+  const loop=(async()=>{
+    while(!stopping){
+      let client:PoolClient|undefined;
+      try{
+        client=await pool.connect();
+        await client.query("LISTEN tpay_microfinance_field_events");
+        const onNotification=(message:{channel:string;payload?:string})=>{
+          if(message.channel!=="tpay_microfinance_field_events"||!message.payload)return;
+          try{
+            const value=JSON.parse(message.payload) as {organizationId?:string;streamSequence?:string};
+            if(!value.organizationId||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.organizationId)||
+               !value.streamSequence||!/^[1-9][0-9]*$/.test(value.streamSequence))return;
+            wake(value.organizationId);
+            void store.replay(value.organizationId,BigInt(value.streamSequence)-1n,1).then(result=>{
+              if(result.state==="OK")for(const event of result.events)hub.publish(event);
+            }).catch(()=>{});
+          }catch{/* Invalid notifications are discarded; durable replay remains authoritative. */}
+        };
+        client.on("notification",onNotification);
+        await Promise.race([
+          new Promise<void>(resolve=>client!.once("error",()=>resolve())),
+          stopSignal
+        ]);
+        client.off("notification",onNotification);
+      }catch{/* Reconnect below; missed notifications are recovered by tenant replay. */}
+      finally{
+        if(client){
+          try{await client.query("UNLISTEN tpay_microfinance_field_events");}catch{}
+          client.release(true);
+        }
+      }
+      if(!stopping)await new Promise<void>(resolve=>setTimeout(resolve,1000));
+    }
+  })();
+  return {stop:async()=>{stopping=true;resolveStop();await loop;}};
 }
 
 async function authenticateFactory(pool:Pool){
@@ -147,7 +225,7 @@ async function authenticateFactory(pool:Pool){
  * Provision TPAY_DATABASE_URL as a least-privilege runtime credential.
  * Apply schema changes separately with TPAY_MIGRATION_DATABASE_URL via npm run db:migrate.
  */
-export async function buildProductionApiServer(config:RuntimeConfig):Promise<{server:Server;pool:Pool}>{
+export async function buildProductionApiServer(config:RuntimeConfig):Promise<{server:Server;pool:Pool;stopRealtimeWorker:()=>Promise<void>}>{
   const tlsKey=await readFile(config.tlsKeyFile);
   const tlsCert=await readFile(config.tlsCertFile);
   const localInsecureDb=process.env.TPAY_ALLOW_INSECURE_LOCAL_DB==="true" && process.env.TPAY_ALLOW_LOCAL_TEST_SEED==="true";
@@ -161,11 +239,26 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
     await pool.query("SELECT 1");
     const authenticate=await authenticateFactory(pool);
     const realtime=new SchoolRealtimeHub(Number(process.env.TPAY_REALTIME_QUEUE_LIMIT??"100"));
+    const microfinanceRealtime=new MicrofinanceRealtimeHub(Number(process.env.TPAY_REALTIME_QUEUE_LIMIT??"100"));
+    const microfinanceRealtimeStore=new PostgresMicrofinanceRealtimeStore(new PooledMicrofinanceRealtimeDatabase(pool));
+    const dispatcher=new MicrofinanceRealtimeDispatcher(
+      microfinanceRealtimeStore,
+      {publish:async(event)=>{microfinanceRealtime.publish(event);return "SENT";}},
+      {workerId:"api-realtime-"+process.pid,leaseSeconds:30,maxAttempts:12,batchSize:50}
+    );
+    const activeOrganizations=new Map<string,number>();
+    let workerBusy=false;
+    const wakeMicrofinanceRealtime=(organizationId:string)=>{
+      if(organizationId)activeOrganizations.set(organizationId,Date.now()+6*60_000);
+    };
     const server=createSchoolApiServer({
       db:pool,
       authenticate,
       syncClient:()=>new PooledTransactionClient(pool),
       realtime,
+      microfinanceRealtime,
+      microfinanceRealtimeStore,
+      wakeMicrofinanceRealtime,
       corsOrigins:config.webOrigins,
       realtimeStore:{
         append:async(event)=>{
@@ -194,7 +287,29 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
         return server;
       }
     });
-    return {server,pool};
+    const notificationListener=startMicrofinanceNotificationListener(pool,microfinanceRealtimeStore,microfinanceRealtime,wakeMicrofinanceRealtime);
+    const workerTimer=setInterval(async()=>{
+      if(workerBusy)return;
+      workerBusy=true;
+      try{
+        for(const [organizationId,keepUntil] of activeOrganizations){
+          try{
+            const result=await dispatcher.dispatchBatch(organizationId);
+            if(result.processed>0)activeOrganizations.set(organizationId,Date.now()+6*60_000);
+            else if(Date.now()>=keepUntil)activeOrganizations.delete(organizationId);
+          }catch{
+            if(Date.now()>=keepUntil)activeOrganizations.delete(organizationId);
+          }
+        }
+      }finally{workerBusy=false;}
+    },1_000);
+    workerTimer.unref?.();
+    const stopRealtimeWorker=async()=>{
+      clearInterval(workerTimer);
+      await notificationListener.stop();
+      while(workerBusy)await new Promise<void>(resolve=>setTimeout(resolve,25));
+    };
+    return {server,pool,stopRealtimeWorker};
   }catch(error){
     await pool.end();
     throw error;
@@ -203,9 +318,10 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
 
 export async function startProductionApi():Promise<void>{
   const config=readRuntimeConfig();
-  const {server,pool}=await buildProductionApiServer(config);
+  const {server,pool,stopRealtimeWorker}=await buildProductionApiServer(config);
   const shutdown=async(signal:string)=>{
-    server.close();
+    await stopRealtimeWorker();
+    await new Promise<void>(resolve=>server.close(()=>resolve()));
     await pool.end();
     process.exit(signal==="SIGINT"?130:143);
   };

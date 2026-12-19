@@ -8,8 +8,19 @@ class FakeHandoverDb implements HandoverDatabase {
  items:Record<string,unknown>[]=[];
  assignments:Record<string,unknown>[]=[];
  events:Record<string,unknown>[]=[];
+ outbox:Record<string,unknown>[]=[];
+ streamSequence=0n;
  async transaction<T>(work:(tx:HandoverTransaction)=>Promise<T>):Promise<T>{
   const tx:HandoverTransaction={query:async(sql,values=[]):Promise<HandoverQueryResult>=>{
+   if(sql.includes("INSERT INTO microfinance_field_stream_cursors"))return {rows:[],rowCount:1};
+   if(sql.includes("SELECT last_sequence::text"))return {rows:[{lastSequence:this.streamSequence.toString()}],rowCount:1};
+   if(sql.includes("INSERT INTO microfinance_field_events")){
+    this.streamSequence=BigInt(String(values[2]));
+    const event={id:values[0],organization_id:values[1],stream_sequence:values[2],event_type:values[3],aggregate_id:values[4],correlation_id:values[6],occurred_at:values[7],payload:JSON.parse(String(values[8])),payload_hash:values[9]};
+    this.outbox.push(event);
+    return {rows:[{id:event.id,organizationId:event.organization_id,streamSequence:String(event.stream_sequence),eventType:event.event_type,aggregateId:event.aggregate_id,correlationId:event.correlation_id,occurredAt:event.occurred_at,payload:event.payload,payloadHash:event.payload_hash}],rowCount:1};
+   }
+   if(sql.includes("UPDATE microfinance_field_stream_cursors"))return {rows:[],rowCount:1};
    if(sql.includes("SELECT actor_id FROM education_actors")){const agentIds=values[1] as string[];return {rows:[{actor_id:agentIds[0]},{actor_id:agentIds[1]}],rowCount:2};}
    if(sql.includes("SELECT id FROM customer_field_assignments"))return {rows:[{id:randomUUID()}],rowCount:1};
    if(sql.includes("INSERT INTO customer_field_handover_cases")){
@@ -49,6 +60,8 @@ test("field handover requires maker-checker and atomically transfers operational
  assert.equal(db.assignments.length,1);
  assert.equal(db.assignments[0]?.agent_id,x.targetAgentId);
  assert.deepEqual(db.events.map(e=>e.event_type),["proposed","approved","applied"]);
+ assert.deepEqual(db.outbox.map(e=>e.event_type),["field.handover.applied"]);
+ assert.equal((db.outbox[0]?.payload as Record<string,unknown>).financialOwnershipTransferred,false);
 });
 test("field handover rejects invalid or duplicate customers and short expiry windows",async()=>{
  const service=new FieldHandoverService(new FakeHandoverDb(),()=>new Date("2026-12-11T12:00:00.000Z")),x=fixture();

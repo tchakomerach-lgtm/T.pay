@@ -27,6 +27,7 @@ export const API_ROUTE_POLICIES:readonly ApiRoutePolicy[]=[
  {route:"/v1/tontine/groups/:groupId/protection-policies/:policyId/activate",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/tontine/groups/:groupId/protection-enrollments",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/tontine/groups/:groupId/protection-enrollments/:enrollmentId/premiums",methods:["POST"],auth:"admin",financial:false},
+ {route:"/v1/microfinance/field/events/stream",methods:["GET"],auth:"member",financial:false},
  {route:"/v1/microfinance/field/routes",methods:["GET"],auth:"member",financial:false},
  {route:"/v1/microfinance/field/visits",methods:["GET"],auth:"member",financial:false},
  {route:"/v1/microfinance/field/visits/offline-sync",methods:["POST"],auth:"member",financial:false},

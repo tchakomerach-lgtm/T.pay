@@ -68,22 +68,37 @@ export class PostgresFieldOfflineClaimStore implements AtomicOfflineClaimStore {
     envelopeId: string,
     organizationId: string,
     deviceId: string,
+    keyId: string,
     sequence: number
   ): Promise<boolean> {
     await this.client.query("BEGIN");
     try {
+      // Lock both authoritative records before claiming. A concurrent device or
+      // key revocation must serialize with this acceptance transaction.
+      const binding = await this.client.query(
+        `SELECT d.last_accepted_sequence::text AS last_accepted_sequence
+           FROM field_devices d
+           JOIN field_device_keys k
+             ON k.organization_id = d.organization_id
+            AND k.device_id = d.device_id
+          WHERE d.organization_id = $1
+            AND d.device_id = $2
+            AND k.key_id = $3
+            AND d.status = 'active'
+            AND k.status = 'active'
+          FOR UPDATE OF d, k`,
+        [organizationId, deviceId, keyId]
+      );
+      const current = binding.rows[0]?.last_accepted_sequence;
+      if (current === undefined || BigInt(current) !== BigInt(sequence) - 1n) {
+        await this.client.query("ROLLBACK");
+        return false;
+      }
+
       const claim = await this.client.query(
         `INSERT INTO field_offline_replay_claims
            (envelope_id, organization_id, device_id, sequence, claimed_at)
-         SELECT $1,$2,$3,$4,now()
-          WHERE EXISTS (
-            SELECT 1
-              FROM field_devices
-             WHERE organization_id = $2
-               AND device_id = $3
-               AND status = 'active'
-               AND last_accepted_sequence = $4::bigint - 1
-          )
+         VALUES ($1,$2,$3,$4::bigint,now())
          ON CONFLICT DO NOTHING
          RETURNING envelope_id`,
         [envelopeId, organizationId, deviceId, sequence]
@@ -95,12 +110,17 @@ export class PostgresFieldOfflineClaimStore implements AtomicOfflineClaimStore {
 
       const advanced = await this.client.query(
         `UPDATE field_devices
-            SET last_accepted_sequence = $3
+            SET last_accepted_sequence = $4
           WHERE organization_id = $1
             AND device_id = $2
             AND status = 'active'
-            AND last_accepted_sequence = $3 - 1`,
-        [organizationId, deviceId, sequence]
+            AND last_accepted_sequence = $4 - 1
+            AND EXISTS (
+              SELECT 1 FROM field_device_keys
+               WHERE organization_id = $1 AND device_id = $2
+                 AND key_id = $3 AND status = 'active'
+            )`,
+        [organizationId, deviceId, keyId, sequence]
       );
       if (advanced.rowCount !== 1) {
         await this.client.query("ROLLBACK");

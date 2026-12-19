@@ -8,6 +8,7 @@ import { applyMigrations } from "../packages/finance/src/postgres-migrations.js"
 import { PostgresDurableTontineSettlementRepository } from "../packages/finance/src/postgres-settlement-uow.js";
 import { executeDurableTontineSettlement } from "../packages/microfinance/src/tontine-settlement-uow.js";
 import { PostgresCommunityTontineMfSettlementRepository } from "../packages/microfinance/src/community-tontine-mf-settlement-repository.js";
+import { PostgresMicrofinanceRealtimeStore, type MicrofinanceRealtimeTx } from "../packages/microfinance/src/realtime-store.js";
 
 const databaseUrl = process.env.TPAY_DATABASE_URL;
 
@@ -469,9 +470,9 @@ test("L6.2 live PostgreSQL atomically claims offline envelope and advances devic
     assert.equal(binding?.lastAcceptedSequence, 0);
     assert.equal(binding?.organizationId, organizationId);
 
-    assert.equal(await store.claimAndAdvance(envelopeId, organizationId, deviceId, 1), true);
-    assert.equal(await store.claimAndAdvance(envelopeId, organizationId, deviceId, 1), false);
-    assert.equal(await store.claimAndAdvance(randomUUID(), organizationId, deviceId, 3), false);
+    assert.equal(await store.claimAndAdvance(envelopeId, organizationId, deviceId, keyId, 1), true);
+    assert.equal(await store.claimAndAdvance(envelopeId, organizationId, deviceId, keyId, 1), false);
+    assert.equal(await store.claimAndAdvance(randomUUID(), organizationId, deviceId, keyId, 3), false);
 
     const state = await client.query(
       "SELECT last_accepted_sequence FROM field_devices WHERE organization_id=$1 AND device_id=$2",
@@ -489,7 +490,7 @@ test("L6.2 live PostgreSQL atomically claims offline envelope and advances devic
       [organizationId, deviceId, now]
     );
     assert.equal(await store.get(organizationId, deviceId, keyId), undefined);
-    assert.equal(await store.claimAndAdvance(randomUUID(), organizationId, deviceId, 2), false);
+    assert.equal(await store.claimAndAdvance(randomUUID(), organizationId, deviceId, keyId, 2), false);
   } finally {
     await client.query("DELETE FROM field_offline_replay_claims WHERE organization_id=$1", [organizationId]);
     await client.query("DELETE FROM field_device_keys WHERE organization_id=$1", [organizationId]);
@@ -515,17 +516,22 @@ test("L6.2 live PostgreSQL prevents two envelopes from consuming the same device
       "INSERT INTO organizations (id,name,status,created_at) VALUES ($1,$2,'active',$3)",
       [organizationId, "L6.2 concurrency org", now]
     );
+    const keyId = "key-" + randomUUID();
     await setup.query(
       "INSERT INTO field_devices (organization_id,device_id,status,max_offline_seconds,last_accepted_sequence,created_at) VALUES ($1,$2,'active',3600,0,$3)",
       [organizationId, deviceId, now]
+    );
+    await setup.query(
+      "INSERT INTO field_device_keys (organization_id,device_id,key_id,public_key_pem,status,created_at) VALUES ($1,$2,$3,$4,'active',$5)",
+      [organizationId, deviceId, keyId, "-----BEGIN PUBLIC KEY-----\\nTEST\\n-----END PUBLIC KEY-----", now]
     );
 
     const { PostgresFieldOfflineClaimStore } = await import("../packages/finance/src/postgres-field-offline.js");
     const a = new PostgresFieldOfflineClaimStore(workerA);
     const b = new PostgresFieldOfflineClaimStore(workerB);
     const results = await Promise.all([
-      a.claimAndAdvance(randomUUID(), organizationId, deviceId, 1),
-      b.claimAndAdvance(randomUUID(), organizationId, deviceId, 1)
+      a.claimAndAdvance(randomUUID(), organizationId, deviceId, keyId, 1),
+      b.claimAndAdvance(randomUUID(), organizationId, deviceId, keyId, 1)
     ]);
     assert.deepEqual(results.sort(), [false, true]);
 
@@ -545,6 +551,68 @@ test("L6.2 live PostgreSQL prevents two envelopes from consuming the same device
     await setup.query("DELETE FROM field_devices WHERE organization_id=$1", [organizationId]);
     await setup.query("DELETE FROM organizations WHERE id=$1", [organizationId]);
     await Promise.all([setup.end(), workerA.end(), workerB.end()]);
+  }
+});
+
+test("L6.2 live PostgreSQL serializes offline acceptance with signing-key revocation", { skip: !databaseUrl && "TPAY_DATABASE_URL is not configured" }, async () => {
+  const admin = new pg.Client({ connectionString: databaseUrl });
+  const worker = new pg.Client({ connectionString: databaseUrl });
+  await admin.connect();
+  await worker.connect();
+  const organizationId = randomUUID();
+  const deviceId = "device-" + randomUUID();
+  const keyId = "key-" + randomUUID();
+  const envelopeId = randomUUID();
+  const now = new Date().toISOString();
+  try {
+    await applyMigrations(admin, pathToFileURL(join(process.cwd(), "migrations") + "/"));
+    await admin.query(
+      "INSERT INTO organizations (id,name,status,created_at) VALUES ($1,$2,'active',$3)",
+      [organizationId, "L6.2 key-revocation race", now]
+    );
+    await admin.query(
+      "INSERT INTO field_devices (organization_id,device_id,status,max_offline_seconds,last_accepted_sequence,created_at) VALUES ($1,$2,'active',3600,0,$3)",
+      [organizationId, deviceId, now]
+    );
+    await admin.query(
+      "INSERT INTO field_device_keys (organization_id,device_id,key_id,public_key_pem,status,created_at) VALUES ($1,$2,$3,$4,'active',$5)",
+      [organizationId, deviceId, keyId, "-----BEGIN PUBLIC KEY-----\\nTEST\\n-----END PUBLIC KEY-----", now]
+    );
+
+    // Hold the authoritative device + key rows while the competing acceptance
+    // starts. Revocation commits first; acceptance must then observe it.
+    await admin.query("BEGIN");
+    await admin.query(
+      "SELECT d.device_id FROM field_devices d JOIN field_device_keys k USING (organization_id,device_id) WHERE d.organization_id=$1 AND d.device_id=$2 AND k.key_id=$3 FOR UPDATE OF d,k",
+      [organizationId, deviceId, keyId]
+    );
+    const { PostgresFieldOfflineClaimStore } = await import("../packages/finance/src/postgres-field-offline.js");
+    const pendingAcceptance = new PostgresFieldOfflineClaimStore(worker)
+      .claimAndAdvance(envelopeId, organizationId, deviceId, keyId, 1);
+    await admin.query(
+      "UPDATE field_device_keys SET status='revoked',revoked_at=$4::timestamptz WHERE organization_id=$1 AND device_id=$2 AND key_id=$3",
+      [organizationId, deviceId, keyId, now]
+    );
+    await admin.query("COMMIT");
+
+    assert.equal(await pendingAcceptance, false);
+    const state = await admin.query(
+      "SELECT last_accepted_sequence FROM field_devices WHERE organization_id=$1 AND device_id=$2",
+      [organizationId, deviceId]
+    );
+    const claims = await admin.query(
+      "SELECT count(*)::int AS count FROM field_offline_replay_claims WHERE organization_id=$1 AND device_id=$2",
+      [organizationId, deviceId]
+    );
+    assert.equal(state.rows[0]?.last_accepted_sequence, "0");
+    assert.equal(claims.rows[0]?.count, 0);
+  } finally {
+    await admin.query("ROLLBACK").catch(() => undefined);
+    await admin.query("DELETE FROM field_offline_replay_claims WHERE organization_id=$1", [organizationId]);
+    await admin.query("DELETE FROM field_device_keys WHERE organization_id=$1", [organizationId]);
+    await admin.query("DELETE FROM field_devices WHERE organization_id=$1", [organizationId]);
+    await admin.query("DELETE FROM organizations WHERE id=$1", [organizationId]);
+    await Promise.all([admin.end(), worker.end()]);
   }
 });
 
@@ -850,6 +918,119 @@ test("Community Tontine partner settlement is payout-bound, maker-checker protec
     await client.query("DELETE FROM tontine_memberships WHERE id=$1",[membershipId]).catch(()=>undefined);
     await client.query("DELETE FROM tontine_groups WHERE id IN ($1,$2)",[groupId,otherGroupId]).catch(()=>undefined);
     await client.query("DELETE FROM organizations WHERE id IN ($1,$2)",[organizationId,otherOrganizationId]).catch(()=>undefined);
+    await client.end();
+  }
+});
+
+
+test("MF-REALTIME-003 live PostgreSQL enforces outbox leases, retry, dead-letter and tenant isolation", { skip: !databaseUrl && "TPAY_DATABASE_URL is not configured" }, async () => {
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  const organizationId = randomUUID();
+  const otherOrganizationId = randomUUID();
+  const aggregateId = randomUUID();
+  const correlationId = randomUUID();
+  const now = "2026-12-13T08:00:00.000Z";
+  const db = {
+    query: (sql: string, values?: unknown[]) => client.query(sql, values),
+    transaction: async <T>(work: (tx: MicrofinanceRealtimeTx) => Promise<T>): Promise<T> => {
+      await client.query("BEGIN");
+      try {
+        await client.query("SELECT set_config('tpay.organization_id',$1,true)", [organizationId]);
+        const result = await work(client as unknown as MicrofinanceRealtimeTx);
+        await client.query("COMMIT");
+        return result;
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      }
+    }
+  };
+  const store = new PostgresMicrofinanceRealtimeStore(db as any);
+  const append = async (key: string, eventAggregateId = aggregateId) => db.transaction(tx => store.appendInTransaction(tx, {
+    organizationId,
+    eventType: "field.visit.recorded",
+    aggregateId: eventAggregateId,
+    idempotencyKey: key,
+    correlationId,
+    occurredAt: now,
+    payload: { visitId: eventAggregateId, status: "completed" }
+  }));
+  try {
+    await applyMigrations(client, pathToFileURL(join(process.cwd(), "migrations") + "/"));
+    await client.query(
+      "INSERT INTO organizations (id,name,status,created_at) VALUES ($1,$2,'active',now()),($3,$4,'active',now())",
+      [organizationId, "MF realtime live", otherOrganizationId, "MF realtime isolation"]
+    );
+
+    const retryEvent = await append("mf-live-retry-" + randomUUID());
+    const firstClaim = await store.claimNext(organizationId, "worker-a", now, 30, 4);
+    assert.equal(firstClaim?.id, retryEvent.id);
+    assert.equal(await store.claimNext(organizationId, "worker-b", now, 30, 4), undefined);
+    assert.equal(await store.settleClaim({
+      eventId: retryEvent.id, organizationId, workerId: "worker-b", outcome: "SENT", now
+    }), false);
+    assert.equal(await store.settleClaim({
+      eventId: retryEvent.id, organizationId, workerId: "worker-a", outcome: "RETRY", now
+    }), true);
+    assert.equal(await store.claimNext(organizationId, "worker-b", new Date(Date.parse(now) + 1000).toISOString(), 30, 4), undefined);
+    const retryClaim = await store.claimNext(organizationId, "worker-b", new Date(Date.parse(now) + 3000).toISOString(), 30, 4);
+    assert.equal(retryClaim?.id, retryEvent.id);
+    assert.equal(await store.settleClaim({
+      eventId: retryEvent.id, organizationId, workerId: "worker-b", outcome: "SENT",
+      now: new Date(Date.parse(now) + 3000).toISOString()
+    }), true);
+
+    const reclaimEvent = await append("mf-live-reclaim-" + randomUUID(), randomUUID());
+    const abandoned = await store.claimNext(organizationId, "worker-crashed", now, 30, 4);
+    assert.equal(abandoned?.id, reclaimEvent.id);
+    const reclaimed = await store.claimNext(organizationId, "worker-recovery", new Date(Date.parse(now) + 31_000).toISOString(), 30, 4);
+    assert.equal(reclaimed?.id, reclaimEvent.id);
+    assert.equal(await store.settleClaim({
+      eventId: reclaimEvent.id, organizationId, workerId: "worker-crashed", outcome: "SENT",
+      now: new Date(Date.parse(now) + 31_000).toISOString()
+    }), false);
+    assert.equal(await store.settleClaim({
+      eventId: reclaimEvent.id, organizationId, workerId: "worker-recovery", outcome: "SENT",
+      now: new Date(Date.parse(now) + 31_000).toISOString()
+    }), true);
+
+    const deadEvent = await append("mf-live-dead-" + randomUUID(), randomUUID());
+    const finalAttempt = await store.claimNext(organizationId, "worker-dead", now, 30, 1);
+    assert.equal(finalAttempt?.id, deadEvent.id);
+    assert.equal(await store.claimNext(organizationId, "worker-dead-reaper", new Date(Date.parse(now) + 31_000).toISOString(), 30, 1), undefined);
+    const dead = await db.transaction(tx => tx.query(
+      "SELECT dispatch_state,last_error_code,attempts FROM microfinance_field_events WHERE organization_id=$1 AND id=$2",
+      [organizationId, deadEvent.id]
+    ));
+    assert.equal(dead.rows[0]?.dispatch_state, "DEAD");
+    assert.equal(dead.rows[0]?.last_error_code, "MAX_ATTEMPTS_EXCEEDED");
+    assert.equal(dead.rows[0]?.attempts, 1);
+
+    const replay = await store.replay(organizationId, 0n, 20);
+    assert.equal(replay.state, "OK");
+    if (replay.state === "OK") {
+      assert.equal(replay.events.length, 3);
+      assert.deepEqual(replay.events.map(event => event.streamSequence), ["1", "2", "3"]);
+    }
+
+    const isolated = await db.transaction(async tx => {
+      await tx.query("SELECT set_config('tpay.organization_id',$1,true)", [organizationId]);
+      const result = await tx.query(
+        "SELECT id FROM microfinance_field_events WHERE organization_id=$1",
+        [otherOrganizationId]
+      );
+      return result.rows.length;
+    });
+    assert.equal(isolated, 0);
+  } finally {
+    await client.query("ALTER TABLE microfinance_field_events DISABLE TRIGGER trg_mf_field_events_immutable").catch(() => undefined);
+    await db.transaction(async tx => {
+      await tx.query("DELETE FROM microfinance_field_events WHERE organization_id=$1", [organizationId]);
+      await tx.query("DELETE FROM microfinance_field_stream_cursors WHERE organization_id=$1", [organizationId]);
+    }).catch(() => undefined);
+    await client.query("ALTER TABLE microfinance_field_events ENABLE TRIGGER trg_mf_field_events_immutable").catch(() => undefined);
+    await client.query("DELETE FROM organizations WHERE id IN ($1,$2)", [organizationId, otherOrganizationId]).catch(() => undefined);
     await client.end();
   }
 });
