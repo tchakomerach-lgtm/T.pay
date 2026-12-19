@@ -118,6 +118,7 @@ function startMicrofinanceNotificationListener(
       try{
         client=await pool.connect();
         await client.query("LISTEN tpay_microfinance_field_events");
+        const replayQueues=new Map<string,Promise<void>>();
         const onNotification=(message:{channel:string;payload?:string})=>{
           if(message.channel!=="tpay_microfinance_field_events"||!message.payload)return;
           try{
@@ -125,8 +126,16 @@ function startMicrofinanceNotificationListener(
             if(!value.organizationId||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.organizationId)||
                !value.streamSequence||!/^[1-9][0-9]*$/.test(value.streamSequence))return;
             wake(value.organizationId);
-            void store.replay(value.organizationId,BigInt(value.streamSequence)-1n,1).then(result=>{
+            // Serialize per-organization replay: async database reads may otherwise
+            // complete out of order and make the hub discard a lower sequence.
+            const previous=replayQueues.get(value.organizationId)??Promise.resolve();
+            const queued=previous.then(async()=>{
+              const result=await store.replay(value.organizationId!,BigInt(value.streamSequence!)-1n,1);
               if(result.state==="OK")for(const event of result.events)hub.publish(event);
+            });
+            replayQueues.set(value.organizationId,queued);
+            void queued.finally(()=>{
+              if(replayQueues.get(value.organizationId!)===queued)replayQueues.delete(value.organizationId!);
             }).catch(()=>{});
           }catch{/* Invalid notifications are discarded; durable replay remains authoritative. */}
         };
