@@ -102,6 +102,53 @@ class PooledMicrofinanceRealtimeDatabase implements MicrofinanceRealtimeDatabase
   }
 }
 
+
+function startMicrofinanceNotificationListener(
+  pool:Pool,
+  store:PostgresMicrofinanceRealtimeStore,
+  hub:MicrofinanceRealtimeHub,
+  wake:(organizationId:string)=>void
+):{stop:()=>Promise<void>}{
+  let stopping=false;
+  let resolveStop!:()=>void;
+  const stopSignal=new Promise<void>(resolve=>{resolveStop=resolve;});
+  const loop=(async()=>{
+    while(!stopping){
+      let client:PoolClient|undefined;
+      try{
+        client=await pool.connect();
+        await client.query("LISTEN tpay_microfinance_field_events");
+        const onNotification=(message:{channel:string;payload?:string})=>{
+          if(message.channel!=="tpay_microfinance_field_events"||!message.payload)return;
+          try{
+            const value=JSON.parse(message.payload) as {organizationId?:string;streamSequence?:string};
+            if(!value.organizationId||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value.organizationId)||
+               !value.streamSequence||!/^[1-9][0-9]*$/.test(value.streamSequence))return;
+            wake(value.organizationId);
+            void store.replay(value.organizationId,BigInt(value.streamSequence)-1n,1).then(result=>{
+              if(result.state==="OK")for(const event of result.events)hub.publish(event);
+            }).catch(()=>{});
+          }catch{/* Invalid notifications are discarded; durable replay remains authoritative. */}
+        };
+        client.on("notification",onNotification);
+        await Promise.race([
+          new Promise<void>(resolve=>client!.once("error",()=>resolve())),
+          stopSignal
+        ]);
+        client.off("notification",onNotification);
+      }catch{/* Reconnect below; missed notifications are recovered by tenant replay. */}
+      finally{
+        if(client){
+          try{await client.query("UNLISTEN tpay_microfinance_field_events");}catch{}
+          client.release(true);
+        }
+      }
+      if(!stopping)await new Promise<void>(resolve=>setTimeout(resolve,1000));
+    }
+  })();
+  return {stop:async()=>{stopping=true;resolveStop();await loop;}};
+}
+
 async function authenticateFactory(pool:Pool){
   const devices=new DeviceTrustRepository(pool);
   return async(request:IncomingMessage)=>{
@@ -240,6 +287,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
         return server;
       }
     });
+    const notificationListener=startMicrofinanceNotificationListener(pool,microfinanceRealtimeStore,microfinanceRealtime,wakeMicrofinanceRealtime);
     const workerTimer=setInterval(async()=>{
       if(workerBusy)return;
       workerBusy=true;
@@ -258,6 +306,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
     workerTimer.unref?.();
     const stopRealtimeWorker=async()=>{
       clearInterval(workerTimer);
+      await notificationListener.stop();
       while(workerBusy)await new Promise<void>(resolve=>setTimeout(resolve,25));
     };
     return {server,pool,stopRealtimeWorker};

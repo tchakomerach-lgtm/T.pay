@@ -72,3 +72,15 @@ test("SSE serializer uses the monotone stream sequence as Last-Event-ID",()=>{
   assert.match(wire,/^id: 42\nevent: event\ndata: /);
   assert.match(wire,/\n\n$/);
 });
+
+
+test("hub deduplicates repeated notifications by organization stream sequence",()=>{
+  const hub=new MicrofinanceRealtimeHub();
+  const received:MicrofinanceRealtimeMessage[]=[];
+  hub.subscribe({id:"sub-dedupe",organizationId:"org-a",send:m=>received.push(m),close:()=>{}});
+  hub.publish(event("org-a","7"));
+  hub.publish(event("org-a","7"));
+  hub.publish(event("org-a","6"));
+  hub.publish(event("org-a","8"));
+  assert.deepEqual(received.filter(x=>x.kind==="event").map(x=>x.kind==="event"?x.event.streamSequence:""),["7","8"]);
+});

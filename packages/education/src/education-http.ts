@@ -181,6 +181,9 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    if(r[0]==="field-stream"){
     if(method!=="GET")throw new Error("MF_REALTIME_METHOD_NOT_ALLOWED");
     if(!deps.microfinanceRealtime||!deps.microfinanceRealtimeStore)throw new Error("MF_REALTIME_NOT_CONFIGURED");
+    // A tenant reconnect is also a durable recovery signal after an API restart.
+    // The worker still claims through PostgreSQL leases and tenant-scoped transactions.
+    deps.wakeMicrofinanceRealtime?.(organizationId);
     const lastEventId=String(req.headers["last-event-id"]??"").trim();
     let replayCursor=0n;
     if(lastEventId){

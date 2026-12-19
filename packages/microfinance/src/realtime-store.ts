@@ -98,6 +98,12 @@ export class PostgresMicrofinanceRealtimeStore {
      input.correlationId,new Date(input.occurredAt).toISOString(),payload,payloadHash]);
    await tx.query(`UPDATE microfinance_field_stream_cursors SET last_sequence=$2,updated_at=now()
      WHERE organization_id=$1`,[input.organizationId,next.toString()]);
+   // PostgreSQL delivers NOTIFY only after this business transaction commits.
+   // The payload contains routing metadata only; consumers reload the event under tenant RLS.
+   await tx.query("SELECT pg_notify($1,$2)",[
+     "tpay_microfinance_field_events",
+     JSON.stringify({organizationId:input.organizationId,streamSequence:next.toString()})
+   ]);
    if(!inserted.rows[0])throw new Error("MF_REALTIME_APPEND_FAILED");
    return inserted.rows[0];
  }

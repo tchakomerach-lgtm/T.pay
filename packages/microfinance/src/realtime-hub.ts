@@ -18,6 +18,7 @@ export interface MicrofinanceRealtimeSubscriber {
 export class MicrofinanceRealtimeHub {
   private readonly subscribers = new Map<string, MicrofinanceRealtimeSubscriber>();
   private readonly queues = new Map<string, number>();
+  private readonly lastPublished = new Map<string, bigint>();
 
   constructor(private readonly maxQueue = 100) {
     if (!Number.isInteger(maxQueue) || maxQueue < 1 || maxQueue > 10_000) {
@@ -42,6 +43,10 @@ export class MicrofinanceRealtimeHub {
   }
 
   publish(event: MicrofinanceFieldEvent): void {
+    const sequence=BigInt(event.streamSequence);
+    const previous=this.lastPublished.get(event.organizationId)??0n;
+    if(sequence<=previous)return;
+    this.lastPublished.set(event.organizationId,sequence);
     for (const [id, subscriber] of this.subscribers) {
       if (subscriber.organizationId !== event.organizationId) continue;
       const depth = (this.queues.get(id) ?? 0) + 1;

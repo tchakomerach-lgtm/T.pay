@@ -5,6 +5,7 @@ import { PostgresMicrofinanceRealtimeStore, type MicrofinanceRealtimeTx } from "
 
 class FakeTx {
  rows:Record<string,unknown>[]=[];
+ notifications:string[]=[];
  sequence=0n;
  async query<T=Record<string,unknown>>(sql:string,values:unknown[]=[]):Promise<{rows:T[];rowCount:number|null}>{
    if(sql.includes("idempotency_key=$2"))return {rows:this.rows.filter(r=>r.idempotencyKey===values[1]).map(r=>r as T),rowCount:this.rows.length};
@@ -30,6 +31,7 @@ class FakeTx {
      r.claimed_by=null;r.claimed_at=null;
      return {rows:[],rowCount:1};
    }
+   if(sql.includes("SELECT pg_notify")){this.notifications.push(String(values[1]));return {rows:[{pg_notify:""}] as T[],rowCount:1};}
    if(sql.includes("UPDATE microfinance_field_stream_cursors"))return {rows:[],rowCount:1};
    if(sql.includes("SELECT min(stream_sequence)"))return {rows:[{oldest:this.rows[0]?.streamSequence??null,latest:this.rows.at(-1)?.streamSequence??null}] as T[],rowCount:1};
    if(sql.includes("FROM microfinance_field_events WHERE organization_id=$1 AND stream_sequence>$2"))return {rows:this.rows.filter(r=>BigInt(String(r.streamSequence))>BigInt(values[1] as string)).map(r=>r as T),rowCount:this.rows.length};
@@ -47,6 +49,8 @@ test("MF realtime append persists ordered events and returns idempotent replay",
  const db=new FakeDb(),store=new PostgresMicrofinanceRealtimeStore(db),input=event();
  const first=await store.appendInTransaction(db,input),second=await store.appendInTransaction(db,input);
  assert.equal(first.streamSequence,"1");assert.equal(second.id,first.id);assert.equal(db.rows.length,1);
+ assert.equal(db.notifications.length,1);
+ assert.deepEqual(JSON.parse(db.notifications[0]!),{organizationId:input.organizationId,streamSequence:"1"});
 });
 test("MF realtime rejects same idempotency key with different payload",async()=>{
  const db=new FakeDb(),store=new PostgresMicrofinanceRealtimeStore(db),input=event();
