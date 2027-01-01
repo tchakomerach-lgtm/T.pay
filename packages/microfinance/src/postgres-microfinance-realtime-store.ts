@@ -72,7 +72,12 @@ export class PostgresMicrofinanceRealtimeStore {
   async appendInTransaction(event: MicrofinanceRealtimeEvent): Promise<bigint> {
     validateEvent(event);
     const payload = JSON.stringify(event.payload);
-    const payloadHash = hash(payload);
+    const payloadHash = hash(JSON.stringify({
+      type: event.type,
+      entityId: event.entityId,
+      occurredAt: new Date(event.occurredAt).toISOString(),
+      payload: event.payload,
+    }));
     const existing = await this.client.query(
       `SELECT stream_sequence::text, payload_hash
          FROM microfinance_realtime_events
@@ -98,6 +103,19 @@ export class PostgresMicrofinanceRealtimeStore {
       [event.organizationId],
     );
     if (!cursor.rows[0]) throw new Error("MF_REALTIME_CURSOR_NOT_FOUND");
+    // Recheck after locking the organization cursor: concurrent retries of the
+    // same event ID serialize here and must resolve as idempotent replays.
+    const raced = await this.client.query(
+      `SELECT stream_sequence::text, payload_hash
+         FROM microfinance_realtime_events
+        WHERE organization_id=$1 AND id=$2
+        FOR UPDATE`,
+      [event.organizationId, event.id],
+    );
+    if (raced.rows[0]) {
+      if (raced.rows[0].payload_hash !== payloadHash) throw new Error("MF_REALTIME_IDEMPOTENCY_CONFLICT");
+      return BigInt(String(raced.rows[0].stream_sequence));
+    }
     const next = BigInt(String(cursor.rows[0].last_sequence)) + 1n;
     await this.client.query(
       `INSERT INTO microfinance_realtime_events
