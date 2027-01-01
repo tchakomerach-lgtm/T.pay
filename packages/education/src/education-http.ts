@@ -11,6 +11,7 @@ import { computeSyncPayloadHash } from "./sync-fabric.js";
 import { SchoolRealtimeHub, toSseMessage, type SchoolRealtimeEvent } from "./school-realtime.js";
 import { PostgresSchoolRealtimeStore } from "./postgres-realtime-store.js";
 import { PostgresFieldRegistryRepository } from "../../microfinance/src/field-registry-repository.js";
+import { PostgresMicrofinanceRealtimeStore } from "../../microfinance/src/postgres-microfinance-realtime-store.js";
 import { FieldDeviceEnrollmentService } from "../../microfinance/src/field-device-enrollment.js";
 import { FieldHandoverService } from "../../microfinance/src/field-handover-service.js";
 import { FieldDeviceLifecycleService } from "../../microfinance/src/field-device-lifecycle.js";
@@ -289,7 +290,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      try{
        await client.query("BEGIN");
        await client.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);
-       const repository=new PostgresFieldRegistryRepository(client);
+       const repository=new PostgresFieldRegistryRepository(client,new PostgresMicrofinanceRealtimeStore(client));
        if(r[0]==="field-routes"){
          data=await repository.listRoutes(organizationId);
        }else if(r[0]==="field-visits"){
