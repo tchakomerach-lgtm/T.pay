@@ -24,7 +24,9 @@
     "investor:build": "vite build --config apps/investor-demo/vite.config.ts",
     "experience:dev": "vite --config apps/experience-web/vite.config.ts",
     "experience:build": "vite build --config apps/experience-web/vite.config.ts",
-    "design:contract:check": "node scripts/check-design-contract.mjs"
+    "design:contract:check": "node scripts/check-design-contract.mjs",
+    "notifications:worker": "npm run build && node dist/scripts/notification-outbox-worker.js",
+    "notifications:worker:run": "node dist/scripts/notification-outbox-worker.js"
   },
   "engines": {
     "node": ">=22"
