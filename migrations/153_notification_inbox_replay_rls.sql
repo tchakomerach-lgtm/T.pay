@@ -128,7 +128,7 @@ BEGIN
       'category', NEW.category,
       'priority', NEW.priority,
       'title', NEW.title,
-      'body', NEW.body,
+      'body', CASE WHEN NEW.sensitivity = 'sensitive' THEN NULL ELSE NEW.body END,
       'createdAt', NEW.created_at,
       'readAt', NEW.read_at,
       'expiresAt', NEW.expires_at,
