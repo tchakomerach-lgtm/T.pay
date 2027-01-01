@@ -1,114 +1,94 @@
-# T.Pay Notification Center 001 — UI and streaming contract
+# T.Pay Notification Center — UI, inbox and domain producers
 
-Status: reusable Experience Web implementation + PostgreSQL inbox backend and authenticated HTTPS/SSE routes.
-Depends on XP Foundation 001 and Experience Patterns 001.
-This tranche does not claim the server endpoints below already exist.
+Status: Web notification center, PostgreSQL inbox, authenticated HTTPS/SSE routes, and an outbox-to-inbox projector are implemented in separate reviewable tranches. No production deployment is claimed.
 
-## 1. Delivered client capability
+## 1. Client capability
 
-- `apps/experience-web/src/notification-center.tsx`
-  - typed notification model, category and priority;
-  - category filtering and unread-only filtering;
-  - unread count, mark-one-read and mark-all-read callbacks;
-  - explicit refresh, pagination and empty/error states;
-  - accessibility live region and keyboard-operable controls;
-  - typed SSE stream consumer with bearer-authenticated requests through the existing HTTPS-only TPayApi;
-  - Last-Event-ID replay cursor, bounded exponential reconnect delay, cancellation and explicit 401/403 denied state.
-- `apps/experience-web/src/style.css`
-  - responsive center, mobile filters, unread state, critical priority, dark-token compatibility and reduced motion.
+- `apps/experience-web/src/notification-center.tsx`: typed notification model, category/priority filters, unread-only view, unread count, mark-one/read-all callbacks, refresh, pagination, empty/error states, accessible live region and keyboard controls.
+- Authenticated SSE client uses the existing HTTPS-only TPayApi, Last-Event-ID replay cursor, bounded exponential reconnect, cancellation and explicit 401/403 handling.
+- Persistence, navigation and server authorization remain owned by the caller. A click or received notification is not a confirmed business transaction.
 
-The component is callback-driven: persistence, navigation and server authorization remain owned by the caller. No local click is treated as a confirmed business event.
+## 2. Inbox backend
 
-## 2. Backend API implemented in this tranche
+Migration `153_notification_inbox_replay_rls.sql` extends the existing `notification_intents` delivery table and creates `notification_inbox_events`.
+The repository is `packages/notifications/src/postgres-notification-inbox.ts`.
 
-These are proposed routes, not assertions about deployed routes:
-
-| Method | Route | Contract |
+Routes:
+| Method | Route | Behavior |
 |---|---|---|
-| GET | `/v1/experience/notifications?limit=30&cursor=<opaque>` | Implemented: tenant/recipient-scoped page, unread count and next cursor |
-| GET | `/v1/experience/notifications/stream` | Implemented: authenticated SSE polling, Last-Event-ID replay and heartbeat |
-| POST | `/v1/experience/notifications/{id}/read` | Implemented: idempotently mark own notification read |
-| POST | `/v1/experience/notifications/read-all` | Implemented: mark current recipient's delivered inbox rows read |
-| PATCH | `/v1/experience/notification-preferences` | Not implemented in this tranche |
+| GET | `/v1/experience/notifications` | Recipient-scoped page and unread count |
+| GET | `/v1/experience/notifications/stream` | Authenticated SSE with durable replay |
+| POST | `/v1/experience/notifications/{id}/read` | Idempotent read transition |
+| POST | `/v1/experience/notifications/read-all` | Mark current recipient's delivered rows read |
+| PATCH | `/v1/experience/notification-preferences` | Not implemented |
 
-Every route must:
-- derive actor, tenant and organization scope from the authenticated server session; never trust tenant/user IDs from query/body;
-- enforce notification ownership and category-level permissions;
-- use stable opaque event IDs and server timestamps;
-- return bounded page sizes and validate cursors;
-- rate-limit reads and writes, audit preference and read-state changes as required;
-- avoid leaking sensitive payment, identity, health or customer data in push/email/SMS payloads;
-- expose only safe resource references; navigation must re-authorize the target resource;
-- use HTTPS and existing gateway authentication/authorization conventions.
+Actor and organization scope are derived from the authenticated principal. RLS applies transaction-local `tpay.organization_id` and `tpay.actor_id`. Sensitive notification bodies are redacted from the SSE event payload. The replay endpoint polls PostgreSQL every 1.5 seconds with 15-second heartbeat comments; this is durable replay, not yet a broker-backed push fan-out.
 
-### Backend implementation details\n\n- Migration: `153_notification_inbox_replay_rls.sql` (reserved above the Microfinance field-registry migration range 143–150).\n- Repository: `packages/notifications/src/postgres-notification-inbox.ts`.\n- API wiring: `apps/api-server/src/main.ts` and `packages/education/src/education-http.ts`.\n- Route authorization: `packages/api-gateway/src/policy.ts`; permission: `notification.read`.\n- Database trigger writes `notification.created` and `notification.read` events in the same transaction as in-app delivery/read changes.\n- SSE uses database replay polling every 1.5 seconds and 15-second heartbeat comments. It is durable replay, but not yet a low-latency push/fan-out worker.\n\n## 3. SSE event envelope
+## 3. Producers 003 — reuse the existing domain outbox
+
+Do not create a second event bus. The projector consumes the existing `outbox_events` table, whose delivery lease columns were introduced in migration 004. It projects only an explicit allowlist of business event types into existing `notification_intents`.
+
+Implementation:
+- `packages/notifications/src/postgres-notification-outbox-projector.ts`
+- `scripts/notification-outbox-worker.ts`
+- `migrations/154_notification_outbox_projector.sql`
+- `tests/notification-outbox-projector.test.ts`
+- `tests/notification-outbox-projector.postgres.test.ts`
+
+Worker behavior:
+1. Claim a bounded batch using `FOR UPDATE SKIP LOCKED`, with a lease so another replica can recover abandoned claims.
+2. Select only allowlisted event types; unrelated outbox events remain untouched.
+3. Validate the notification envelope and recipient UUIDs; cap recipients at 100, title at 180 characters and body at 2,000 characters.
+4. Insert one in-app intent per recipient using the existing unique key `(event_id, recipient_user_id, channel, template)`.
+5. Set `sent_at` for in-app delivery; migration 153's trigger creates the inbox replay event in the same transaction.
+6. Acknowledge the source outbox row only after all recipient intents are inserted or found as duplicates.
+7. Record malformed projections in `notification_outbox_failures` without storing raw payloads, then acknowledge the poison event to prevent an infinite retry loop.
+
+The worker is independently deployable:
+- `npm run notifications:worker` builds and starts it.
+- `npm run notifications:worker:run` runs the compiled worker.
+- Configure `TPAY_DATABASE_URL`, `TPAY_DATABASE_SSL=require`, `TPAY_NOTIFICATION_WORKER_ID`, `TPAY_NOTIFICATION_BATCH_SIZE`, and `TPAY_NOTIFICATION_LEASE_MS`.
+
+## 4. Allowlisted domain event contract
+
+Each outbox event payload must contain a `notification` object:
+- `recipientUserIds`: authorized recipient UUIDs resolved by the originating domain service;
+- `title`: short display title;
+- `body`: optional bounded display text;
+- `sensitivity`: `generic` or `sensitive`;
+- `resourceType` and `resourceId`: optional safe navigation reference.
 
 Supported event types:
-- `notification.created`
-- `notification.updated`
-- `notification.read`
-- `notification.deleted`
-- `heartbeat`
+- Financial Core: `payment.settled`, `payment.failed`, `payment.reversed`.
+- Microfinance: `microfinance.installment.due`, `microfinance.installment.overdue`, `microfinance.visit.completed`.
+- Tontine: `tontine.contribution.confirmed`, `tontine.contribution.due`, `tontine.distribution.completed`.
+- Education: `education.enrollment.created`, `education.attendance.absent`, `education.result.published`.
+- Marketplace: `marketplace.order.created`, `marketplace.order.shipped`, `marketplace.order.delivered`.
+- Security: `security.device.enrolled`, `security.permission.changed`.
 
-Envelope fields:
-- `id`: stable event identifier;
-- `type`: event type;
-- `occurredAt`: server-generated ISO timestamp;
-- `notification`: full authorized notification projection for create/update;
-- `notificationId`: opaque identifier for read/delete where appropriate.
+The allowlist is a projection contract, not permission to emit events from arbitrary controllers. Domain services must resolve recipients from authorized domain relationships inside the originating transaction. External callbacks must first pass their existing signature, replay and Financial Core state-transition gates.
 
-SSE requirements:
-- Send `id: <opaque-cursor>`, `event: <type>`, and JSON `data:` lines.
-- Reconnect from Last-Event-ID with bounded retention and explicit cursor-expired response semantics (client refreshes snapshot then resumes).
-- Heartbeat comments must not contain personal data.
-- Authorize each stream and each replayed event against the current actor/tenant scope.
-- Multi-instance fan-out must use durable outbox or equivalent; in-memory pub/sub alone is insufficient.
-- Delivery is at-least-once; clients deduplicate by event ID and apply events idempotently.
-- Stream delivery is not proof of payment settlement or completion of a domain command.
+## 5. Security and financial invariants
 
-## 4. Domain event production
+- The worker creates notification intents only; it does not mutate domain aggregates, payment states, balances or Ledger entries.
+- Financial Core remains the sole Ledger writer and payment source of truth.
+- Notification recipients are selected by the producer, not accepted from a public notification API request.
+- Sensitive bodies are retained only in the protected inbox projection and omitted from replay payloads.
+- Resource links are references only; the destination module must re-authorize every read.
+- Push, SMS and e-mail require separate consent, verified destinations, provider delivery evidence and retry policy; they are not implemented by this tranche.
 
-Domain services publish notification intents only after their own committed transaction/outbox record. Examples:
-- Financial Core: settled, failed, reversed or disputed payment status;
-- Microfinance: assigned visit, due installment, field sync conflict;
-- Tontine: contribution recorded, cycle deadline, governance decision;
-- Education: enrollment accepted, schedule changed, result published under access policy;
-- Marketplace: order status, availability, delivery estimate changed;
-- Security: new device, access change, high-risk authentication event.
+## 6. Remaining production work
 
-No frontend, webhook or notification worker may write Ledger balances or declare a financial operation successful. Financial Core remains the sole ledger writer and source of payment truth.
+- Add domain-specific producer calls in each service transaction; the generic projector does not fabricate recipients or infer them from a client request.
+- Add notification preferences, quiet hours, consent and verified channel endpoints.
+- Add provider adapters for push/SMS/e-mail with provider idempotency and delivery receipts.
+- Add dead-letter operator review/replay workflow and retention/expiry policy.
+- Replace database polling with a durable multi-instance fan-out/broker only after load testing proves it necessary.
+- Add cursor-expiry semantics and snapshot refresh for long-disconnected clients.
+- Run PostgreSQL, RLS, Security Fortress, Web, Android and Flutter gates on one final SHA.
 
-## 5. Preferences and delivery policy
+## 7. Tests and release policy
 
-- In-app is the canonical inbox.
-- Push/email/SMS are secondary delivery channels with explicit consent and verified destination.
-- Category preferences, urgency, quiet hours, digest and unsubscribe must be supported.
-- Critical security/financial notices follow legally approved policy and must not be silently muted where prohibited.
-- Store minimal content in external channel payloads; deep links resolve only after authentication and authorization.
-- Expiry and retention are category-specific, documented and auditable.
+Unit tests cover event allowlisting, SKIP LOCKED claims, idempotent projection, malformed envelopes and worker bounds. A live PostgreSQL test covers outbox-to-inbox projection and trigger-generated replay events when `TPAY_DATABASE_URL` is configured. These tests are not a substitute for the full repository CI matrix.
 
-## 6. Client integration
-
-1. Fetch an authorized snapshot through the caller's API adapter.
-2. Render `NotificationCenter` with the current list and server-reported state.
-3. Connect `useTPayNotificationStream` to the server-provided stream route.
-4. Apply events idempotently by event ID and notification ID; refresh the snapshot on cursor expiry or unknown event version.
-5. Mark read through the authorized command endpoint; update UI only after server confirmation.
-6. On 401/403, stop reconnecting and require session/permission refresh.
-7. On offline/reconnect, show stale/offline state; never claim new events were delivered until received.
-
-## 7. Tests required before release
-
-- Unit: filtering, unread count, malformed SSE frame, duplicate event, cursor, reconnect backoff, abort cleanup.
-- API: tenant isolation, ownership, read idempotency, pagination, cursor expiry, rate limits.
-- PostgreSQL: RLS and outbox durability/replay across restart and multiple instances.
-- Security: token expiry, 401/403, cross-tenant replay, sensitive payload redaction.
-- UX: keyboard, screen reader, mobile viewport, reduced motion, stale/offline/error states.
-- Release gates: TypeScript, unit, PostgreSQL/RLS, security, Web, Android and Flutter on the same final SHA.
-
-## 8. Not delivered in this tranche
-
-- No backend notification tables, outbox worker, push provider or migration.
-- No production endpoint is asserted to exist.
-- No preferences are persisted by the visual component alone.
-- No all-module integration is claimed.
+No merge, production deployment or successful CI result is asserted until every required gate passes on the same final commit SHA.
