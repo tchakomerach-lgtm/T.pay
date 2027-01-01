@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { PostgresMicrofinanceRealtimeStore } from "./postgres-microfinance-realtime-store.js";
 
 export interface FieldRegistryQueryResult {
   rows: Record<string, unknown>[];
@@ -82,7 +83,10 @@ function validateVisit(input: OfflineFieldVisit): void {
  * be resolved from the authenticated server-side session, never from the body.
  */
 export class PostgresFieldRegistryRepository {
-  constructor(private readonly db: FieldRegistryDb) {}
+  constructor(
+    private readonly db: FieldRegistryDb,
+    private readonly realtime?: PostgresMicrofinanceRealtimeStore,
+  ) {}
 
   async listRoutes(organizationId: string): Promise<Record<string, unknown>[]> {
     requiredUuid(organizationId, "organization_id");
@@ -140,7 +144,26 @@ export class PostgresFieldRegistryRepository {
         input.longitude ?? null, input.accuracyMeters ?? null, evidenceHash, input.correlationId,
       ],
     );
-    if (inserted.rows.length) return { outcome: "accepted", event: inserted.rows[0]! };
+    if (inserted.rows.length) {
+      // The caller owns the surrounding PostgreSQL transaction. Persisting the
+      // realtime event on the same client makes the domain write and outbox atomic.
+      await this.realtime?.appendInTransaction({
+        id: randomUUID(),
+        organizationId: input.organizationId,
+        type: "field.visit.recorded",
+        entityId: input.customerId,
+        occurredAt: new Date(input.eventAt).toISOString(),
+        payload: {
+          routeId: input.routeId ?? null,
+          agentId: input.authorizedAgentId,
+          deviceId: input.trustedDeviceId,
+          visitStatus: input.visitStatus,
+          eventSequence: input.eventSequence,
+          evidenceHash,
+        },
+      });
+      return { outcome: "accepted", event: inserted.rows[0]! };
+    }
 
     // A concurrent request may have won either unique constraint after the first lookup.
     const raced = await lookup();
