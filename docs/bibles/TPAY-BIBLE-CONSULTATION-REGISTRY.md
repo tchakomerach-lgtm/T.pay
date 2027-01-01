@@ -21,6 +21,7 @@ This registry makes the project's Bibles discoverable before implementation and 
 | Cost/token/compute | `docs/skills/TPAY-COST-001.md` |
 | Organization branding | relevant organization ADR + design/brand registry |
 | UX/UI/motion/accessibility | `docs/bibles/TPAY-DESIGN-BIBLE-IMPLEMENTATION.md` |
+| Cross-module conversion, action drawers, watchlists, evidence, bundles, ETA and experience patterns | `docs/experience/TPAY-EXPERIENCE-PATTERNS-001.md` + Design Bible |
 | Community Tontine | `docs/architecture/ADR-004-community-tontine.md` + MF + FIN + SEC skills |
 | Cross-domain feature | all affected domain references before implementation |
 
