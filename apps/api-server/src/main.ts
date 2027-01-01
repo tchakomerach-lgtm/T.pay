@@ -9,6 +9,7 @@ import { createSchoolApiServer } from "../../../packages/education/src/education
 import type { PostgresTransactionClient } from "../../../packages/education/src/postgres-sync-fabric.js";
 import { PostgresSchoolRealtimeStore } from "../../../packages/education/src/postgres-realtime-store.js";
 import { SchoolRealtimeHub } from "../../../packages/education/src/school-realtime.js";
+import { PostgresNotificationInbox } from "../../../packages/notifications/src/postgres-notification-inbox.js";
 import type { Permission } from "../../../packages/security/src/policy.js";
 
 const REQUIRED_ENV=["TPAY_DATABASE_URL","TPAY_TLS_KEY_FILE","TPAY_TLS_CERT_FILE"] as const;
@@ -18,7 +19,7 @@ const permissionSet=new Set<Permission>([
   "community.tontine.read","community.groups.manage","community.members.manage","community.admission.decide",
   "community.contribution.initiate","community.governance.propose","community.governance.vote",
   "community.payout.approve","community.dispute.manage",
-  "community.commission.propose.tpay","community.commission.propose.microfinance","community.commission.propose.admin"
+  "community.commission.propose.tpay","community.commission.propose.microfinance","community.commission.propose.admin","notification.read"
 ]);
 
 export interface RuntimeConfig{
@@ -166,6 +167,7 @@ export async function buildProductionApiServer(config:RuntimeConfig):Promise<{se
       syncClient:()=>new PooledTransactionClient(pool),
       realtime,
       corsOrigins:config.webOrigins,
+      notificationInbox:new PostgresNotificationInbox(pool),
       realtimeStore:{
         append:async(event)=>{
           const client=new PooledTransactionClient(pool);
