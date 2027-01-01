@@ -12,6 +12,7 @@ import { SchoolRealtimeHub, toSseMessage, type SchoolRealtimeEvent } from "./sch
 import { PostgresSchoolRealtimeStore } from "./postgres-realtime-store.js";
 import type { SchoolRealtimeMessage } from "./school-realtime.js";
 import { reconcileAttendance, claimWorkItem, resolveWorkItem, type AttendanceRecord, type WorkItem } from "./school-operations.js";
+import { PostgresNotificationInbox } from "../../notifications/src/postgres-notification-inbox.js";
 import { assignService, transitionService, type ActorRef, type ServiceRequest } from "./actor-services.js";
 
 export interface SchoolAuthContext { principal: Principal; session: OrganizationSession; tenantId: string; }
@@ -23,6 +24,7 @@ export interface SchoolApiDependencies {
   realtime?: SchoolRealtimeHub;
   realtimeStore?: Pick<PostgresSchoolRealtimeStore,"replay"|"append">;
   corsOrigins?: readonly string[];
+  notificationInbox?: PostgresNotificationInbox;
 }
 const CORRELATION_ID=/^[A-Za-z0-9._:-]{1,128}$/;
 const IDEMPOTENCY_KEY=/^[A-Za-z0-9._:-]{12,128}$/;
@@ -85,6 +87,12 @@ function route(path:string){
    if(parts.length===7&&parts[3]&&parts[4]==="protection-policies"&&parts[5]&&["verify-insurer","approve","activate"].includes(parts[6]??""))return ["tontine-protection-governance",parts[3],parts[5],parts[6]] as const;
    if(parts.length===5&&parts[3]&&parts[4]==="protection-policies")return ["tontine-protection",parts[3]] as const;
  }
+ if(parts[1]==="experience"&&parts[2]==="notifications"){
+   if(parts.length===3)return ["notifications-list"] as const;
+   if(parts.length===4&&parts[3]==="stream")return ["notifications-stream"] as const;
+   if(parts.length===4&&parts[3]==="read-all")return ["notifications-read-all"] as const;
+   if(parts.length===5&&parts[3]&&parts[4]==="read")return ["notifications-read",parts[3]] as const;
+ }
  if(parts[1]!=="education")return null;
  if(parts[2]==="actors"&&parts.length===4&&parts[3])return ["actor",parts[3]] as const;
  if(parts[2]==="sync"&&parts[3]==="events"&&parts.length===4)return ["sync"] as const;
@@ -97,6 +105,7 @@ function route(path:string){
  return null;
 }
 function permissionFor(kind:string,method="POST",action=""):Permission{
+ if(kind.startsWith("notifications-"))return "notification.read";
  if(kind==="actor")return "org.read";
  if(kind.startsWith("tontine-")&&method==="GET")return "community.tontine.read";
  if(kind==="tontine-groups")return "community.groups.manage";
@@ -149,6 +158,37 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
    const organizationId=auth.principal.organizationId; if(!auth.tenantId)throw new Error("TENANT_CONTEXT_REQUIRED");
    if(!organizationId)throw new Error("ORGANIZATION_CONTEXT_REQUIRED");
    assertAuthorized(auth.principal,{organizationId,requestedPermission:permissionFor(r[0],method,r[3]??"")});
+   if(r[0]==="notifications-stream"){
+    if(method!=="GET")throw new Error("NOTIFICATION_STREAM_METHOD_NOT_ALLOWED");
+    if(!deps.notificationInbox)throw new Error("NOTIFICATION_INBOX_NOT_CONFIGURED");
+    const rawCursor=String(req.headers["last-event-id"]??new URL("https://tpay.invalid"+rawUrl).searchParams.get("after")??"0");
+    if(!/^(0|[1-9][0-9]{0,19})$/.test(rawCursor))throw new Error("NOTIFICATION_REPLAY_CURSOR_INVALID");
+    let cursor=rawCursor,working=false,closed=false,lastHeartbeat=Date.now();
+    res.statusCode=200;res.setHeader("content-type","text/event-stream; charset=utf-8");
+    res.setHeader("cache-control","no-cache, no-transform");res.setHeader("connection","keep-alive");
+    res.setHeader("x-accel-buffering","no");res.setHeader("x-content-type-options","nosniff");
+    res.write(": tpay notification stream connected\n\n");
+    const principal={organizationId,actorId:auth.principal.userId};
+    const pump=async()=>{
+      if(closed||working)return;working=true;
+      try{
+        const page=await deps.notificationInbox!.replay(principal,{afterSequence:cursor,limit:100});
+        for(const event of page.events){
+          if(closed)break;
+          res.write("id: "+event.sequenceId+"\n");
+          res.write("event: "+event.type+"\n");
+          res.write("data: "+JSON.stringify({id:event.eventId,type:event.type,occurredAt:event.occurredAt,notificationId:event.notificationId,notification:event.payload})+"\n\n");
+          cursor=event.sequenceId;
+        }
+        if(Date.now()-lastHeartbeat>=15000){res.write(": heartbeat\n\n");lastHeartbeat=Date.now();}
+      }catch{
+        if(!closed){res.write("event: stream.error\ndata: {\"code\":\"NOTIFICATION_STREAM_TEMPORARY_FAILURE\"}\n\n");res.end();closed=true;}
+      }finally{working=false;}
+    };
+    await pump();const timer=setInterval(()=>void pump(),1500);
+    req.on("close",()=>{closed=true;clearInterval(timer);});res.on("close",()=>{closed=true;clearInterval(timer);});
+    return;
+   }
    if(r[0]==="stream"){
     if(method!=="GET")throw new Error("REALTIME_METHOD_NOT_ALLOWED");
     if(!deps.realtime)throw new Error("REALTIME_NOT_CONFIGURED");
@@ -219,7 +259,23 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      res.statusCode=dedupe.statusCode??200;json(res,res.statusCode,{ok:true,replayed:true,requestId:dedupe.requestId},correlationId);return;
    }
    let data:unknown;
-   if(r[0].startsWith("tontine-")){
+   if(r[0].startsWith("notifications-")){
+    if(!deps.notificationInbox)throw new Error("NOTIFICATION_INBOX_NOT_CONFIGURED");
+    const principal={organizationId,actorId:auth.principal.userId};
+    if(r[0]==="notifications-list"){
+      if(method!=="GET")throw new Error("NOTIFICATION_METHOD_NOT_ALLOWED");
+      const query=new URL("https://tpay.invalid"+rawUrl).searchParams;
+      const rawLimit=query.get("limit"),limit=rawLimit===null?30:Number(rawLimit);
+      data=await deps.notificationInbox.list(principal,{limit,cursor:query.get("cursor")??undefined});
+    }else if(r[0]==="notifications-read"){
+      if(method!=="POST")throw new Error("NOTIFICATION_METHOD_NOT_ALLOWED");
+      data=await deps.notificationInbox.markRead(principal,r[1]);
+    }else if(r[0]==="notifications-read-all"){
+      if(method!=="POST")throw new Error("NOTIFICATION_METHOD_NOT_ALLOWED");
+      data=await deps.notificationInbox.markAllRead(principal);
+    }else throw new Error("NOTIFICATION_ROUTE_NOT_IMPLEMENTED");
+   }else if(r[0].startsWith("tontine-")){
+
      const client=await deps.syncClient();
      const now=(deps.now??(()=>new Date()))().toISOString();
      try{

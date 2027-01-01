@@ -1,6 +1,6 @@
 # T.Pay Notification Center 001 — UI and streaming contract
 
-Status: reusable Experience Web implementation + backend contract proposal.
+Status: reusable Experience Web implementation + PostgreSQL inbox backend and authenticated HTTPS/SSE routes.
 Depends on XP Foundation 001 and Experience Patterns 001.
 This tranche does not claim the server endpoints below already exist.
 
@@ -19,17 +19,17 @@ This tranche does not claim the server endpoints below already exist.
 
 The component is callback-driven: persistence, navigation and server authorization remain owned by the caller. No local click is treated as a confirmed business event.
 
-## 2. Backend API contract to implement
+## 2. Backend API implemented in this tranche
 
 These are proposed routes, not assertions about deployed routes:
 
 | Method | Route | Contract |
 |---|---|---|
-| GET | `/v1/experience/notifications?limit=30&cursor=<opaque>` | Tenant-scoped page, unread count and next cursor |
-| GET | `/v1/experience/notifications/stream` | Authenticated SSE stream; supports Last-Event-ID |
-| POST | `/v1/experience/notifications/{id}/read` | Idempotently mark own notification read |
-| POST | `/v1/experience/notifications/read-all` | Mark current authorized scope read, return count |
-| PATCH | `/v1/experience/notification-preferences` | Persist explicit category/channel/quiet-hour preferences |
+| GET | `/v1/experience/notifications?limit=30&cursor=<opaque>` | Implemented: tenant/recipient-scoped page, unread count and next cursor |
+| GET | `/v1/experience/notifications/stream` | Implemented: authenticated SSE polling, Last-Event-ID replay and heartbeat |
+| POST | `/v1/experience/notifications/{id}/read` | Implemented: idempotently mark own notification read |
+| POST | `/v1/experience/notifications/read-all` | Implemented: mark current recipient's delivered inbox rows read |
+| PATCH | `/v1/experience/notification-preferences` | Not implemented in this tranche |
 
 Every route must:
 - derive actor, tenant and organization scope from the authenticated server session; never trust tenant/user IDs from query/body;
@@ -41,7 +41,7 @@ Every route must:
 - expose only safe resource references; navigation must re-authorize the target resource;
 - use HTTPS and existing gateway authentication/authorization conventions.
 
-## 3. SSE event envelope
+### Backend implementation details\n\n- Migration: `153_notification_inbox_replay_rls.sql` (reserved above the Microfinance field-registry migration range 143–150).\n- Repository: `packages/notifications/src/postgres-notification-inbox.ts`.\n- API wiring: `apps/api-server/src/main.ts` and `packages/education/src/education-http.ts`.\n- Route authorization: `packages/api-gateway/src/policy.ts`; permission: `notification.read`.\n- Database trigger writes `notification.created` and `notification.read` events in the same transaction as in-app delivery/read changes.\n- SSE uses database replay polling every 1.5 seconds and 15-second heartbeat comments. It is durable replay, but not yet a low-latency push/fan-out worker.\n\n## 3. SSE event envelope
 
 Supported event types:
 - `notification.created`
