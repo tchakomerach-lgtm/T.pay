@@ -98,6 +98,8 @@ COMMENT ON COLUMN notification_intents.metadata IS
 CREATE OR REPLACE FUNCTION public.tpay_capture_notification_inbox_event()
 RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
 AS $function$
 DECLARE
   next_event_type text;
