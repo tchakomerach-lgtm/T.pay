@@ -6,8 +6,8 @@ export type TPayNotificationPriority="low"|"normal"|"high"|"critical";
 export type TPayNotificationCategory="payment"|"security"|"organization"|"education"|"microfinance"|"tontine"|"marketplace"|"project"|"system";
 export type TPayNotification={id:string;tenantId:string;category:TPayNotificationCategory;priority:TPayNotificationPriority;title:string;body:string;createdAt:string;readAt?:string|null;expiresAt?:string|null;actionLabel?:string;actionPath?:string;resourceType?:string;resourceId?:string;};
 export type NotificationFeedState=ExperienceState|"connecting";
-type FeedEvent={id:string;type:"notification.created"|"notification.updated"|"notification.read"|"notification.deleted"|"heartbeat";notification?:TPayNotification;notificationId?:string;occurredAt:string};
-type StreamOptions={api:TPayApi;endpoint:string;signal:AbortSignal;cursor?:string;onEvent:(event:FeedEvent)=>void;onState:(state:NotificationFeedState)=>void;};
+export type TPayNotificationEvent={id:string;type:"notification.created"|"notification.updated"|"notification.read"|"notification.deleted"|"heartbeat";notification?:TPayNotification;notificationId?:string;occurredAt:string};
+type StreamOptions={api:TPayApi;endpoint:string;signal:AbortSignal;cursor?:string;onEvent:(event:TPayNotificationEvent)=>void;onState:(state:NotificationFeedState)=>void;};
 
 async function streamNotifications({api,endpoint,signal,cursor,onEvent,onState}:StreamOptions){
  let retry=1000,last=cursor;
@@ -49,7 +49,7 @@ async function streamNotifications({api,endpoint,signal,cursor,onEvent,onState}:
  }
 }
 
-export function useTPayNotificationStream({api,endpoint,enabled=true,initialCursor,onNotification}:{api:TPayApi|null;endpoint:string;enabled?:boolean;initialCursor?:string;onNotification:(event:FeedEvent)=>void}){
+export function useTPayNotificationStream({api,endpoint,enabled=true,initialCursor,onNotification}:{api:TPayApi|null;endpoint:string;enabled?:boolean;initialCursor?:string;onNotification:(event:TPayNotificationEvent)=>void}){
  const [state,setState]=useState<NotificationFeedState>("pending");
  const handler=useRef(onNotification);handler.current=onNotification;
  useEffect(()=>{if(!enabled||!api){setState("pending");return}const controller=new AbortController();void streamNotifications({api,endpoint,signal:controller.signal,cursor:initialCursor,onEvent:event=>handler.current(event),onState:setState});return()=>controller.abort()},[api,endpoint,enabled,initialCursor]);
