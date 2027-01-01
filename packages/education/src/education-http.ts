@@ -256,13 +256,7 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      if(!Number.isInteger(limit)||limit<1||limit>500)throw new Error("MF_REALTIME_LIMIT_INVALID");
      const replayClient=await deps.syncClient();
      try{
-       await replayClient.query("BEGIN");
-       await replayClient.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);
        data=await new PostgresMicrofinanceRealtimeStore(replayClient).replay(organizationId,after,limit);
-       await replayClient.query("COMMIT");
-     }catch(error){
-       try{await replayClient.query("ROLLBACK");}catch{}
-       throw error;
      }finally{replayClient.release?.();}
    }else if(r[0]==="field-routes"||r[0]==="field-visits"||r[0]==="field-visits-sync"||r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"||r[0]==="field-handover-propose"||r[0]==="field-handover-approve"||r[0]==="field-device-revoke"||r[0]==="field-device-enrollment-queue"){
      if((r[0]==="field-routes"||r[0]==="field-visits")&&method!=="GET")throw new Error("FIELD_REGISTRY_METHOD_NOT_ALLOWED");
