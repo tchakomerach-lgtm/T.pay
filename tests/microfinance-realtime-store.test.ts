@@ -40,7 +40,7 @@ test("MF realtime append is idempotent for the same event and payload", async ()
   const client = new FakeClient();
   const store = new PostgresMicrofinanceRealtimeStore(client);
   const first = await store.append(event());
-  client.existing = [{ stream_sequence: "1", payload_hash: (await storeHash({ status: "completed" })) }];
+  client.existing = [{ stream_sequence: "1", payload_hash: (await storeHash(event())) }];
   const replay = await store.append(event());
   assert.equal(first, 1n);
   assert.equal(replay, 1n);
@@ -81,7 +81,12 @@ test("MF realtime validates cursor, scope, and bounded replay limits", async () 
   await assert.rejects(store.replay(org, 0n, 1001), /MF_REALTIME_LIMIT_INVALID/);
 });
 
-async function storeHash(value: Record<string, unknown>): Promise<string> {
+async function storeHash(value: ReturnType<typeof event>): Promise<string> {
   const { createHash } = await import("node:crypto");
-  return createHash("sha256").update(JSON.stringify(value), "utf8").digest("hex");
+  return createHash("sha256").update(JSON.stringify({
+    type: value.type,
+    entityId: value.entityId,
+    occurredAt: new Date(value.occurredAt).toISOString(),
+    payload: value.payload,
+  }), "utf8").digest("hex");
 }
