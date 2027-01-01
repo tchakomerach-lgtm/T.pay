@@ -59,6 +59,7 @@ export class PostgresMicrofinanceRealtimeStore {
   async append(event: MicrofinanceRealtimeEvent): Promise<bigint> {
     await this.client.query("BEGIN");
     try {
+      await this.client.query("SELECT set_config('tpay.organization_id',$1,true)", [event.organizationId]);
       const sequence = await this.appendInTransaction(event);
       await this.client.query("COMMIT");
       return sequence;
@@ -120,6 +121,7 @@ export class PostgresMicrofinanceRealtimeStore {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new Error("MF_REALTIME_LIMIT_INVALID");
     await this.client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
     try {
+      await this.client.query("SELECT set_config('tpay.organization_id',$1,true)", [organizationId]);
       const bounds = await this.client.query(
         `SELECT min(stream_sequence)::text AS oldest,max(stream_sequence)::text AS latest
            FROM microfinance_realtime_events WHERE organization_id=$1`,
