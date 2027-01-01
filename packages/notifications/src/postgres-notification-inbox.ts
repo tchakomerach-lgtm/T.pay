@@ -94,8 +94,8 @@ export class PostgresNotificationInbox {
     const id=requiredId(notificationId,"ID");
     return withPrincipal(this.pool,principal,async client=>{
       const result=await client.query(
-        "UPDATE notification_intents SET read_at=COALESCE(read_at,$4::timestamptz) WHERE id=$1 AND organization_id=public.tpay_current_organization_id() AND recipient_user_id=public.tpay_current_notification_actor_id() AND channel='in_app' AND sent_at IS NOT NULL RETURNING read_at",
-        [id,principal.organizationId,principal.actorId,(this.options.now?.()??new Date()).toISOString()]
+        "UPDATE notification_intents SET read_at=COALESCE(read_at,$2::timestamptz) WHERE id=$1 AND organization_id=public.tpay_current_organization_id() AND recipient_user_id=public.tpay_current_notification_actor_id() AND channel='in_app' AND sent_at IS NOT NULL RETURNING read_at",
+        [id,(this.options.now?.()??new Date()).toISOString()]
       );
       const row=result.rows[0] as DbRow|undefined;
       return {updated:Boolean(row),readAt:row?.read_at?new Date(String(row.read_at)).toISOString():null};
