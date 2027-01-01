@@ -16,3 +16,5 @@ CREATE INDEX IF NOT EXISTS idx_notification_outbox_failures_open
 
 COMMENT ON TABLE notification_outbox_failures IS
   'Dead-letter evidence for malformed notification projections. Contains no raw domain payload or secrets.';
+
+REVOKE ALL ON notification_outbox_failures FROM PUBLIC;
