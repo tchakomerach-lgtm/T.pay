@@ -90,6 +90,7 @@ function route(path:string){
    if(parts.length===7&&parts[3]&&parts[4]==="protection-policies"&&parts[5]&&["verify-insurer","approve","activate"].includes(parts[6]??""))return ["tontine-protection-governance",parts[3],parts[5],parts[6]] as const;
    if(parts.length===5&&parts[3]&&parts[4]==="protection-policies")return ["tontine-protection",parts[3]] as const;
  }
+ if(parts[1]==="microfinance"&&parts[2]==="events"&&parts[3]==="replay"&&parts.length===4)return ["microfinance-events-replay"] as const;
  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts.length===4&&parts[3]==="routes")return ["field-routes"] as const;
  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts.length===4&&parts[3]==="visits")return ["field-visits"] as const;
  if(parts[1]==="microfinance"&&parts[2]==="field"&&parts[3]==="devices"&&parts[4]==="enrollment-requests"&&parts.length===5)return ["field-device-enrollment"] as const;
@@ -112,6 +113,7 @@ function route(path:string){
 }
 function permissionFor(kind:string,method="POST",action=""):Permission{
  if(kind==="actor")return "org.read";
+ if(kind==="microfinance-events-replay")return "field.read";
  if(kind==="field-routes")return "field.read";
  if(kind==="field-visits")return "field.read";
  if(kind==="field-visits-sync")return "field.sync";
@@ -242,7 +244,27 @@ export function createSchoolApiServer(deps:SchoolApiDependencies, options:School
      res.statusCode=dedupe.statusCode??200;json(res,res.statusCode,{ok:true,replayed:true,requestId:dedupe.requestId},correlationId);return;
    }
    let data:unknown;
-   if(r[0]==="field-routes"||r[0]==="field-visits"||r[0]==="field-visits-sync"||r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"||r[0]==="field-handover-propose"||r[0]==="field-handover-approve"||r[0]==="field-device-revoke"||r[0]==="field-device-enrollment-queue"){
+   if(r[0]==="microfinance-events-replay"){
+     if(method!=="GET")throw new Error("MF_REALTIME_METHOD_NOT_ALLOWED");
+     const query=new URL(rawUrl,"https://tpay.invalid").searchParams;
+     const rawAfter=query.get("after")??"0";
+     if(!/^(0|[1-9][0-9]{0,18})$/.test(rawAfter))throw new Error("MF_REALTIME_CURSOR_INVALID");
+     const after=BigInt(rawAfter);
+     if(after>9223372036854775807n)throw new Error("MF_REALTIME_CURSOR_INVALID");
+     const rawLimit=query.get("limit");
+     const limit=rawLimit===null?100:Number(rawLimit);
+     if(!Number.isInteger(limit)||limit<1||limit>500)throw new Error("MF_REALTIME_LIMIT_INVALID");
+     const replayClient=await deps.syncClient();
+     try{
+       await replayClient.query("BEGIN");
+       await replayClient.query("SELECT set_config('tpay.organization_id',$1,true)",[organizationId]);
+       data=await new PostgresMicrofinanceRealtimeStore(replayClient).replay(organizationId,after,limit);
+       await replayClient.query("COMMIT");
+     }catch(error){
+       try{await replayClient.query("ROLLBACK");}catch{}
+       throw error;
+     }finally{replayClient.release?.();}
+   }else if(r[0]==="field-routes"||r[0]==="field-visits"||r[0]==="field-visits-sync"||r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"||r[0]==="field-handover-propose"||r[0]==="field-handover-approve"||r[0]==="field-device-revoke"||r[0]==="field-device-enrollment-queue"){
      if((r[0]==="field-routes"||r[0]==="field-visits")&&method!=="GET")throw new Error("FIELD_REGISTRY_METHOD_NOT_ALLOWED");
      if((r[0]==="field-device-enrollment-queue"&&method!=="GET")||(r[0]!=="field-routes"&&r[0]!=="field-visits"&&r[0]!=="field-device-enrollment-queue"&&method!=="POST"))throw new Error("FIELD_REGISTRY_METHOD_NOT_ALLOWED");
      if(r[0]==="field-device-enrollment"||r[0]==="field-device-enrollment-decision"||r[0]==="field-handover-propose"||r[0]==="field-handover-approve"||r[0]==="field-device-revoke"||r[0]==="field-device-enrollment-queue"){
