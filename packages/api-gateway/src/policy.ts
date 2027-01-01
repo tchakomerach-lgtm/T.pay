@@ -36,6 +36,10 @@ export const API_ROUTE_POLICIES:readonly ApiRoutePolicy[]=[
  {route:"/v1/education/service-requests",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/education/service-requests/:requestId/transition",methods:["POST"],auth:"member",financial:false},
  {route:"/v1/education/events/stream",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/experience/notifications",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/experience/notifications/stream",methods:["GET"],auth:"member",financial:false},
+ {route:"/v1/experience/notifications/read-all",methods:["POST"],auth:"member",financial:false},
+ {route:"/v1/experience/notifications/:notificationId/read",methods:["POST"],auth:"member",financial:false},
 ];
 const segments=(route:string)=>route.split("/").filter(Boolean);
 const routeMatches=(pattern:string,actual:string):boolean=>{
