@@ -35,8 +35,7 @@ async function streamNotifications({api,endpoint,signal,cursor,onEvent,onState}:
       const colon=line.indexOf(":");const field=colon<0?line:line.slice(0,colon);const value=colon<0?"":line.slice(colon+1).replace(/^ /,"");
       if(field==="id")id=value;else if(field==="event")event=value;else if(field==="data")data.push(value);
      }
-     if(id)last=id;
-     if(data.length){try{const parsed=JSON.parse(data.join("\n")) as FeedEvent;if(event==="message"||event===parsed.type)onEvent({...parsed,id:parsed.id||id})}catch{/* malformed events are ignored; cursor still advances only on valid transport ids */}}
+     if(data.length){try{const parsed=JSON.parse(data.join("\n")) as TPayNotificationEvent;if(event==="message"||event===parsed.type){onEvent({...parsed,id:parsed.id||id});if(id)last=id}}catch{/* malformed events are ignored and their cursor is not acknowledged */}}
      boundary=buffer.indexOf("\n\n");
     }
    }
